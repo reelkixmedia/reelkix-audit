@@ -1,0 +1,141 @@
+"""Offline test of podcast clip outreach: worker uploads leads -> claims one -> posts samples -> admin approves
+-> send window / daily cap -> pitch + follow-ups (outbox) -> reply stops follow-ups -> unsubscribe link.
+
+    python tests/test_clips.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+TMP = tempfile.mkdtemp(prefix="clips_test_")
+os.environ.update({"DATA_DIR": TMP, "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
+                   "VIDEO_WORKER_KEY": "wk", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "YOUTUBE_API_KEY": "fake",
+                   "GOOGLE_PLACES_API_KEY": "fake", "CLIP_DAILY_LIMIT": "3", "CLIP_REVIEW_BACKLOG": "1",
+                   "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL"})
+if os.environ.get("TEST_DATABASE_URL"):
+    os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_OUTBOX": "true"})
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from creator_audit import clips, config, db  # noqa: E402
+from creator_audit.app import app  # noqa: E402
+
+AUTH = ("admin", "pw")
+W = {"X-Worker-Key": "wk"}
+PAGE = "https://reelkix-clips.netlify.app/abc123def456/"
+
+
+def lead(i: int, **kw) -> dict:
+    return {"feed_url": f"https://feeds.example.com/{i}.xml", "show": f"Show {i}", "host": f"Host {i}", "greeting": f"Host{i}",
+            "email": f"host{i}@show{i}.com", "niche": "business", "subs": 5000 + i, "shorts_recent": i % 2,
+            "episode_title": f"Episode about thing {i}", "episode_url": f"https://youtube.com/watch?v={i}", **kw}
+
+
+def outbox() -> list[str]:
+    return sorted(p.name for p in config.OUTBOX_DIR.glob("*.eml"))
+
+
+def test_clip_flow():
+    db.init()
+    c = TestClient(app)
+
+    # worker auth + lead upload (dupes by feed or email are skipped, DNC emails land closed)
+    assert c.post("/api/clips/leads", json=[lead(1)]).status_code == 401
+    db.ex("INSERT INTO dnc (email, reason, created_at) VALUES (?,?,?)", ("host3@show3.com", "test", db.iso()))
+    r = c.post("/api/clips/leads", headers=W, json=[lead(1), lead(2), lead(3), lead(1), {"show": "no feed"}]).json()
+    assert r == {"added": 3, "skipped": 2}, r
+    assert db.q1("SELECT stage FROM clip_leads WHERE email='host3@show3.com'")["stage"] == "unsubscribed"
+
+    # claim: lead with 0 recent Shorts first; backlog of 1 stops a second claim
+    got = c.post("/api/clips/claim", headers=W).json()
+    assert got["show"] == "Show 2", got
+    assert c.post("/api/clips/claim", headers=W).json() == {}
+    bad = c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"clips": []})
+    assert bad.status_code == 409
+    clips_in = [{"title": f"Clip {k}", "url": f"{PAGE}clip{k}.mp4", "start": 10 * k, "end": 10 * k + 30} for k in (1, 2, 3)]
+    assert c.post(f"/api/clips/{got['id']}/samples", headers=W,
+                  json={"page_url": PAGE, "page_expires": "2030-01-01", "clips": clips_in}).json() == {"ok": True}
+    l2 = clips.get(got["id"])
+    assert l2["stage"] == "samples_ready" and PAGE in l2["body"] and "Hey Host2," in l2["body"] and "Clip 3" in l2["body"]
+
+    # board renders for admin only, with the clips embedded
+    assert c.get("/admin/clips").status_code == 401
+    page = c.get("/admin/clips?tab=review", auth=AUTH).text
+    assert "Show 2" in page and f"{PAGE}clip1.mp4" in page and "Approve and queue" in page
+
+    # approve requires the link to stay in the body
+    r = c.post(f"/admin/clips/{got['id']}/approve", auth=AUTH, data={"subject": "s", "body": "no link"},
+               follow_redirects=False)
+    assert r.status_code == 400
+    body = l2["body"].replace("I cut", "I really cut")
+    r = c.post(f"/admin/clips/{got['id']}/approve", auth=AUTH, data={"subject": "made 3 clips", "body": body},
+               follow_redirects=False)
+    assert r.status_code == 303 and clips.get(got["id"])["stage"] == "approved"
+
+    # send window: a Saturday never sends; a weekday at 11:00 New York does
+    sat = datetime(2026, 11, 28, 16, 0, tzinfo=timezone.utc)
+    wed = datetime(2026, 12, 2, 16, 0, tzinfo=timezone.utc)
+    assert not clips.in_send_window(sat) and clips.in_send_window(wed)
+    before = len(outbox())
+    res = clips.send_due(ignore_hours=True)
+    assert res["pitches"] == 1, res
+    l2 = clips.get(got["id"])
+    assert l2["stage"] == "emailed" and l2["emails_sent"] == 1
+    eml = (config.OUTBOX_DIR / outbox()[-1]).read_text(errors="ignore")
+    assert len(outbox()) == before + 1
+    assert "Reply-To:" in eml and "nikko@notify.reelkix.com" in eml and "public feed" in eml and "List-Unsubscribe" in eml
+    assert "I really cut" in eml
+
+    # follow-up #1 only after day 3; #2 after day 8; then nothing
+    assert clips.send_due(ignore_hours=True)["followups"] == 0
+    first = db.q1("SELECT id FROM emails WHERE clip_lead_id=? AND kind='clip_pitch'", (got["id"],))["id"]
+    db.ex("UPDATE emails SET created_at=? WHERE id=?", (db.iso(db.now() - timedelta(days=3, minutes=1)), first))
+    assert clips.send_due(ignore_hours=True)["followups"] == 1
+    assert clips.send_due(ignore_hours=True)["followups"] == 0
+    db.ex("UPDATE emails SET created_at=? WHERE id=?", (db.iso(db.now() - timedelta(days=8, minutes=1)), first))
+    res = clips.send_due(ignore_hours=True)
+    assert res["followups"] == 1 or res.get("skipped") == "daily limit reached", res
+    if res.get("skipped"):
+        db.ex("UPDATE emails SET created_at=? WHERE kind='clip_followup'", (db.iso(db.now() - timedelta(days=1)),))
+        assert clips.send_due(ignore_hours=True)["followups"] == 1
+    assert clips.get(got["id"])["emails_sent"] == 3
+    assert clips.send_due(ignore_hours=True)["followups"] == 0
+    last = (config.OUTBOX_DIR / outbox()[-1]).read_text(errors="ignore")
+    assert "Re: made 3 clips" in last and "comes down" in last
+
+    # a second lead: claim -> samples -> approve -> pitch, then "Replied" stops its follow-ups
+    nxt = c.post("/api/clips/claim", headers=W).json()
+    assert nxt["show"] == "Show 1"
+    c.post(f"/api/clips/{nxt['id']}/samples", headers=W, json={"page_url": PAGE, "clips": clips_in})
+    clips.approve(nxt["id"], "subj", clips.get(nxt["id"])["body"])
+    db.ex("DELETE FROM emails WHERE kind LIKE 'clip_%' AND clip_lead_id=?", (got["id"],))  # free today's cap
+    assert clips.send_due(ignore_hours=True)["pitches"] == 1
+    r = c.post(f"/admin/clips/{nxt['id']}/mark", auth=AUTH, data={"stage": "won", "tab": "pitched"}, follow_redirects=False)
+    assert r.status_code == 303 and clips.get(nxt["id"])["stage"] == "won"
+    p1 = db.q1("SELECT id FROM emails WHERE clip_lead_id=? AND kind='clip_pitch'", (nxt["id"],))["id"]
+    db.ex("UPDATE emails SET created_at=? WHERE id=?", (db.iso(db.now() - timedelta(days=9)), p1))
+    assert clips.send_due(ignore_hours=True)["followups"] == 0
+
+    # unsubscribe link closes the lead and adds the email to do-not-contact
+    tok = db.q1("SELECT token FROM emails WHERE clip_lead_id=? AND kind='clip_pitch'", (nxt["id"],))["token"]
+    assert c.get(f"/u/{tok}").status_code == 200
+    assert clips.get(nxt["id"])["stage"] == "unsubscribed"
+    assert db.q1("SELECT 1 FROM dnc WHERE email='host1@show1.com'")
+
+    # click tracking may redirect to the clip page host
+    r = c.get(f"/c/{tok}", params={"u": PAGE}, follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == PAGE
+
+    # every tab renders
+    for key, _, _ in clips.BOARD:
+        assert c.get(f"/admin/clips?tab={key}", auth=AUTH).status_code == 200
+    print("clip flow OK")
+
+
+if __name__ == "__main__":
+    test_clip_flow()

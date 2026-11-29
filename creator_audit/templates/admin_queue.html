@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Outreach · {{ cfg.PRODUCT_NAME }}{% endblock %}
-{% block nav %}<span><a href="/admin">Dashboard</a> · <a href="/admin/queue">YouTube outreach</a> · <a href="/admin/local">Local businesses</a></span>{% endblock %}
+{% block nav %}<span><a href="/admin">Dashboard</a> · <a href="/admin/queue">YouTube outreach</a> · <a href="/admin/local">Local businesses</a> · <a href="/admin/clips">Podcast clips</a></span>{% endblock %}
 {% block body %}
 <h1>Outreach</h1>
 <p class="muted">Scanner runs daily at {{ cfg.SCANNER_HOUR }}:00 · niches: {{ cfg.OUTREACH_NICHES|join(', ') }} ·

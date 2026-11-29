@@ -266,6 +266,39 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
     status TEXT NOT NULL DEFAULT 'done',
     created_at TEXT NOT NULL
 );
+
+-- Podcast clip outreach (see clips.py) ---------------------------------
+CREATE TABLE IF NOT EXISTS clip_leads (
+    id INTEGER PRIMARY KEY,
+    feed_url TEXT UNIQUE NOT NULL,     -- the podcast's public RSS feed (where the email was published)
+    show TEXT NOT NULL,
+    host TEXT,
+    greeting TEXT,                     -- "Dan", "EJ and Tarah"
+    email TEXT,
+    niche TEXT,
+    youtube TEXT,
+    subs INTEGER,
+    shorts_recent INTEGER,
+    priority INTEGER NOT NULL DEFAULT 0,
+    episode_title TEXT,
+    episode_url TEXT,
+    stage TEXT NOT NULL DEFAULT 'new', -- new | sampling | samples_ready | approved | emailed | replied | won | lost | skipped | unsubscribed
+    reason TEXT,
+    page_url TEXT,
+    page_expires TEXT,
+    clips_json TEXT,
+    subject TEXT,
+    body TEXT,
+    emails_sent INTEGER NOT NULL DEFAULT 0,
+    last_email_at TEXT,
+    claimed_at TEXT,
+    approved_at TEXT,
+    replied_at TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clip_leads_stage ON clip_leads(stage);
 """
 
 
@@ -426,6 +459,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN site_url TEXT",  # their current website (redesigns)
     "ALTER TABLE businesses ADD COLUMN site_json TEXT",  # what sitecheck read from THEIR site (their own content)
     "ALTER TABLE businesses ADD COLUMN site_score INTEGER",
+    "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
 ]
 
 

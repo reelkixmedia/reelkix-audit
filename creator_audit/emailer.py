@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import config, db
 
-OUTREACH_KINDS = {"outreach", "outreach_followup"}
+CLIP_KINDS = {"clip_pitch", "clip_followup"}
+OUTREACH_KINDS = {"outreach", "outreach_followup"} | CLIP_KINDS
 UNTRACKED = {"weekly", "alert"}
 
 
@@ -41,6 +42,11 @@ def _track_links(html: str, tok: str) -> str:
 
 
 def _footer_html(kind: str, tok: str) -> str:
+    if kind in CLIP_KINDS:
+        return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
+                f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because this address is listed in your '
+                f'podcast\'s public feed. One email plus at most {config.CLIP_MAX_FOLLOWUPS} short follow-ups, then we stop.<br>'
+                f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">Unsubscribe</a> · {config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
     if kind in OUTREACH_KINDS:
         return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
                 f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because your channel came up in our '
@@ -55,6 +61,9 @@ def _footer_html(kind: str, tok: str) -> str:
 
 
 def _footer_text(kind: str, tok: str) -> str:
+    if kind in CLIP_KINDS:
+        return (f"\n\n--\nYou got this because this address is listed in your podcast's public feed.\n"
+                f"Unsubscribe: {config.BASE_URL}/u/{tok}\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n")
     if kind in OUTREACH_KINDS:
         return f"\n\n--\nUnsubscribe: {config.BASE_URL}/u/{tok}\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n"
     if kind in UNTRACKED:
@@ -64,15 +73,18 @@ def _footer_text(kind: str, tok: str) -> str:
 
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
-         channel_id: str | None = None) -> int:
+         channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
+         from_addr: str | None = None) -> int:
     if kind in OUTREACH_KINDS and is_dnc(to, channel_id):
         raise SendBlocked(f"{to} is on the do-not-contact list")
     if not config.SMTP_HOST and not config.OUTBOX_ALLOWED:
         raise SendBlocked("Email is not set up yet (SMTP_HOST is blank)")
     tok = db.token(16)
-    eid = db.insert("emails", {"token": tok, "kind": kind, "to_email": to, "subject": subject,
-                               "prospect_id": prospect_id, "job_id": job_id, "order_id": order_id,
-                               "status": "pending", "created_at": db.iso()})
+    row = {"token": tok, "kind": kind, "to_email": to, "subject": subject, "prospect_id": prospect_id,
+           "job_id": job_id, "order_id": order_id, "status": "pending", "created_at": db.iso()}
+    if clip_lead_id is not None:
+        row["clip_lead_id"] = clip_lead_id
+    eid = db.insert("emails", row)
     body_html = html
     if kind not in UNTRACKED:
         body_html = _track_links(body_html, tok)
@@ -81,8 +93,10 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
                  f'line-height:1.6;color:#1a1a1a;max-width:560px">{body_html}{_footer_html(kind, tok)}</div>')
 
     msg = EmailMessage()
-    msg["From"] = config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM
+    msg["From"] = from_addr or (config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM)
     msg["To"] = to
+    if reply_to:
+        msg["Reply-To"] = reply_to
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain="reelkix.com")
     if kind in OUTREACH_KINDS:

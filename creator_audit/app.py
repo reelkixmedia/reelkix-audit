@@ -381,7 +381,8 @@ def open_pixel(tok: str):
 
 def _safe_target(u: str) -> str:
     host = urllib.parse.urlparse(u).netloc.lower()
-    ok_hosts = {urllib.parse.urlparse(config.BASE_URL).netloc.lower(), "reelkix.com", "www.reelkix.com", "app.reelkix.com"}
+    ok_hosts = {urllib.parse.urlparse(config.BASE_URL).netloc.lower(), "reelkix.com", "www.reelkix.com", "app.reelkix.com",
+                *config.CLIP_PAGE_HOSTS}  # private clip sample pages
     return u if host in ok_hosts else config.BASE_URL
 
 
@@ -564,3 +565,4 @@ def admin_dnc(email: str = Form(""), channel_id: str = Form(""), reason: str = F
 
 
 from . import app_local  # noqa: E402,F401  (registers local-business routes)
+from . import app_clips  # noqa: E402,F401  (registers podcast clip outreach routes)

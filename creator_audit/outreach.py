@@ -291,6 +291,8 @@ def unsubscribe(email_token: str) -> str | None:
         db.update("businesses", e["business_id"], {"stage": "optout", "updated_at": db.iso()})
     db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
           (e["to_email"].lower(), channel_id, "unsubscribe link", db.iso()))
+    from . import clips
+    clips.on_unsubscribe(e)
     return e["to_email"]
 
 

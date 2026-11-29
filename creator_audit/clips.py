@@ -1,0 +1,312 @@
+"""Podcast clip outreach.
+
+Flow (one row per show in clip_leads):
+  new            -> lead uploaded by the PC lead finder (public RSS owner email + YouTube channel)
+  sampling       -> the PC worker claimed it: downloads the latest episode, picks moments, cuts 3 clips,
+                    publishes a private sample page, then posts the result back
+  samples_ready  -> waiting for Nikko: watch the clips, edit the email, Approve or Skip
+  approved       -> sent automatically on weekdays in business hours (CLIP_SEND_TZ), daily cap
+  emailed        -> follow-ups on CLIP_FOLLOWUP_DAYS unless they reply or unsubscribe
+  replied | won | lost | skipped | unsubscribed -> closed (no more email)
+
+The PC worker talks to /api/clips/* with the X-Worker-Key header (VIDEO_WORKER_KEY).
+"""
+from __future__ import annotations
+
+import html
+import json
+import logging
+import re
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from . import config, db, emailer
+
+log = logging.getLogger("clips")
+
+BOARD = [  # (tab key, label, stages)
+    ("review", "Review", ("samples_ready",)),
+    ("making", "Making samples", ("sampling",)),
+    ("new", "New leads", ("new",)),
+    ("queued", "Approved, sending soon", ("approved",)),
+    ("pitched", "Pitched", ("emailed",)),
+    ("replied", "Replied", ("replied", "won")),
+    ("closed", "Closed", ("lost", "skipped", "unsubscribed")),
+]
+OPEN = ("new", "sampling", "samples_ready", "approved", "emailed")
+STALE_CLAIM = timedelta(hours=4)
+URL = re.compile(r"https?://[^\s<]+")
+
+
+def _now_iso() -> str:
+    return db.iso()
+
+
+def get(lid: int):
+    return db.q1("SELECT * FROM clip_leads WHERE id=?", (lid,))
+
+
+def _set(lid: int, **fields) -> None:
+    fields["updated_at"] = _now_iso()
+    db.update("clip_leads", lid, fields)
+
+
+# ------------------------------------------------------------------ leads in (PC lead finder)
+def upsert_leads(leads: list[dict]) -> dict:
+    added = skipped = 0
+    for l in leads:
+        feed, show, email = (l.get("feed_url") or "").strip(), (l.get("show") or "").strip(), (l.get("email") or "").strip()
+        if not feed or not show or not email or "@" not in email:
+            skipped += 1
+            continue
+        if db.q1("SELECT 1 FROM clip_leads WHERE feed_url=? OR lower(email)=lower(?)", (feed, email)):
+            skipped += 1
+            continue
+        stage = "unsubscribed" if emailer.is_dnc(email) else "new"
+        db.insert("clip_leads", {
+            "feed_url": feed, "show": show[:200], "host": (l.get("host") or "")[:200], "greeting": l.get("greeting"),
+            "email": email, "niche": l.get("niche"), "youtube": l.get("youtube"), "subs": l.get("subs"),
+            "shorts_recent": l.get("shorts_recent"), "priority": int(l.get("priority") or 0),
+            "episode_title": l.get("episode_title"), "episode_url": l.get("episode_url"), "stage": stage,
+            "reason": "do-not-contact list" if stage != "new" else None,
+            "created_at": _now_iso(), "updated_at": _now_iso()})
+        added += 1
+    return {"added": added, "skipped": skipped}
+
+
+# ------------------------------------------------------------------ PC worker
+def claim(force_id: int | None = None):
+    """Next lead to make samples for, or None while enough samples already wait for review."""
+    cutoff = db.iso(db.now() - STALE_CLAIM)
+    db.ex("UPDATE clip_leads SET stage='new', claimed_at=NULL WHERE stage='sampling' AND claimed_at<?", (cutoff,))
+    if force_id is None:
+        waiting = db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage IN ('samples_ready','sampling')")["n"]
+        if waiting >= config.CLIP_REVIEW_BACKLOG:
+            return None
+    pick = ("SELECT id FROM clip_leads WHERE stage='new' AND id=?" if force_id is not None else
+            "SELECT id FROM clip_leads WHERE stage='new' ORDER BY priority DESC, COALESCE(shorts_recent,0), id LIMIT 1")
+    row = db.q1(f"UPDATE clip_leads SET stage='sampling', claimed_at=?, error=NULL WHERE id=({pick}) AND stage='new' "
+                "RETURNING *", (_now_iso(), *((force_id,) if force_id is not None else ())))
+    db.conn().commit()
+    return dict(row) if row else None
+
+
+def samples_done(lid: int, data: dict) -> None:
+    lead = get(lid)
+    if not lead or lead["stage"] != "sampling":
+        raise ValueError("lead is not being sampled")
+    clips = [{"title": str(c["title"])[:120], "url": c["url"], "start": c.get("start"), "end": c.get("end")}
+             for c in data.get("clips") or []]
+    if not clips or not data.get("page_url"):
+        raise ValueError("clips and page_url are required")
+    fields = {"stage": "samples_ready", "page_url": data["page_url"], "page_expires": data.get("page_expires"),
+              "clips_json": json.dumps(clips), "episode_title": data.get("episode_title") or lead["episode_title"],
+              "episode_url": data.get("episode_url") or lead["episode_url"], "error": None}
+    merged = {**dict(lead), **fields}
+    subject, body = draft(merged, data.get("note"))
+    fields.update(subject=subject, body=body)
+    _set(lid, **fields)
+
+
+def sample_failed(lid: int, reason: str, retry: bool = False) -> None:
+    lead = get(lid)
+    if not lead or lead["stage"] != "sampling":
+        return
+    if retry:
+        _set(lid, stage="new", claimed_at=None, error=reason[:500])
+    else:
+        _set(lid, stage="skipped", reason=reason[:300])
+
+
+# ------------------------------------------------------------------ email drafts
+def _greet(lead) -> str:
+    g = (lead.get("greeting") or "").strip()
+    return f"Hey {g}," if g else "Hey there,"
+
+
+def _short(title: str | None, n: int = 48) -> str:
+    t = (title or "your latest episode").strip()
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+
+
+def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
+    clips = json.loads(lead["clips_json"]) if isinstance(lead.get("clips_json"), str) else (lead.get("clips_json") or [])
+    titles = "\n".join(f"- \"{c['title'].strip(chr(39) + chr(34))}\"" for c in clips)
+    subject = f"made 3 clips from \"{_short(lead.get('episode_title'))}\""
+    lines = [_greet(lead), "",
+             f"I cut {len(clips)} short vertical clips from \"{lead.get('episode_title') or 'your latest episode'}\". "
+             f"They're yours to post, free:", "", lead["page_url"], "", titles, ""]
+    if note:
+        lines += [note, ""]
+    lines += [f"If you'd like this every week, I do {config.CLIP_OFFER}. Just reply \"yes\" and I'll start on your next episode.",
+              "", f"Nikko, {config.BRAND}"]
+    return subject, "\n".join(lines)
+
+
+def followup_body(lead, n: int) -> str:
+    if n == 1:
+        return "\n".join([_greet(dict(lead)), "",
+                          f"Quick bump in case this got buried. The clips from \"{lead['episode_title']}\" are still here:",
+                          "", lead["page_url"], "",
+                          "Happy to cut your next episode as a free trial clip if you'd rather see one more first.",
+                          "", "Nikko"])
+    exp = db.parse_iso(lead["page_expires"]) if lead["page_expires"] else None
+    when = f"on {exp.strftime('%B %d').replace(' 0', ' ')}" if exp else "soon"
+    return "\n".join([_greet(dict(lead)), "",
+                      f"Last note from me. The sample page comes down {when}, so grab the clips if you want them: "
+                      f"{lead['page_url']}", "",
+                      "If clips ever become a priority, just reply and I'll pick it up.", "", "Nikko"])
+
+
+def to_html(text: str) -> str:
+    out = []
+    for para in text.split("\n\n"):
+        esc = html.escape(para)
+        esc = URL.sub(lambda m: f'<a href="{m.group(0)}">{m.group(0)}</a>', esc)
+        out.append("<p>" + esc.replace("\n", "<br>") + "</p>")
+    return "".join(out)
+
+
+# ------------------------------------------------------------------ admin actions
+def approve(lid: int, subject: str, body: str) -> None:
+    lead = get(lid)
+    if not lead or lead["stage"] != "samples_ready":
+        raise ValueError("only leads with samples ready can be approved")
+    if lead["page_url"] not in body:
+        raise ValueError("the email body must still contain the sample page link")
+    _set(lid, stage="approved", subject=subject.strip()[:200], body=body.strip(), approved_at=_now_iso())
+
+
+def mark(lid: int, stage: str, reason: str | None = None) -> None:
+    allowed = {"replied", "won", "lost", "skipped", "new"}
+    if stage not in allowed:
+        raise ValueError("bad stage")
+    lead = get(lid)
+    if not lead:
+        raise ValueError("no such lead")
+    fields = {"stage": stage}
+    if stage in ("replied", "won", "lost"):
+        fields["replied_at"] = lead["replied_at"] or _now_iso()
+    if stage == "new":  # re-make samples
+        fields.update(claimed_at=None, page_url=None, clips_json=None, subject=None, body=None, error=None)
+    if reason:
+        fields["reason"] = reason[:300]
+    _set(lid, **fields)
+
+
+def bump(lid: int) -> None:
+    top = db.q1("SELECT MAX(priority) m FROM clip_leads")["m"] or 0
+    _set(lid, priority=top + 1)
+
+
+# ------------------------------------------------------------------ sending (scheduler)
+def in_send_window(now: datetime | None = None) -> bool:
+    local = (now or db.now()).astimezone(ZoneInfo(config.CLIP_SEND_TZ))
+    return local.weekday() < 5 and config.OUTREACH_SEND_HOURS[0] <= local.hour < config.OUTREACH_SEND_HOURS[1]
+
+
+def sent_today() -> int:
+    start = db.now().astimezone(ZoneInfo(config.CLIP_SEND_TZ)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return db.q1("SELECT COUNT(*) n FROM emails WHERE kind IN ('clip_pitch','clip_followup') AND status='sent' "
+                 "AND created_at>=?", (db.iso(start),))["n"]
+
+
+def _send(lead, kind: str, subject: str, body: str) -> bool:
+    if emailer.is_dnc(lead["email"]):
+        _set(lead["id"], stage="unsubscribed", reason="do-not-contact list")
+        return False
+    emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
+                 from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None)
+    _set(lead["id"], stage="emailed", emails_sent=lead["emails_sent"] + 1, last_email_at=_now_iso())
+    return True
+
+
+def due_followups() -> list:
+    out = []
+    for l in db.q("SELECT * FROM clip_leads WHERE stage='emailed' AND emails_sent BETWEEN 1 AND ?",
+                  (config.CLIP_MAX_FOLLOWUPS,)):
+        first = db.q1("SELECT MIN(created_at) t FROM emails WHERE clip_lead_id=? AND kind='clip_pitch' AND status='sent'",
+                      (l["id"],))["t"]
+        if not first:
+            continue
+        due = db.parse_iso(first) + timedelta(days=config.CLIP_FOLLOWUP_DAYS[l["emails_sent"] - 1])
+        if db.now() >= due:
+            out.append(l)
+    return out
+
+
+def send_due(ignore_hours: bool = False) -> dict:
+    if not ignore_hours and not in_send_window():
+        return {"skipped": "outside send window"}
+    room = config.CLIP_DAILY_LIMIT - sent_today()
+    res = {"pitches": 0, "followups": 0, "blocked": 0, "failed": 0}
+    if room <= 0:
+        return {**res, "skipped": "daily limit reached"}
+    for l in due_followups():  # follow-ups first: they're time-sensitive and already warm
+        if room <= 0:
+            break
+        n = l["emails_sent"]
+        try:
+            ok = _send(l, "clip_followup", "Re: " + (l["subject"] or "your clips"), followup_body(l, n))
+            res["followups" if ok else "blocked"] += 1
+            room -= ok
+        except emailer.SendBlocked:
+            res["blocked"] += 1
+        except Exception as e:  # noqa: BLE001
+            log.error("clip follow-up %s failed: %s", l["id"], e)
+            res["failed"] += 1
+    for l in db.q("SELECT * FROM clip_leads WHERE stage='approved' ORDER BY approved_at"):
+        if room <= 0:
+            break
+        try:
+            ok = _send(l, "clip_pitch", l["subject"], l["body"])
+            res["pitches" if ok else "blocked"] += 1
+            room -= ok
+        except emailer.SendBlocked as e:
+            _set(l["id"], error=str(e)[:300])
+            res["blocked"] += 1
+        except Exception as e:  # noqa: BLE001
+            log.error("clip pitch %s failed: %s", l["id"], e)
+            _set(l["id"], error=str(e)[:300])
+            res["failed"] += 1
+    return res
+
+
+def on_unsubscribe(email_row) -> None:
+    lid = email_row["clip_lead_id"] if "clip_lead_id" in email_row.keys() else None
+    if lid:
+        _set(lid, stage="unsubscribed", reason="unsubscribe link")
+
+
+# ------------------------------------------------------------------ dashboard data
+def board(tab: str) -> tuple[list[dict], dict]:
+    counts = {}
+    for key, _, stages in BOARD:
+        q = ",".join("?" * len(stages))
+        counts[key] = db.q1(f"SELECT COUNT(*) n FROM clip_leads WHERE stage IN ({q})", stages)["n"]
+    stages = next((s for k, _, s in BOARD if k == tab), BOARD[0][2])
+    q = ",".join("?" * len(stages))
+    order = "priority DESC, COALESCE(shorts_recent,0), id" if tab == "new" else "updated_at DESC"
+    rows = db.q(f"SELECT * FROM clip_leads WHERE stage IN ({q}) ORDER BY {order} LIMIT 200", stages)
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["clips"] = json.loads(r["clips_json"]) if r["clips_json"] else []
+        ems = db.q("SELECT kind, created_at, opened_at, clicked_at, status FROM emails WHERE clip_lead_id=? ORDER BY id",
+                   (r["id"],))
+        d["emails"] = [dict(e) for e in ems]
+        d["opened"] = any(e["opened_at"] for e in ems)
+        d["clicked"] = any(e["clicked_at"] for e in ems)
+        items.append(d)
+    return items, counts
+
+
+def stats() -> dict:
+    s = db.q1("SELECT SUM(CASE WHEN stage IN ('emailed','replied','won','lost') THEN 1 ELSE 0 END) pitched, "
+              "SUM(CASE WHEN stage IN ('replied','won','lost') THEN 1 ELSE 0 END) replied, "
+              "SUM(CASE WHEN stage='won' THEN 1 ELSE 0 END) won, "
+              "SUM(CASE WHEN stage='unsubscribed' THEN 1 ELSE 0 END) unsub FROM clip_leads")
+    e = db.q1("SELECT COUNT(*) sent, SUM(opened_at IS NOT NULL) opened, SUM(clicked_at IS NOT NULL) clicked FROM emails "
+              "WHERE kind='clip_pitch' AND status='sent'")
+    return {**{k: s[k] or 0 for k in s.keys()}, **{k: e[k] or 0 for k in e.keys()}, "today": sent_today(),
+            "window": in_send_window()}

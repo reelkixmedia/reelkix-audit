@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Clips · {{ cfg.BRAND }}{% endblock %}
+{% block nav %}<span><a href="/admin">Dashboard</a> · <a href="/admin/queue">YouTube outreach</a> · <a href="/admin/local">Local businesses</a> · <a href="/admin/clips">Podcast clips</a></span>{% endblock %}
+{% block head %}<style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+.tabs a{font-family:var(--f-hud);font-weight:600;font-size:13px;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;
+  padding:8px 12px;border:1px solid var(--line);border-radius:4px;color:#C9D4EA}
+.tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tabs b{color:inherit;margin-left:4px}
+.stats{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.stats b{font-size:18px}
+.vids{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.vids video{width:100%;aspect-ratio:9/16;background:#000;border-radius:6px}
+.vids .cap{font-size:13px;color:var(--text-2);margin-top:4px;line-height:1.35}
+@media (max-width:640px){.vids{grid-template-columns:1fr 1fr}}
+.meta{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.row form{margin:0}
+textarea{min-height:300px;font:14px/1.5 var(--f-body)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--line);margin-right:4px}
+.tag.good{border-color:var(--good);color:var(--good)}.tag.bad{border-color:var(--bad);color:var(--bad)}
+</style>{% endblock %}
+{% block body %}
+<h1>Podcast clips</h1>
+<div class="stats">
+  <span><b>{{ stats.sent }}</b> pitched</span><span><b>{{ stats.opened }}</b> opened</span><span><b>{{ stats.clicked }}</b> clicked</span>
+  <span><b>{{ stats.replied }}</b> replied</span><span><b>{{ stats.won }}</b> won</span><span><b>{{ stats.unsub }}</b> unsubscribed</span>
+  <span>{{ stats.today }}/{{ cfg.CLIP_DAILY_LIMIT }} sent today · {% if stats.window %}send window open{% else %}send window closed{% endif %}</span>
+</div>
+<p class="muted" style="font-size:14px">Approved emails go out weekdays {{ cfg.OUTREACH_SEND_HOURS[0] }}:00–{{ cfg.OUTREACH_SEND_HOURS[1] }}:00
+({{ cfg.CLIP_SEND_TZ }}), up to {{ cfg.CLIP_DAILY_LIMIT }} a day, with follow-ups on days {{ cfg.CLIP_FOLLOWUP_DAYS|join(' and ') }}.
+Follow-ups stop as soon as you mark a reply. The PC worker keeps up to {{ cfg.CLIP_REVIEW_BACKLOG }} sample sets waiting for review.</p>
+
+<nav class="tabs">{% for key, label, _ in board %}<a href="?tab={{ key }}" class="{{ 'on' if key==tab else '' }}">{{ label }}<b>{{ counts[key] }}</b></a>{% endfor %}</nav>
+
+{% for l in items %}
+<div class="card" id="l{{ l.id }}">
+  <h3>{{ l.show }}</h3>
+  <div class="meta">{{ l.host or '' }}{% if l.niche %} · {{ l.niche }}{% endif %}{% if l.subs %} · {{ '{:,}'.format(l.subs) }} subs{% endif %}
+    {% if l.shorts_recent is not none %} · {{ '5+' if l.shorts_recent>=5 else l.shorts_recent }} recent Shorts{% endif %}
+    {% if l.youtube %} · <a href="{{ l.youtube }}" target="_blank" rel="noopener">YouTube</a>{% endif %}
+    · {{ l.email }}</div>
+  {% if l.episode_title %}<div class="meta">Episode: {% if l.episode_url %}<a href="{{ l.episode_url }}" target="_blank" rel="noopener">{{ l.episode_title }}</a>{% else %}{{ l.episode_title }}{% endif %}</div>{% endif %}
+  {% if l.error %}<div class="err" style="font-size:13px">{{ l.error }}</div>{% endif %}
+  {% if l.reason %}<div class="meta">Reason: {{ l.reason }}</div>{% endif %}
+
+  {% if l.clips %}<div class="vids">{% for c in l.clips %}<div><video src="{{ c.url }}#t=0.5" controls playsinline preload="metadata"></video>
+    <div class="cap">{{ c.title }}</div></div>{% endfor %}</div>
+    {% if l.page_url %}<div class="meta">Sample page: <a href="{{ l.page_url }}" target="_blank" rel="noopener">{{ l.page_url }}</a>{% if l.page_expires %} · comes down {{ l.page_expires[:10] }}{% endif %}</div>{% endif %}
+  {% endif %}
+
+  {% if l.stage == 'samples_ready' %}
+  <form method="post" action="/admin/clips/{{ l.id }}/approve">
+    <label>Subject</label><input name="subject" value="{{ l.subject }}" required>
+    <label>Email (plain text, keep the link)</label><textarea name="body" required>{{ l.body }}</textarea>
+    <div class="row"><button class="btn small">Approve and queue</button></div>
+  </form>
+  <div class="row">
+    <form method="post" action="/admin/clips/{{ l.id }}/mark"><input type="hidden" name="stage" value="new"><input type="hidden" name="tab" value="review">
+      <button class="btn small ghost">Re-make samples</button></form>
+    <form method="post" action="/admin/clips/{{ l.id }}/mark"><input type="hidden" name="stage" value="skipped"><input type="hidden" name="reason" value="skipped in review"><input type="hidden" name="tab" value="review">
+      <button class="btn small ghost">Skip show</button></form>
+  </div>
+  {% elif l.stage == 'new' %}
+  <div class="row">
+    <form method="post" action="/admin/clips/{{ l.id }}/bump"><button class="btn small ghost">Make samples next</button></form>
+    <form method="post" action="/admin/clips/{{ l.id }}/mark"><input type="hidden" name="stage" value="skipped"><input type="hidden" name="reason" value="skipped from leads"><input type="hidden" name="tab" value="new">
+      <button class="btn small ghost">Skip</button></form>
+  </div>
+  {% elif l.stage in ('approved', 'emailed', 'replied', 'won') %}
+  <div class="meta" style="margin-top:8px">
+    {% if l.subject %}<b>{{ l.subject }}</b> · {% endif %}{{ l.emails_sent }} sent{% if l.last_email_at %}, last {{ l.last_email_at[:10] }}{% endif %}
+    {% if l.opened %}<span class="tag good">opened</span>{% endif %}{% if l.clicked %}<span class="tag good">clicked</span>{% endif %}
+    {% for e in l.emails if e.status=='failed' %}<span class="tag bad">send failed</span>{% endfor %}
+  </div>
+  <div class="row">
+    {% for st, label in [('won','Interested'),('replied','Replied'),('lost','Not interested')] if st != l.stage %}
+    <form method="post" action="/admin/clips/{{ l.id }}/mark"><input type="hidden" name="stage" value="{{ st }}"><input type="hidden" name="tab" value="{{ tab }}">
+      <button class="btn small {{ '' if st=='won' else 'ghost' }}">{{ label }}</button></form>
+    {% endfor %}
+    {% if l.stage == 'approved' %}<form method="post" action="/admin/clips/{{ l.id }}/mark"><input type="hidden" name="stage" value="skipped"><input type="hidden" name="reason" value="cancelled before sending"><input type="hidden" name="tab" value="queued">
+      <button class="btn small ghost">Cancel</button></form>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<div class="card muted">Nothing here.</div>
+{% endfor %}
+
+{% if tab == 'queued' %}
+<form method="post" action="/admin/clips/send" class="card"><h3>Send approved now</h3>
+  <p class="muted" style="font-size:14px">Ignores the send window; still respects the daily cap and the do-not-contact list.</p>
+  <button class="btn small">Send now</button></form>
+{% endif %}
+{% endblock %}
