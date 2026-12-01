@@ -62,11 +62,19 @@ def test_clip_flow():
                   json={"page_url": PAGE, "page_expires": "2030-01-01", "clips": clips_in}).json() == {"ok": True}
     l2 = clips.get(got["id"])
     assert l2["stage"] == "samples_ready" and PAGE in l2["body"] and "Hey Host2," in l2["body"] and "Clip 3" in l2["body"]
+    # a redo (re-cut after the wording check) replaces clips, keeps it in review, stores flags + niche
+    redo = [{**x, "title": x["title"] + " fixed"} for x in clips_in]
+    assert c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"page_url": PAGE, "clips": redo, "redo": True,
+                  "flags": ["Title changed: was 'X is fake'"], "niche": "Investing"}).json() == {"ok": True}
+    l2 = clips.get(got["id"])
+    assert l2["stage"] == "samples_ready" and "Clip 3 fixed" in l2["body"] and l2["niche"] == "Investing"
+    assert c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"page_url": PAGE, "clips": redo}).status_code == 409
 
     # board renders for admin only, with the clips embedded
     assert c.get("/admin/clips").status_code == 401
     page = c.get("/admin/clips?tab=review", auth=AUTH).text
     assert "Show 2" in page and f"{PAGE}clip1.mp4" in page and "Approve and queue" in page
+    assert "Wording check" in page and "was &#39;X is fake&#39;" in page
 
     # approve requires the link to stay in the body
     r = c.post(f"/admin/clips/{got['id']}/approve", auth=AUTH, data={"subject": "s", "body": "no link"},

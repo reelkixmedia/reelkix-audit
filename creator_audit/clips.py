@@ -93,7 +93,8 @@ def claim(force_id: int | None = None):
 
 def samples_done(lid: int, data: dict) -> None:
     lead = get(lid)
-    if not lead or lead["stage"] != "sampling":
+    redo = bool(data.get("redo")) and lead is not None and lead["stage"] in ("samples_ready", "approved")
+    if not lead or (lead["stage"] != "sampling" and not redo):
         raise ValueError("lead is not being sampled")
     clips = [{"title": str(c["title"])[:120], "url": c["url"], "start": c.get("start"), "end": c.get("end")}
              for c in data.get("clips") or []]
@@ -101,7 +102,10 @@ def samples_done(lid: int, data: dict) -> None:
         raise ValueError("clips and page_url are required")
     fields = {"stage": "samples_ready", "page_url": data["page_url"], "page_expires": data.get("page_expires"),
               "clips_json": json.dumps(clips), "episode_title": data.get("episode_title") or lead["episode_title"],
-              "episode_url": data.get("episode_url") or lead["episode_url"], "error": None}
+              "episode_url": data.get("episode_url") or lead["episode_url"], "error": None,
+              "flags_json": json.dumps([str(f)[:300] for f in data.get("flags") or []][:20])}
+    if data.get("niche"):
+        fields["niche"] = str(data["niche"])[:80]
     merged = {**dict(lead), **fields}
     subject, body = draft(merged, data.get("note"))
     fields.update(subject=subject, body=body)
@@ -292,6 +296,7 @@ def board(tab: str) -> tuple[list[dict], dict]:
     for r in rows:
         d = dict(r)
         d["clips"] = json.loads(r["clips_json"]) if r["clips_json"] else []
+        d["flags"] = json.loads(r["flags_json"]) if r["flags_json"] else []
         ems = db.q("SELECT kind, created_at, opened_at, clicked_at, status FROM emails WHERE clip_lead_id=? ORDER BY id",
                    (r["id"],))
         d["emails"] = [dict(e) for e in ems]

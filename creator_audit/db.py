@@ -462,6 +462,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN hold_reason TEXT",  # preview wording failed copycheck: not emailed until reviewed
     "ALTER TABLE businesses ADD COLUMN copy_reviewed INTEGER",  # a person approved the wording in /admin/local
     "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
+    "ALTER TABLE clip_leads ADD COLUMN flags_json TEXT",  # wording check notes from the PC worker, shown in review
 ]
 
 

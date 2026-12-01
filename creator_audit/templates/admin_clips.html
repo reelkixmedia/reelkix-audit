@@ -49,6 +49,11 @@ Follow-ups stop as soon as you mark a reply. The PC worker keeps up to {{ cfg.CL
     {% if l.page_url %}<div class="meta">Sample page: <a href="{{ l.page_url }}" target="_blank" rel="noopener">{{ l.page_url }}</a>{% if l.page_expires %} · comes down {{ l.page_expires[:10] }}{% endif %}</div>{% endif %}
   {% endif %}
 
+  {% if l.flags and l.stage in ('samples_ready', 'approved') %}
+  <div class="flags" style="margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;font-size:14px">
+    <b>Wording check</b> (fixed before cutting unless it says "check")
+    <ul style="margin:6px 0 0 18px;padding:0">{% for f in l.flags %}<li>{{ f }}</li>{% endfor %}</ul></div>
+  {% endif %}
   {% if l.stage == 'samples_ready' %}
   <form method="post" action="/admin/clips/{{ l.id }}/approve">
     <label>Subject</label><input name="subject" value="{{ l.subject }}" required>
