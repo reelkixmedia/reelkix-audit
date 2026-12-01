@@ -123,6 +123,11 @@ def sample_failed(lid: int, reason: str, retry: bool = False) -> None:
 
 
 # ------------------------------------------------------------------ email drafts
+# Real numbers from our own channel (YouTube Studio, lifetime, checked 2026-12-01). Keep it true:
+# 12 public Shorts, 14,000+ views total, lowest 702, best 2,542, channel started with 0 subscribers.
+SHORTS_PROOF = ("For context on what clips can do: on a brand-new YouTube channel of mine with zero subscribers, "
+                "my first 12 Shorts averaged about 1,170 views each (14,000 in 4 weeks), and every one passed 700.")
+
 def _greet(lead) -> str:
     g = (lead.get("greeting") or "").strip()
     return f"Hey {g}," if g else "Hey there,"
@@ -152,6 +157,7 @@ def followup_body(lead, n: int) -> str:
         return "\n".join([_greet(dict(lead)), "",
                           f"Quick bump in case this got buried. The clips from \"{lead['episode_title']}\" are still here:",
                           "", lead["page_url"], "",
+                          SHORTS_PROOF, "",
                           "Happy to cut your next episode as a free trial clip if you'd rather see one more first.",
                           "", "Nikko"])
     exp = db.parse_iso(lead["page_expires"]) if lead["page_expires"] else None
