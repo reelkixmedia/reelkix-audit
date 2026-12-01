@@ -30,7 +30,7 @@ PROMISES = re.compile(r"same[- ]day|24/7|24[- ]hours?|\bfree\b|guarantee|warrant
                       r"on time|family[- ]owned|veteran|woman[- ]owned|years of experience|walk[- ]ins? welcome|"
                       r"since (?:19|20)\d\d|emergency|best|cheapest|lowest price", re.I)
 LEFTOVER = re.compile(r"[{}]|\bNone\b|\bnan\b|\bundefined\b|\bnull\b|TODO|\s{2,}|\s[,.]|\.\.(?!\.)|,\.")
-DANGLING = re.compile(r"\b(on|at|the|and|or|to|of|with|for|a|an|our|your|in)[.?]$", re.I)
+DANGLING = re.compile(r"\b(the|and|or|of|with|a|an|our|your)[.?]$", re.I)  # "you can depend on." is fine
 SHOUT = re.compile(r"\b[A-Z]{3,}\b(?:\W+\b[A-Z]{3,}\b){2,}")
 
 
@@ -72,7 +72,7 @@ def check(c: dict) -> list[str]:
     facts = copywriter._facts(source)
     forbid = re.compile(rf"\b({FORBID.get(c.get('theme'), FORBID['default'])})", re.I)
     for where, text, ours in _parts(c):
-        t = text.replace(name, "")  # the business name is theirs, whatever it says
+        t = re.sub(re.escape(name), "", text, flags=re.I)  # the business name is theirs, whatever it says
         if LEFTOVER.search(text):
             probs.append(f"{where}: template leftover or spacing in '{text[:60]}'")
         if "!" in text or copywriter.HYPE.search(t):
