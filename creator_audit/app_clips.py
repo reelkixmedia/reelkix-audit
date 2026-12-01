@@ -83,5 +83,6 @@ async def api_clip_failed(lid: int, request: Request):
 def api_clip_pages():
     """Pages that must stay published (open leads). Everything else may come down."""
     from . import db
-    rows = db.q("SELECT id, page_url, page_expires, stage FROM clip_leads WHERE page_url IS NOT NULL")
+    rows = db.q("SELECT id, page_url, page_expires, stage, show, host, feed_url, episode_title, episode_url, shorts_recent "
+                 "FROM clip_leads WHERE page_url IS NOT NULL")
     return [dict(r) for r in rows]
