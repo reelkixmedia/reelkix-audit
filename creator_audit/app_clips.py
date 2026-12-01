@@ -58,6 +58,15 @@ async def api_clip_leads(request: Request):
     return clips.upsert_leads(data)
 
 
+@app.post("/api/clips/retire", dependencies=[Depends(_worker)])
+async def api_clip_retire(request: Request):
+    d = await request.json()
+    feeds = d.get("feed_urls") if isinstance(d, dict) else None
+    if not isinstance(feeds, list):
+        raise HTTPException(400, "expected {feed_urls: [...], reason}")
+    return {"retired": clips.retire([str(f) for f in feeds], str(d.get("reason") or "retired"))}
+
+
 @app.post("/api/clips/claim", dependencies=[Depends(_worker)])
 def api_clip_claim(lead_id: int | None = None):
     return clips.claim(lead_id) or {}

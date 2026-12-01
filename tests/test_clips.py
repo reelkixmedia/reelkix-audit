@@ -70,6 +70,14 @@ def test_clip_flow():
     assert l2["stage"] == "samples_ready" and "Clip 3 fixed" in l2["body"] and l2["niche"] == "Investing"
     assert c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"page_url": PAGE, "clips": redo}).status_code == 409
 
+    # retire closes only untouched leads (Show 1 is new; Show 2 is in review and stays)
+    r = c.post("/api/clips/retire", headers=W, json={"feed_urls": [lead(1)["feed_url"], lead(2)["feed_url"]],
+                                                      "reason": "old list"}).json()
+    assert r == {"retired": 1}, r
+    assert db.q1("SELECT stage FROM clip_leads WHERE show='Show 1'")["stage"] == "skipped"
+    assert clips.get(got["id"])["stage"] == "samples_ready"
+    db.ex("UPDATE clip_leads SET stage='new', reason=NULL WHERE show='Show 1'")
+
     # board renders for admin only, with the clips embedded
     assert c.get("/admin/clips").status_code == 401
     page = c.get("/admin/clips?tab=review", auth=AUTH).text

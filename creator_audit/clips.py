@@ -209,6 +209,17 @@ def bump(lid: int) -> None:
     _set(lid, priority=top + 1)
 
 
+def retire(feed_urls: list[str], reason: str) -> int:
+    """Close leads nobody has worked on yet (stage 'new'), e.g. an old lead list that targeted the wrong shows."""
+    n = 0
+    for f in feed_urls:
+        row = db.q1("SELECT id FROM clip_leads WHERE feed_url=? AND stage='new'", (f,))
+        if row:
+            _set(row["id"], stage="skipped", reason=reason[:300])
+            n += 1
+    return n
+
+
 # ------------------------------------------------------------------ sending (scheduler)
 def in_send_window(now: datetime | None = None) -> bool:
     local = (now or db.now()).astimezone(ZoneInfo(config.CLIP_SEND_TZ))
