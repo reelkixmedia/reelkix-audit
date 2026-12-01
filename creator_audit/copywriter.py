@@ -242,7 +242,7 @@ SUBTRADES = {
              "services": [(("cut", "haircut"), "Haircuts", "Cuts for your hair type."),
                           (("color", "colour", "highlight", "balayage", "ombre"), "Color & highlights", "Color chosen to suit you."),
                           (("blowout", "styling", "updo"), "Styling & blowouts", "Styles for every day or a big event."),
-                          (("keratin", "treatment", "smooth"), "Treatments", "Smoothing and repair treatments."),
+                          (("keratin", "treatment", "smooth"), "Treatments", "Smoothing and strengthening treatments."),
                           (("extension",), "Extensions", "Added length and volume."),
                           (("bridal", "wedding"), "Bridal & events", "Hair for the big day.")]},
     "truck": {"headlines": ["Street food worth finding.", "Good food on wheels.", "Find the truck. Grab a bite."],
