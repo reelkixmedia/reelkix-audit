@@ -364,6 +364,7 @@ def _sentence(s: str, limit: int = 220) -> str:
     """Their own words, cleaned: hype removed, whole sentences only, never cut mid-thought."""
     s = HYPE.sub("", re.sub(r"\s+", " ", s or "")).replace("!", ".").replace(" ,", ",").strip()
     s = re.sub(r"\s{2,}", " ", s)
+    s = re.sub(r"\s+([,.;:?])", r"\1", s)  # "Penny ." -> "Penny."
     parts = re.split(r"(?<=[.?])\s+", s)
     out = ""
     for part in parts:
@@ -428,7 +429,7 @@ def usable_own(p: str) -> bool:
     p = (p or "").strip()
     if len(p) < 60 or JUNK.search(p) or HYPE.search(p) or "!" in p:
         return False
-    if re.search(r"\s:\s|\.\.|…|\||https?://|@|\bwww\.", p) or not re.match(r"[A-Z0-9\"“]", p):
+    if re.search(r"\s[:,.;]|\s{2,}|[{}]|\.\.|…|\||https?://|@|\bwww\.", p) or not re.match(r"[A-Z0-9\"“]", p):
         return False
     if not re.search(r"\b(we|our|us)\b", p, re.I):
         return False
@@ -521,7 +522,8 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     primary_label = pack["primary"][0] if phone else "Get directions"
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
-    about = owner.get("about") or next((_sentence(p, 420) for p in own_paras if len(p) >= 120), "")
+    about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
+                                        for a in [_sentence(p, 420)] if usable_own(a)), "")  # check what is SHOWN
     if not about:
         rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
         about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
