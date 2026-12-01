@@ -433,6 +433,9 @@ def usable_own(p: str) -> bool:
         return False
     if not re.search(r"\b(we|our|us)\b", p, re.I):
         return False
+    sents = [x for x in re.split(r"(?<=[.?])\s+", p) if x]
+    if any(len(x.split()) > 40 for x in sents) or re.search(r", [A-Z][a-z]+ [a-z]", p):
+        return False  # run-on or comma splice ("since 2015, Licensed locksmith ..."): their typos, not ours to quote
     letters = [c for c in p if c.isalpha()]
     return sum(c.isupper() for c in letters) / max(len(letters), 1) < 0.25
 
@@ -523,7 +526,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
     about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
-                                        for a in [_sentence(p, 420)] if usable_own(a)), "")  # check what is SHOWN
+                                        for a in [_sentence(p, 180)] if usable_own(a)), "")  # short quote; check what is SHOWN
     if not about:
         rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
         about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."

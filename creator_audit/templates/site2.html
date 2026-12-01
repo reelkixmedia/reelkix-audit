@@ -187,30 +187,30 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 
 <section class="sec" id="services"><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">Services</span><h2>{{ c.services_title }}</h2>
-  <p class="lead">Straightforward options, done properly. Call us for exact prices and availability.</p></div>
+  <p class="lead">Call us for exact prices and availability.</p></div>
   <div class="grid">{% for s in c.services %}<article class="card reveal"><div class="badge">{{ icon(s.icon) }}</div><h3>{{ s.name }}</h3><p>{{ s.blurb }}</p></article>{% endfor %}</div>
 </div></section>
 
 <section class="sec dark"><div class="wrap">
-  <div class="sec-head reveal"><span class="eyebrow">Why {{ c.name }}</span><h2>What you can count on.</h2></div>
+  <div class="sec-head reveal"><span class="eyebrow">Why {{ c.name }}</span><h2>At a glance.</h2></div>
   <div class="why">{% for w in c.why %}<div class="reveal">{{ icon(w.icon) }}<h3>{{ w.title }}</h3><p>{{ w.text }}</p></div>{% endfor %}</div>
 </div></section>
 
 <section class="sec" id="about"><div class="wrap {{ 'split' if c.photos|length > 1 else 'solo' }}">
   {% if c.photos|length > 1 %}<div class="photo reveal"><img src="{{ c.photos[1] }}" alt="{{ c.name }}" loading="lazy" onerror="this.parentNode.remove()"></div>{% endif %}
-  <div class="reveal"><span class="eyebrow">About us</span><h2 style="margin:14px 0 20px">Local, and proud of the work.</h2>
+  <div class="reveal"><span class="eyebrow">About us</span><h2 style="margin:14px 0 20px">Who we are.</h2>
   <p class="lead">{{ c.about }}</p>
   {% if c.proof %}<p class="quote">{{ c.proof|join(' · ') }}</p>{% endif %}
   <div class="cta-row"><a class="btn btn-primary" href="{{ c.primary.href }}">{{ c.primary.label }}</a></div></div>
 </div></section>
 
 <section class="sec" style="padding-top:0"><div class="wrap">
-  <div class="sec-head reveal"><span class="eyebrow">How it works</span><h2>Easy from the first call.</h2></div>
+  <div class="sec-head reveal"><span class="eyebrow">How it works</span><h2>Three simple steps.</h2></div>
   <div class="steps">{% for s in c.process %}<div class="reveal"><span class="n">{{ s.n }}</span><h3>{{ s.title }}</h3><p>{{ s.text }}</p></div>{% endfor %}</div>
 </div></section>
 
 {% if c.photos|length >= 6 %}<section class="sec" style="padding-top:0"><div class="wrap">
-  <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>A look at our work.</h2></div>
+  <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>Take a look.</h2></div>
   <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ c.name }} photo {{ loop.index }}" loading="lazy" onerror="this.parentNode.remove()"></figure>{% endfor %}</div>
 </div></section>{% endif %}
 
@@ -229,7 +229,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
   <div class="visit">
     <div class="card reveal">
       {% if c.address %}<div class="contact-line">{{ icon('home') }}<div><a href="{{ c.maps_uri or '#' }}" target="_blank" rel="noopener">{{ c.address }}</a><br><span style="color:var(--ink-3);font-size:15px">Tap for directions</span></div></div>{% endif %}
-      {% if c.phone %}<div class="contact-line"><svg class="ico" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg><div><a href="{{ c.phone_href }}">{{ c.phone }}</a><br><span style="color:var(--ink-3);font-size:15px">Talk to a real person</span></div></div>{% endif %}
+      {% if c.phone %}<div class="contact-line"><svg class="ico" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg><div><a href="{{ c.phone_href }}">{{ c.phone }}</a><br><span style="color:var(--ink-3);font-size:15px">Tap to call</span></div></div>{% endif %}
       {% if c.email %}<div class="contact-line"><svg class="ico" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 7l9 6 9-6"/></svg><div><a href="mailto:{{ c.email }}">{{ c.email }}</a></div></div>{% endif %}
     </div>
     <div class="card hours reveal"><h3 style="margin-bottom:10px">Hours</h3>
