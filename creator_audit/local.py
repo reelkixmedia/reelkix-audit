@@ -474,7 +474,7 @@ def _redesign_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, st
         items = "".join(f"<li>{_h(i['finding'])}</li>" for i in fails)
         html = (f"<p>Hi {_h(name)} team,</p><p>I'm with {config.BRAND}. I looked at {_h(domain)} the way a new customer "
                 f"would, on a phone, and found a few things that cost you calls (site score <b>{site['score']}/100</b>):</p>"
-                f"<ul>{items}</ul><p>So we rebuilt it as a free, private preview using your own name, services and contact "
+                f"<ul>{items}</ul><p>So we rebuilt it as a free, private preview using your own name and contact "
                 f"details: fast, built for phones, with your Google reviews up front and a tap-to-call button on every screen.</p>"
                 f"<p>See the redesign and the full check-up here:<br><a href='{link}'>{link}</a></p>"
                 f"<p>If you like it, it can be live within the hour for ${config.PRICE_WEBSITE // 100}, or we can do everything "
