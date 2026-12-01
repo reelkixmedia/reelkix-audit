@@ -1,0 +1,107 @@
+"""Wording check for every preview site before it is emailed (free, no AI).
+
+A preview that fails is HELD: it isn't emailed until someone looks at it in /admin/local and approves it by hand.
+Checks the copy the business would read about itself:
+- right trade: a car wash is never offered brakes, a locksmith never "painting";
+- no promises their own site or Google doesn't make (same-day, free, licensed, guaranteed, since 1998...);
+- real place names (no zip codes or bare state codes);
+- clean sentences: no template leftovers, hype words, exclamation marks, cut-off or shouting text;
+- their own quoted words aren't site furniture (forms, cookie banners, "follow us on").
+"""
+from __future__ import annotations
+
+import re
+
+from . import copywriter
+
+# Words that must never appear in copy for this trade (checked on the parts WE write, not the business name).
+FORBID = {
+    "carwash": r"repair|brake|oil change|diagnos|engine|transmission|mechanic|alignment",
+    "auto": r"haircut|manicure|roof|plumb|menu|dine in",
+    "food": r"repair|install|brake|haircut|manicure|roof|plumb",
+    "barber": r"repair|brake|oil change|roof|plumb|menu|manicure",
+    "beauty": r"repair|brake|oil change|roof|plumb|menu",
+    "health": r"repair|brake|haircut|roof|plumb|menu",
+    "trades": r"haircut|manicure|brake|oil change|menu|dine in|patients?",
+    "default": r"brake|oil change|haircut|manicure|roof",
+}
+# Claims that need a source: each one must also appear in their own site text or the owner's form.
+PROMISES = re.compile(r"same[- ]day|24/7|24[- ]hours?|\bfree\b|guarantee|warrant|licensed|insured|certified|award|"
+                      r"on time|family[- ]owned|veteran|woman[- ]owned|years of experience|walk[- ]ins? welcome|"
+                      r"since (?:19|20)\d\d|emergency|best|cheapest|lowest price", re.I)
+LEFTOVER = re.compile(r"[{}]|\bNone\b|\bnan\b|\bundefined\b|\bnull\b|TODO|\s{2,}|\s[,.]|\.\.(?!\.)|,\.")
+DANGLING = re.compile(r"\b(on|at|the|and|or|to|of|with|for|a|an|our|your|in)[.?]$", re.I)
+SHOUT = re.compile(r"\b[A-Z]{3,}\b(?:\W+\b[A-Z]{3,}\b){2,}")
+
+
+# a claim is backed when their text says it in so many words, or states the same fact another way
+_FACT_FOR = [("free", "free_estimates"), ("24", "emergency"), ("emergency", "emergency"), ("licensed", "licensed"),
+             ("insured", "insured"), ("guarantee", "warranty"), ("warrant", "warranty"), ("family", "family"),
+             ("veteran", "veteran"), ("woman", "woman"), ("walk", "walk_ins"), ("since", "since")]
+
+
+def _backed(claim: str, source: str, facts: dict) -> bool:
+    if claim in source:
+        return True
+    if claim.startswith("since"):
+        return facts["since"] == int(claim[-4:])
+    return any(claim.startswith(k) and facts[f] for k, f in _FACT_FOR)
+
+
+def _parts(c: dict) -> list[tuple[str, str, bool]]:
+    """(where, text, written_by_us) for every caption on the page."""
+    out = [("eyebrow", c["eyebrow"], True), ("headline", c["headline"], True), ("sub", c["sub"], True),
+           ("about", c["about"], False), ("final", c["final_text"], True)]
+    out += [("proof", p, True) for p in c["proof"]] + [("trust", t["text"], True) for t in c["trust"]]
+    for s in c["services"]:
+        out += [("service", s["name"], True), ("service", s["blurb"], True)]
+    for w in c["why"]:
+        out += [("why title", w["title"], True), ("why", w["text"], True)]
+    for p in c["process"]:
+        out += [("step title", p["title"], True), ("step", p["text"], True)]
+    for f in c["faqs"]:
+        out += [("faq", f["q"], True), ("faq", f["a"], True)]
+    return [(w, t or "", us) for w, t, us in out]
+
+
+def check(c: dict) -> list[str]:
+    """Problems with a preview's wording; empty list = fine to send."""
+    probs: list[str] = []
+    name = c["name"]
+    source = (c.get("source_text") or "").lower()
+    facts = copywriter._facts(source)
+    forbid = re.compile(rf"\b({FORBID.get(c.get('theme'), FORBID['default'])})", re.I)
+    for where, text, ours in _parts(c):
+        t = text.replace(name, "")  # the business name is theirs, whatever it says
+        if LEFTOVER.search(text):
+            probs.append(f"{where}: template leftover or spacing in '{text[:60]}'")
+        if "!" in text or copywriter.HYPE.search(t):
+            probs.append(f"{where}: hype or exclamation in '{text[:60]}'")
+        if SHOUT.search(t):
+            probs.append(f"{where}: shouting caps in '{text[:60]}'")
+        if ours and forbid.search(t):
+            probs.append(f"{where}: wrong trade for a {c.get('theme')} business: '{text[:60]}'")
+        if ours:
+            for m in PROMISES.finditer(t):
+                if not _backed(m.group(0).lower(), source, facts):
+                    probs.append(f"{where}: claims '{m.group(0)}' but their site doesn't say it")
+        if where in ("sub", "about", "final", "why", "step") or (where == "faq" and not text.endswith("?")):
+            if text and not re.search(r"[.?]$", text):
+                probs.append(f"{where}: unfinished sentence '{text[-50:]}'")
+            if DANGLING.search(text):
+                probs.append(f"{where}: sentence cut off '{text[-50:]}'")
+        if text and not re.match(r"[A-Z0-9\"“'$]", text):
+            probs.append(f"{where}: doesn't start with a capital: '{text[:40]}'")
+    if not c["about"].startswith(name) and not copywriter.usable_own(c["about"]):
+        probs.append("about: their own text looks like site furniture, not a description")
+    if re.search(r"\d", c.get("city") or "") or re.search(r"\b\d{5}\b|\b[A-Z]{2}$", c["eyebrow"]):
+        probs.append(f"place: '{c.get('city') or c['eyebrow']}' isn't a town name")
+    if c.get("subtrade"):
+        allowed = {n for _, n, _ in copywriter.SUBTRADES[c["subtrade"]]["services"]} | {"Our services"}
+        wrong = [s["name"] for s in c["services"] if s["name"] not in allowed]
+        if wrong and not c.get("owner_services"):
+            probs.append(f"services: {', '.join(wrong)} don't fit a {c['subtrade']} business")
+    sents = [s.strip() for s in re.split(r"(?<=[.?])\s+", c["sub"] + " " + c["about"]) if len(s.strip()) > 25]
+    if len(sents) != len(set(sents)):
+        probs.append("sub/about: the same sentence appears twice")
+    return list(dict.fromkeys(probs))

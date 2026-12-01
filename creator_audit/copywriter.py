@@ -22,225 +22,239 @@ import hashlib
 import re
 
 # ------------------------------------------------------------------ trade packs
-# services: (keywords to recognise it in their own site text, name, customer-outcome blurb)
+# Rule (2026-11-30): generic pack copy DESCRIBES the trade and invites a call. It never promises how THIS business
+# works (on time, same-day, free, approval first, clean tools...). Promises only appear when their own site or
+# Google says so (see _facts and why_items). copycheck.py enforces it before anything is emailed.
+# services: (keywords to recognise it in their own site text, name, plain description of the service)
 TRADES = {
     "barber": {
-        "noun": "barbershop", "verb": "cut",
-        "headlines": ["Sharp cuts. No guesswork.", "Clean fades, sharp lines, easy chairs.",
-                      "The cut you asked for, every visit."],
-        "promise": "Walk out looking like you meant it.",
-        "primary": ("Book a cut", "Call to book"),
+        "noun": "barbershop",
+        "headlines": ["Fresh cuts, clean fades, sharp line-ups.", "Your next cut, close to home.", "Cuts, fades and beard work."],
+        "promise": "Haircuts, fades and beard trims{in}.",
+        "primary": ("Call to book", "Call us"),
         "services": [
-            (("fade", "skin fade", "taper"), "Fades & tapers", "Smooth, even blends from skin to length, shaped to your head."),
-            (("haircut", "cut", "classic"), "Classic cuts", "Scissor and clipper cuts that grow out well, not just look good on day one."),
-            (("beard", "trim", "line up", "line-up", "edge"), "Beard trims & line-ups", "Crisp edges and a beard shaped to your face."),
-            (("shave", "hot towel", "razor"), "Hot towel shaves", "A slow, close straight-razor shave with hot towels."),
-            (("kid", "child", "boys"), "Kids' cuts", "Patient barbers and a quick, clean cut for younger clients."),
-            (("design", "part", "art"), "Designs & hard parts", "Clean parts and freehand designs done with steady hands."),
+            (("fade", "skin fade", "taper"), "Fades & tapers", "Blends from skin to length, shaped to your head."),
+            (("haircut", "cut", "classic"), "Classic cuts", "Scissor and clipper cuts for every style."),
+            (("beard", "trim", "line up", "line-up", "edge"), "Beard trims & line-ups", "Edges and beards shaped to your face."),
+            (("shave", "hot towel", "razor"), "Hot towel shaves", "A straight-razor shave with hot towels."),
+            (("kid", "child", "boys"), "Kids' cuts", "Cuts for younger clients."),
+            (("design", "hard part"), "Designs & hard parts", "Parts and freehand designs."),
         ],
-        "why": [("Barbers who listen", "Tell us what you want; we'll tell you honestly what will work."),
-                ("On time, every time", "Your appointment means your chair is ready when you walk in."),
-                ("Clean tools, clean shop", "Every tool is cleaned between clients. Always.")],
-        "process": [("Pick a time", "Call or walk in. We'll fit you in fast."), ("Tell us the look", "Bring a photo or describe it."),
-                    ("Walk out sharp", "Finished, styled and lined up.")],
-        "faqs": [("Do you take walk-ins?", "Call ahead and we'll tell you the current wait, or book a time so your chair is ready."),
-                 ("How much is a haircut?", "Prices depend on the service. Call us and we'll give you an exact price before we start."),
-                 ("How long does a cut take?", "Most cuts take 30 to 45 minutes. Add about 15 minutes for a beard trim.")],
+        "process": [("Pick a time", "Call ahead or stop by."), ("Show us the look", "Bring a photo or describe it."),
+                    ("Walk out fresh", "Cut, styled and lined up.")],
+        "faqs": [("Do you take walk-ins?", "Call ahead and ask about the current wait, or book a time."),
+                 ("How much is a haircut?", "Prices depend on the service. Call us for an exact price.")],
     },
     "beauty": {
-        "noun": "salon", "verb": "appointment",
-        "headlines": ["Look good. Leave relaxed.", "Detailed work, calm visits.", "Beautiful results that last."],
-        "promise": "Careful, detailed work in a calm, clean studio.",
-        "primary": ("Book an appointment", "Call to book"),
+        "noun": "salon",
+        "headlines": ["Look good. Leave relaxed.", "Your next appointment, close to home.", "Nails, hair and beauty care."],
+        "promise": "Beauty services{in}. Call to book your appointment.",
+        "primary": ("Call to book", "Call us"),
         "services": [
-            (("manicure", "mani"), "Manicures", "Shaped, cleaned and polished, with care for your cuticles and nail health."),
-            (("pedicure", "pedi"), "Pedicures", "A relaxing soak, scrub and polish that leaves your feet feeling new."),
-            (("gel", "shellac"), "Gel polish", "Glossy colour that stays chip-free for weeks."),
-            (("acrylic", "full set", "fill", "extension", "dip"), "Acrylics, dip & fills", "Strong, natural-looking sets shaped exactly how you like them."),
-            (("nail art", "design"), "Nail art", "From clean minimal lines to detailed custom designs."),
-            (("color", "colour", "highlight", "balayage"), "Colour & highlights", "Colour matched to your skin tone and maintained with care."),
-            (("blowout", "style", "styling", "updo"), "Styling & blowouts", "Smooth, polished styles for every day or a big event."),
-            (("wax", "brow", "lash"), "Brows, lashes & waxing", "Neat, gentle shaping that frames your face."),
-            (("facial", "skin"), "Facials", "Deep-cleansing treatments tailored to your skin."),
+            (("manicure", "mani"), "Manicures", "Shaped, cleaned and polished nails."),
+            (("pedicure", "pedi"), "Pedicures", "A soak, scrub and polish for your feet."),
+            (("gel", "shellac"), "Gel polish", "Glossy color made to last."),
+            (("acrylic", "full set", "fill", "extension", "dip"), "Acrylics, dip & fills", "Full sets and fills, shaped how you like them."),
+            (("nail art",), "Nail art", "From simple lines to detailed custom designs."),
+            (("color", "colour", "highlight", "balayage"), "Color & highlights", "Color chosen to suit you."),
+            (("blowout", "styling", "updo"), "Styling & blowouts", "Styles for every day or a big event."),
+            (("wax", "brow", "lash"), "Brows, lashes & waxing", "Shaping that frames your face."),
+            (("facial",), "Facials", "Treatments for your skin type."),
         ],
-        "why": [("Spotless and safe", "Tools are sanitised between every client, every time."),
-                ("Time for the details", "We don't rush. Your appointment is yours."),
-                ("Results that last", "Quality products and careful technique mean fewer touch-ups.")],
-        "process": [("Book your time", "Call or message us to pick a slot."), ("Relax", "We'll walk you through options and get started."),
-                    ("Love the result", "We finish when you're happy with it.")],
-        "faqs": [("Do I need an appointment?", "Appointments are best so we can give you our full attention. Call us to check today's availability."),
-                 ("What are your prices?", "It depends on the service and design. Call us and we'll give you a clear price up front."),
-                 ("How long does an appointment take?", "Most services take 45 to 90 minutes. We'll give you a time estimate when you book.")],
+        "process": [("Book your time", "Call us to pick a slot."), ("Talk it through", "Tell us what you'd like."),
+                    ("Enjoy the result", "Leave looking and feeling good.")],
+        "faqs": [("Do I need an appointment?", "Call us to check today's availability or book ahead."),
+                 ("What are your prices?", "It depends on the service. Call us and ask for a price.")],
     },
     "food": {
-        "noun": "restaurant", "verb": "visit",
-        "headlines": ["Good food, made fresh, close to home.", "Fresh food, friendly faces.", "Made fresh. Served hot. Worth the trip."],
-        "promise": "Honest food made from good ingredients.",
-        "primary": ("Call to order", "Call us"),
+        "noun": "restaurant",
+        "headlines": ["Good food, close to home.", "Hungry? You know where to find us.", "Come hungry."],
+        "promise": "Food made in our kitchen{in}.",
+        "primary": ("Call us", "Call us"),
         "services": [
-            (("dine", "dining", "eat in"), "Dine in", "Grab a table and settle in. We'll take care of the rest."),
-            (("takeout", "take out", "to go", "pickup", "pick up"), "Takeout", "Call ahead and your order will be hot and ready when you arrive."),
-            (("deliver",), "Delivery", "Your favourites brought to your door."),
-            (("cater", "event", "party"), "Catering", "Feed the office, the party or the family, without the stress."),
-            (("breakfast", "brunch"), "Breakfast & brunch", "Start the day right with plates made to order."),
-            (("lunch", "special"), "Lunch specials", "Quick, filling and fairly priced for the middle of your day."),
-            (("dessert", "bakery", "cake", "pastr"), "Desserts", "Something sweet, baked with care."),
+            (("dine in", "dining room", "eat in"), "Dine in", "Grab a table and settle in."),
+            (("takeout", "take out", "to go", "pickup", "pick up"), "Takeout", "Call ahead and pick it up."),
+            (("delivery", "we deliver", "doordash", "ubereats", "grubhub"), "Delivery", "Your favorites brought to your door."),
+            (("cater",), "Catering", "Food for the office, the party or the family."),
+            (("breakfast", "brunch"), "Breakfast & brunch", "Plates to start the day."),
+            (("lunch special",), "Lunch specials", "A filling meal in the middle of your day."),
+            (("dessert", "cake", "pastr"), "Desserts", "Something sweet to finish."),
         ],
-        "why": [("Made fresh daily", "Real ingredients, cooked to order."), ("Friendly and quick", "Good service without the wait."),
-                ("Fair prices", "Generous plates that are worth what you pay.")],
-        "process": [("Call or walk in", "Order ahead or grab a table."), ("We cook it fresh", "Made to order in our kitchen."),
-                    ("Enjoy", "Here, at home, or at your event.")],
-        "faqs": [("Do you take reservations?", "Call us and we'll hold a table for your group."),
-                 ("Can I order ahead?", "Yes. Call your order in and it will be ready when you arrive."),
+        "process": [("See the menu", "Call us or stop by."), ("Order", "Tell us what you'd like."), ("Enjoy", "Here or wherever you are.")],
+        "faqs": [("Can I order ahead?", "Call us and ask about ordering ahead."),
                  ("Do you have options for dietary needs?", "Tell us what you need when you order and we'll help you choose.")],
     },
     "auto": {
-        "noun": "auto shop", "verb": "repair",
-        "headlines": ["Honest repairs. Straight answers.", "Fixed right, explained clearly, priced fairly.", "Car trouble? We'll tell you the truth."],
-        "promise": "Clear answers and quality repairs, without the runaround.",
+        "noun": "auto shop",
+        "headlines": ["Car trouble? Let's get you back on the road.", "Repairs and maintenance for your car.",
+                      "Keep your car running right."],
+        "promise": "Your neighborhood auto shop{in}. Call for a quote.",
         "primary": ("Call for a quote", "Call the shop"),
         "services": [
-            (("diagnos", "check engine", "inspection"), "Diagnostics", "We find the real cause and show you before any work starts."),
-            (("brake",), "Brakes", "Pads, rotors and fluid, so you stop safely every time."),
-            (("oil", "lube", "fluid"), "Oil changes", "Quick, clean oil and filter service with a free once-over."),
-            (("tire", "tyre", "alignment", "rotation"), "Tires & alignment", "Even wear, straight driving and longer-lasting tires."),
-            (("a/c", "ac ", "air condition", "heating"), "A/C & heating", "Cold air in summer and heat when you need it."),
-            (("transmission",), "Transmission", "Smooth shifting restored, with honest repair-or-replace advice."),
-            (("engine", "timing", "tune"), "Engine repair", "From misfires to major repairs, done right the first time."),
-            (("battery", "electrical", "starter", "alternator"), "Battery & electrical", "Reliable starts and electrics you can count on."),
-            (("wash", "detail"), "Wash & detailing", "A spotless finish inside and out."),
+            (("diagnos", "check engine"), "Diagnostics", "Warning lights and strange noises tracked down."),
+            (("brake",), "Brakes", "Pads, rotors and fluid."),
+            (("oil change", "lube"), "Oil changes", "Oil and filter service."),
+            (("tire", "tyre", "alignment", "rotation"), "Tires & alignment", "Tires, rotation and alignment."),
+            (("a/c", "air condition"), "A/C & heating", "Cold air in summer and heat in winter."),
+            (("transmission",), "Transmission", "Transmission service and repair."),
+            (("engine",), "Engine repair", "From misfires to major repairs."),
+            (("battery", "alternator", "starter"), "Battery & electrical", "Batteries, starters and alternators."),
+            (("inspection",), "Inspections", "Vehicle inspections."),
         ],
-        "why": [("Straight answers", "We explain what's wrong in plain English and show you the old parts."),
-                ("Approval first", "No work starts until you've seen the price and said yes."),
-                ("Done right once", "Quality parts and careful work, so you're not back next week.")],
-        "process": [("Call or drop by", "Tell us what the car is doing."), ("Get a clear quote", "We diagnose it and explain the price before any work."),
-                    ("Drive away confident", "Repaired, test-driven and ready.")],
-        "faqs": [("Do you give quotes before starting?", "Yes. We diagnose the problem and tell you the price, and nothing is done until you approve it."),
-                 ("How long will my repair take?", "Many repairs are same-day. We'll give you a time estimate with your quote."),
-                 ("Can I wait while you work?", "For quick services, yes. Call ahead and we'll tell you how long it should take.")],
+        "process": [("Call or drop by", "Tell us what the car is doing."), ("Get a quote", "Ask for the price before work starts."),
+                    ("Back on the road", "Pick up your car when it's ready.")],
+        "faqs": [("Can I get a quote first?", "Yes. Call and describe the problem, and ask for a price before any work."),
+                 ("How long will it take?", "It depends on the job. Ask for a time estimate when you call.")],
+    },
+    "carwash": {
+        "noun": "car wash",
+        "headlines": ["A clean car, close to home.", "Bring it in dirty. Drive out clean.", "Your car, clean again."],
+        "promise": "Your local car wash{in}.",
+        "primary": ("Get directions", "Call us"),
+        "services": [
+            (("exterior", "wash", "tunnel", "touchless", "hand wash"), "Exterior wash", "Dirt, salt and grime washed off."),
+            (("interior", "vacuum"), "Interior cleaning", "Seats, carpets and dash cleaned up."),
+            (("detail",), "Detailing", "A deeper clean, inside and out."),
+            (("wax", "ceramic", "polish", "sealant"), "Wax & protection", "A shine that helps protect the paint."),
+            (("tire shine", "wheel"), "Wheels & tires", "Clean wheels and dressed tires."),
+            (("membership", "unlimited", "monthly"), "Memberships", "Wash plans for regular visits."),
+        ],
+        "fallback": ["Exterior wash", "Interior cleaning", "Detailing"],
+        "process": [("Pull in", "Come by during opening hours."), ("Pick your wash", "Choose the clean you want."),
+                    ("Drive out clean", "Back on the road with a clean car.")],
+        "faqs": [("Do I need an appointment?", "Call ahead and ask, especially for detailing."),
+                 ("How much is a wash?", "Prices depend on the wash. Call us or see the options when you arrive.")],
     },
     "health": {
-        "noun": "practice", "verb": "appointment",
-        "headlines": ["Care you can count on, close to home.", "Unhurried care from people who listen.", "Feel better. We'll take the time."],
-        "promise": "Attentive, unhurried care from a team that puts you first.",
-        "primary": ("Book an appointment", "Call us"),
+        "noun": "practice",
+        "headlines": ["Care close to home.", "Your health, in local hands.", "Book your visit."],
+        "promise": "Local care{in}. Call to book a visit.",
+        "primary": ("Call to book", "Call us"),
         "services": [
-            (("new patient",), "New patients", "Easy first visits with time to answer every question."),
-            (("exam", "check", "consult"), "Exams & consultations", "A thorough look and a clear plan you understand."),
-            (("clean", "hygien"), "Cleanings", "Gentle, thorough care to keep problems away."),
-            (("adjust", "chiro", "spine", "back"), "Adjustments", "Targeted care to ease pain and help you move better."),
-            (("therapy", "rehab", "physio"), "Therapy & rehab", "Step-by-step plans to get you back to normal."),
-            (("emergenc", "same day", "urgent"), "Same-day visits", "When it can't wait, call and we'll do our best to see you today."),
-            (("insurance",), "Insurance help", "We'll help you understand what your plan covers."),
+            (("new patient",), "New patients", "First visits for new patients."),
+            (("exam", "checkup", "check-up", "consult"), "Exams & consultations", "A thorough look and a clear plan."),
+            (("cleaning", "hygien"), "Cleanings", "Routine care to prevent problems."),
+            (("adjust", "chiro", "spine"), "Adjustments", "Care for pain and movement."),
+            (("therapy", "rehab", "physio"), "Therapy & rehab", "Plans to help you recover."),
+            (("same day", "same-day", "urgent"), "Same-day visits", "Call to ask about same-day availability."),
+            (("insurance",), "Insurance", "Call to ask what your plan covers."),
         ],
-        "why": [("We listen first", "Your visit starts with your questions, not a clipboard."), ("Clear plans", "You'll know what we recommend and why."),
-                ("Comfort matters", "A calm, friendly visit from start to finish.")],
-        "process": [("Call to book", "We'll find a time that works."), ("Your visit", "We listen, examine and explain."),
-                    ("Your plan", "Clear next steps, in writing if you'd like.")],
-        "faqs": [("Are you taking new patients?", "Call us and we'll check availability and get you booked."),
-                 ("Do you take my insurance?", "Call with your plan details and we'll tell you what's covered before your visit."),
-                 ("What should I bring?", "Your ID, insurance card and a list of any medications.")],
+        "process": [("Call to book", "Find a time that works."), ("Your visit", "Ask your questions."), ("Your plan", "Know your next steps.")],
+        "faqs": [("Are you taking new patients?", "Call us to check availability."),
+                 ("Do you take my insurance?", "Call with your plan details and ask before your visit.")],
     },
     "trades": {
-        "noun": "company", "verb": "job",
-        "headlines": ["Done right the first time.", "On time, clean, and done right.", "Reliable work. Clear prices. No mess left behind."],
-        "promise": "Pros who show up on time and leave the place clean.",
-        "primary": ("Get a free quote", "Call for a quote"),
+        "noun": "company",
+        "headlines": ["Need it fixed? Call us.", "Local help for your home.", "Repairs and installs, close to home."],
+        "promise": "{services}{in}. Call for a quote.",
+        "primary": ("Call for a quote", "Call us"),
         "services": [
-            (("repair", "fix", "leak"), "Repairs", "Fast, lasting fixes so the problem stays fixed."),
-            (("install", "replace", "new"), "Installations", "New equipment installed properly, tested and cleaned up after."),
-            (("emergenc", "24", "after hours"), "Emergency service", "When it can't wait, call and we'll get to you fast."),
-            (("maintenance", "tune", "inspect", "service plan"), "Maintenance", "Regular checks that prevent costly breakdowns."),
-            (("estimate", "quote", "consult"), "Free estimates", "A clear, written price before any work starts."),
-            (("roof", "shingle", "gutter"), "Roofing", "Solid, weather-tight roofs and gutters that drain right."),
-            (("drain", "pipe", "water heater", "plumb"), "Plumbing", "Leaks, drains and water heaters handled cleanly."),
-            (("wiring", "panel", "outlet", "electric", "lighting"), "Electrical", "Safe, code-compliant electrical work."),
-            (("paint", "drywall"), "Painting", "Clean lines and even coats, inside and out."),
-            (("lawn", "landscap", "mow", "tree", "yard"), "Lawn & landscaping", "A yard you're proud of, kept that way."),
-            (("clean", "maid", "janitorial", "pressure wash"), "Cleaning", "Thorough, reliable cleaning on your schedule."),
-            (("hvac", "furnace", "a/c", "air condition", "heat pump"), "Heating & cooling", "Comfortable rooms all year, efficient systems."),
-            (("lock", "key", "rekey"), "Locks & keys", "Lockouts, rekeys and upgrades, handled quickly."),
+            (("repair", "leak"), "Repairs", "Repairs for the problem you're dealing with."),
+            (("install", "replacement"), "Installations", "New equipment installed and tested."),
+            (("24/7", "24-hour", "24 hour", "emergency service"), "Emergency service", "Call to ask about urgent jobs."),
+            (("maintenance", "tune-up", "tune up", "service plan"), "Maintenance", "Regular checks that prevent breakdowns."),
+            (("free estimate", "free quote"), "Free estimates", "Ask for a free estimate."),
         ],
-        "why": [("On time", "We show up when we say we will."), ("Clear prices", "You get the price up front, before work starts."),
-                ("Clean job sites", "We protect your home and clean up when we're done.")],
-        "process": [("Call or request a quote", "Tell us what you need."), ("Get a clear price", "We look at the job and quote it up front."),
-                    ("Job done right", "Finished, tested and cleaned up.")],
-        "faqs": [("Do you give free estimates?", "Call us to describe the job and we'll explain how we price it before anything starts."),
-                 ("How soon can you come out?", "Call us and we'll give you the earliest time available."),
-                 ("What areas do you serve?", "We serve {city} and nearby areas. Call to confirm we cover your address.")],
+        "process": [("Call us", "Tell us what you need."), ("Get a price", "Ask for a quote before work starts."),
+                    ("Get it done", "Book a time that works for you.")],
+        "faqs": [("How do you price a job?", "Call us to describe the job and ask how it's priced."),
+                 ("How soon can you come out?", "Call us and ask for the earliest time available."),
+                 ("What areas do you serve?", "Call to confirm we cover your address.")],
     },
     "default": {
-        "noun": "business", "verb": "visit",
-        "headlines": ["Local, friendly and here to help.", "Good service, close to home.", "Your neighbours already know us."],
-        "promise": "A local business that takes pride in great service.",
+        "noun": "business",
+        "headlines": ["Local and close to home.", "Here when you need us.", "Stop by or give us a call."],
+        "promise": "A local business{in}.",
         "primary": ("Call us", "Call now"),
         "services": [],
-        "why": [("Local and personal", "You'll deal with real people who know the area."), ("Fair and clear", "Straight answers and honest prices."),
-                ("Here when you need us", "Easy to reach and quick to help.")],
-        "process": [("Call or stop by", "Tell us what you need."), ("We take care of it", "Quickly and properly."),
-                    ("You're all set", "And we're here if you need anything else.")],
-        "faqs": [("How do I get started?", "Call us and we'll take it from there."),
-                 ("What are your hours?", "Our current hours are listed on this page. Call ahead on holidays.")],
+        "process": [("Call or stop by", "Tell us what you need."), ("Ask us anything", "We'll point you the right way."),
+                    ("Visit", "Directions are one tap away.")],
+        "faqs": [("How do I get started?", "Call us and we'll take it from there.")],
     },
 }
-# Sub-trade packs: a roofer shouldn't be offered "Cleaning". Picked by the scan category / Google type.
+# Sub-trade packs, picked by the scan category / Google type: a roofer gets roofing, a locksmith gets locks.
+# services as above; "headlines"/"promise" override the trade pack's generic lines.
 SUBTRADES = {
-    "roof": [(("repair", "leak"), "Roof repairs", "Leaks and storm damage found fast and fixed so they stay fixed."),
-             (("replace", "new roof", "reroof", "install"), "Roof replacement", "A complete new roof, installed cleanly and inspected."),
-             (("inspect",), "Roof inspections", "A clear report on your roof's condition, with photos."),
-             (("gutter",), "Gutters", "Gutters and downspouts that move water away from your home."),
-             (("siding",), "Siding", "Durable siding that protects your home and lifts its curb appeal."),
-             (("storm", "insurance", "emergenc"), "Storm damage", "Fast help after a storm, with photos for your insurance claim.")],
-    "plumb": [(("leak", "repair"), "Leak repairs", "Drips and leaks found and fixed before they cause damage."),
-              (("drain", "clog", "sewer"), "Drain cleaning", "Slow or blocked drains cleared properly, not just pushed further down."),
-              (("water heater", "tankless"), "Water heaters", "Repairs and new installs so the hot water never runs out."),
-              (("toilet", "faucet", "fixture", "sink"), "Fixtures", "Toilets, faucets and sinks repaired or replaced cleanly."),
-              (("pipe", "repipe"), "Pipe repairs", "Damaged or old pipes repaired or replaced."),
-              (("emergenc", "24"), "Emergency plumbing", "Burst pipe or no water? Call and we'll get to you fast.")],
-    "electric": [(("repair", "troubleshoot"), "Electrical repairs", "Flickering lights, dead outlets and tripping breakers fixed safely."),
-                 (("panel", "breaker", "upgrade"), "Panel upgrades", "More capacity and safer power for modern homes."),
-                 (("light", "fixture", "fan"), "Lighting & fans", "New fixtures, recessed lighting and ceiling fans installed."),
-                 (("outlet", "switch", "wiring", "rewire"), "Outlets & wiring", "New outlets, switches and wiring, done to code."),
-                 ((" ev ", "charger"), "EV chargers", "Home car chargers installed safely."),
-                 (("generator",), "Generators", "Backup power that kicks in when the grid goes down.")],
-    "hvac": [(("a/c", "air condition", "cooling"), "AC repair & install", "Cold air back fast, and efficient new systems when it's time."),
-             (("heat", "furnace", "boiler"), "Heating repair & install", "Reliable heat all winter long."),
-             (("heat pump",), "Heat pumps", "Efficient heating and cooling in one system."),
-             (("maint", "tune", "service plan"), "Maintenance", "Seasonal tune-ups that prevent breakdowns and lower bills."),
-             (("duct", "air quality", "filter"), "Ducts & air quality", "Cleaner air and even temperatures in every room."),
-             (("emergenc", "24"), "Emergency service", "No heat or no AC? Call and we'll get to you fast.")],
-    "paint": [(("interior",), "Interior painting", "Clean lines, even coats and furniture protected."),
-              (("exterior",), "Exterior painting", "Long-lasting finishes that stand up to the weather."),
-              (("cabinet",), "Cabinet painting", "A smooth, durable finish that makes kitchens feel new."),
-              (("drywall",), "Drywall repair", "Holes and cracks repaired so you can't tell they were there."),
-              (("commercial",), "Commercial painting", "Offices and storefronts painted on your schedule.")],
-    "landscap": [(("mow", "lawn"), "Lawn care", "Regular mowing, edging and a lawn you're proud of."),
-                 (("design", "install", "plant"), "Landscape design", "Planting beds and layouts that suit your yard."),
-                 (("tree", "trim", "prun"), "Tree & shrub care", "Healthy, tidy trees and shrubs."),
-                 (("mulch", "cleanup", "clean-up"), "Seasonal cleanups", "Leaves, mulch and beds refreshed each season."),
-                 (("irrigat", "sprinkler"), "Irrigation", "Sprinklers that water the right amount, in the right place."),
-                 (("paver", "hardscape", "patio"), "Patios & hardscapes", "Paver patios and walkways built to last.")],
-    "clean": [(("house", "home", "residential", "maid"), "Home cleaning", "A spotless home on your schedule."),
-              (("deep",), "Deep cleaning", "Top-to-bottom cleaning for a fresh start."),
-              (("move",), "Move-in / move-out", "Empty-home cleaning that gets deposits back."),
-              (("office", "commercial", "janitorial"), "Office cleaning", "A clean, healthy workplace, after hours if you like."),
-              (("carpet", "upholster"), "Carpet cleaning", "Fresh carpets and furniture without harsh residue."),
-              (("window", "pressure"), "Windows & pressure washing", "Clear windows and clean outside surfaces.")],
-    "lock": [(("lockout", "locked out"), "Lockouts", "Locked out? We'll get you back in fast, without damage."),
-             (("rekey",), "Rekeying", "New keys for your existing locks, so old keys stop working."),
-             (("install", "deadbolt", "smart"), "Lock installs", "Deadbolts and smart locks installed properly."),
-             (("car key", "auto", "key fob"), "Car keys", "Replacement car keys and fobs."),
-             (("commercial", "master key", "access"), "Business security", "Master-key systems and access control.")],
-    "hair": [(("cut", "haircut"), "Haircuts", "Cuts shaped to your hair type and how you actually wear it."),
-             (("color", "colour", "highlight", "balayage", "ombre"), "Colour & highlights", "Colour matched to your skin tone and kept healthy."),
-             (("blowout", "style", "styling", "updo"), "Styling & blowouts", "Polished styles for every day or a big event."),
-             (("keratin", "treatment", "smooth"), "Treatments", "Smoothing and repair treatments for healthier hair."),
-             (("extension",), "Extensions", "Natural-looking length and volume."),
-             (("bridal", "wedding"), "Bridal & events", "Hair that lasts all day and photographs beautifully.")],
+    "roof": {"headlines": ["Roof repairs and replacements.", "A solid roof over your head.", "Roof trouble? Call us."],
+             "promise": "Local roofers{in}. Call for a quote.",
+             "services": [(("repair", "leak"), "Roof repairs", "Leaks and storm damage found and fixed."),
+                          (("replace", "new roof", "reroof"), "Roof replacement", "A complete new roof."),
+                          (("inspect",), "Roof inspections", "A report on your roof's condition."),
+                          (("gutter",), "Gutters", "Gutters and downspouts that move water away."),
+                          (("siding",), "Siding", "Siding that protects your home."),
+                          (("storm", "insurance claim"), "Storm damage", "Help after a storm.")]},
+    "plumb": {"headlines": ["Leaks, drains and water heaters.", "Plumbing problems? Call us.", "Local plumbing help."],
+              "promise": "Local plumbers{in}. Call for a quote.",
+              "services": [(("leak", "repair"), "Leak repairs", "Drips and leaks found and fixed."),
+                           (("drain", "clog", "sewer"), "Drain cleaning", "Slow or blocked drains cleared."),
+                           (("water heater", "tankless"), "Water heaters", "Repairs and new installs."),
+                           (("toilet", "faucet", "fixture", "sink"), "Fixtures", "Toilets, faucets and sinks."),
+                           (("repipe", "pipe"), "Pipe repairs", "Damaged or old pipes repaired or replaced."),
+                           (("24/7", "emergency"), "Emergency plumbing", "Call to ask about urgent jobs.")]},
+    "electric": {"headlines": ["Wiring, panels and lighting.", "Electrical problems? Call us.", "Local electrical work."],
+                 "promise": "Local electricians{in}. Call for a quote.",
+                 "services": [(("repair", "troubleshoot"), "Electrical repairs", "Flickering lights, dead outlets and tripping breakers."),
+                              (("panel", "breaker"), "Panel upgrades", "More capacity for modern homes."),
+                              (("lighting", "fixture", "ceiling fan"), "Lighting & fans", "Fixtures, recessed lights and fans installed."),
+                              (("outlet", "switch", "wiring", "rewire"), "Outlets & wiring", "New outlets, switches and wiring."),
+                              (("ev charger", "ev charging", "charger"), "EV chargers", "Home car chargers installed."),
+                              (("generator",), "Generators", "Backup power for outages.")]},
+    "hvac": {"headlines": ["Heating and cooling for your home.", "Too hot? Too cold? Call us.", "Local heating and air."],
+             "promise": "Local heating and air conditioning service{in}. Call for a quote.",
+             "services": [(("a/c", "air condition", "cooling"), "AC repair & install", "Cooling repairs and new systems."),
+                          (("heating", "furnace", "boiler"), "Heating repair & install", "Heating repairs and new systems."),
+                          (("heat pump",), "Heat pumps", "Heating and cooling in one system."),
+                          (("maintenance", "tune-up", "tune up"), "Maintenance", "Seasonal tune-ups."),
+                          (("duct", "air quality", "filter"), "Ducts & air quality", "Cleaner air and even temperatures."),
+                          (("24/7", "emergency"), "Emergency service", "Call to ask about urgent jobs.")]},
+    "paint": {"headlines": ["Interior and exterior painting.", "A fresh coat, close to home.", "Painting for homes and businesses."],
+              "promise": "Local painters{in}. Call for a quote.",
+              "services": [(("interior",), "Interior painting", "Walls, ceilings and trim."),
+                           (("exterior",), "Exterior painting", "Finishes made for the weather."),
+                           (("cabinet",), "Cabinet painting", "A new look for your kitchen."),
+                           (("drywall",), "Drywall repair", "Holes and cracks repaired."),
+                           (("commercial",), "Commercial painting", "Offices and storefronts.")]},
+    "landscap": {"headlines": ["Lawns, gardens and yards.", "A yard you'll enjoy.", "Local lawn and landscape care."],
+                 "promise": "Local lawn and landscape care{in}. Call for a quote.",
+                 "services": [(("mow", "lawn"), "Lawn care", "Mowing, edging and lawn care."),
+                              (("landscape design", "planting", "install"), "Landscape design", "Planting beds and layouts."),
+                              (("tree", "trim", "prun"), "Tree & shrub care", "Trimming trees and shrubs."),
+                              (("mulch", "cleanup", "clean-up"), "Seasonal cleanups", "Leaves, mulch and beds refreshed."),
+                              (("irrigat", "sprinkler"), "Irrigation", "Sprinkler systems."),
+                              (("paver", "hardscape", "patio"), "Patios & hardscapes", "Paver patios and walkways.")]},
+    "clean": {"headlines": ["Cleaning for homes and offices.", "Come home to a clean place.", "Local cleaning help."],
+              "promise": "Local cleaners{in}. Call for a quote.",
+              "services": [(("house", "home", "residential", "maid"), "Home cleaning", "Regular home cleaning."),
+                           (("deep clean",), "Deep cleaning", "Top-to-bottom cleaning."),
+                           (("move-in", "move in", "move-out", "move out"), "Move-in / move-out", "Empty-home cleaning."),
+                           (("office", "commercial", "janitorial"), "Office cleaning", "Cleaning for workplaces."),
+                           (("carpet", "upholster"), "Carpet cleaning", "Carpets and furniture."),
+                           (("window", "pressure wash"), "Windows & pressure washing", "Windows and outside surfaces.")]},
+    "lock": {"headlines": ["Locked out? Call us.", "Locks, keys and security.", "Local locksmith help."],
+             "promise": "Local locksmiths{in}. Call us when you need us.",
+             "services": [(("lockout", "locked out"), "Lockouts", "Help getting back in."),
+                          (("rekey",), "Rekeying", "New keys for your existing locks."),
+                          (("install", "deadbolt", "smart lock"), "Lock installs", "Deadbolts and smart locks."),
+                          (("car key", "key fob", "automotive"), "Car keys", "Replacement car keys and fobs."),
+                          (("commercial", "master key", "access control"), "Business security", "Master keys and access control.")]},
+    "hair": {"headlines": ["Cuts, color and styling.", "Your next hair appointment.", "Hair care close to home."],
+             "promise": "Your local hair salon{in}. Call to book.",
+             "services": [(("cut", "haircut"), "Haircuts", "Cuts for your hair type."),
+                          (("color", "colour", "highlight", "balayage", "ombre"), "Color & highlights", "Color chosen to suit you."),
+                          (("blowout", "styling", "updo"), "Styling & blowouts", "Styles for every day or a big event."),
+                          (("keratin", "treatment", "smooth"), "Treatments", "Smoothing and repair treatments."),
+                          (("extension",), "Extensions", "Added length and volume."),
+                          (("bridal", "wedding"), "Bridal & events", "Hair for the big day.")]},
+    "truck": {"headlines": ["Street food worth finding.", "Good food on wheels.", "Find the truck. Grab a bite."],
+              "promise": "Food truck{in}. Call or check our socials for where we're parked.",
+              "services": [(("menu",), "The menu", "Call us to ask what's cooking today."),
+                           (("cater", "event", "party", "wedding"), "Catering & events", "Book the truck for your event."),
+                           (("schedule", "location", "find us"), "Where to find us", "Call us or check our socials for today's spot.")]},
 }
 SUBTRADE_WORDS = {"roof": ("roof",), "plumb": ("plumb",), "electric": ("electric",), "hvac": ("hvac", "heating", "air condition"),
-                  "paint": ("paint",), "landscap": ("landscap", "lawn", "gardener"), "clean": ("clean", "maid", "janitor"),
-                  "lock": ("locksmith",), "hair": ("hair salon", "hair_salon", "hair care", "hair_care", "hairdresser")}
+                  "paint": ("painter", "painting"), "landscap": ("landscap", "lawn", "gardener"),
+                  "clean": ("cleaning", "maid", "janitor"), "lock": ("locksmith",),
+                  "hair": ("hair salon", "hair_salon", "hair care", "hair_care", "hairdresser"), "truck": ("food truck", "food_truck")}
 
 
 def _subtrade(category: str, type_label: str) -> str | None:
@@ -248,12 +262,12 @@ def _subtrade(category: str, type_label: str) -> str | None:
     return next((k for k, words in SUBTRADE_WORDS.items() if any(w in text for w in words)), None)
 
 
-TRADES["barber"]["fallback"] = ["Classic cuts", "Fades & tapers", "Beard trims & line-ups", "Hot towel shaves"]
-TRADES["beauty"]["fallback"] = ["Manicures", "Pedicures", "Gel polish", "Acrylics, dip & fills"]
-TRADES["food"]["fallback"] = ["Dine in", "Takeout", "Catering"]
-TRADES["auto"]["fallback"] = ["Diagnostics", "Brakes", "Oil changes", "Tires & alignment"]
-TRADES["health"]["fallback"] = ["New patients", "Exams & consultations", "Same-day visits"]
-TRADES["trades"]["fallback"] = ["Repairs", "Installations", "Maintenance", "Free estimates"]
+TRADES["barber"]["fallback"] = ["Classic cuts", "Fades & tapers", "Beard trims & line-ups"]
+TRADES["beauty"]["fallback"] = ["Manicures", "Pedicures", "Gel polish"]
+TRADES["food"]["fallback"] = ["Takeout", "Catering"]
+TRADES["auto"]["fallback"] = ["Diagnostics", "Brakes", "Oil changes"]
+TRADES["health"]["fallback"] = ["New patients", "Exams & consultations"]
+TRADES["trades"]["fallback"] = ["Repairs", "Installations", "Maintenance"]
 TRADES["default"]["fallback"] = []
 
 ICONS = {  # tiny inline SVG paths (24x24, stroke) so the page needs no icon font
@@ -274,7 +288,7 @@ SOCIAL_SVG = {  # brand glyphs, 24x24
     "youtube": '<path fill="currentColor" d="M22 8.2a3 3 0 0 0-2.1-2.1C18 5.6 12 5.6 12 5.6s-6 0-7.9.5A3 3 0 0 0 2 8.2 31 31 0 0 0 1.6 12a31 31 0 0 0 .4 3.8 3 3 0 0 0 2.1 2.1c1.9.5 7.9.5 7.9.5s6 0 7.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .4-3.8 31 31 0 0 0-.4-3.8zM10 15.2V8.8l5.2 3.2z"/>',
     "tiktok": '<path fill="currentColor" d="M16.5 3c.4 2.3 1.8 3.7 4 3.9v3.2c-1.5 0-2.9-.4-4-1.2v6.3A5.8 5.8 0 1 1 10.7 9.4v3.3a2.6 2.6 0 1 0 2.6 2.6V3z"/>',
 }
-TRADE_ICON = {"barber": "scissors", "beauty": "spark", "auto": "wrench", "food": "plate", "health": "heart",
+TRADE_ICON = {"barber": "scissors", "beauty": "spark", "auto": "wrench", "carwash": "spark", "food": "plate", "health": "heart",
               "trades": "home", "default": "check"}
 WHY_ICONS = ["check", "clock", "shield"]
 
@@ -283,6 +297,7 @@ PALETTES = {  # (accent, deep, soft background, display font, body font)
     "beauty": ("#b8476f", "#3a1626", "#fbf4f6", "Playfair Display", "Inter"),
     "food": ("#c0521c", "#3b1a08", "#fdf7f0", "Fraunces", "Inter"),
     "auto": ("#0f766e", "#0b2523", "#f1f8f7", "Archivo", "Inter"),
+    "carwash": ("#0369a1", "#082f49", "#f0f7fc", "Archivo", "Inter"),
     "health": ("#2563eb", "#0f1f44", "#f4f7fe", "Fraunces", "Inter"),
     "trades": ("#c2410c", "#2b1409", "#fdf6f1", "Archivo", "Inter"),
     "default": ("#1e5ac8", "#0f1b33", "#f5f8fd", "Fraunces", "Inter"),
@@ -376,30 +391,108 @@ def _services(pack: dict, site_text: str, owner_services: list[str] | None) -> l
     if len(hits) < 3:
         have = {h["name"] for h in hits}
         hits += [{"name": n, "blurb": b, "icon": icon} for _, n, b in pack["services"] if n in pack["fallback"] and n not in have]
-    return hits[:6] or [{"name": "Our services", "blurb": "Call us and we'll talk you through the options.", "icon": icon}]
+    return hits[:6] or [{"name": "Our services", "blurb": "Call us and ask what we offer.", "icon": icon}]
+
+
+GENERIC_LABELS = {"services", "service", "point of interest", "establishment", "store", "food court", "corporate office",
+                  "business", "company", "local business", "contractor"}
+_UPPER = {"hvac": "HVAC", "ac": "AC", "bbq": "BBQ", "diy": "DIY"}
+# Scraped lines that are site furniture (forms, navigation, cookie banners), not a description of the business.
+JUNK = re.compile(r"\b(forms?|submit|click|fill out|thank you for|location pages?|follow us|cookies?|subscribe|sign up|"
+                  r"newsletter|privacy|copyright|log ?in|javascript|browser|scroll|read more|learn more|call us at|"
+                  r"this page|web ?site|coming soon|under construction|lorem|placeholder|all rights)\b", re.I)
+
+
+def _label(type_label: str, category: str, noun: str) -> str:
+    """'Car Repair And Maintenance Service' -> 'Car repair and maintenance service'; generic Google labels -> our category."""
+    lab = (type_label or "").replace("_", " ").strip()
+    if not lab or lab.lower() in GENERIC_LABELS:
+        lab = (category or noun).replace("_", " ").strip()
+    words = [_UPPER.get(w.lower(), w if (w.isupper() and len(w) <= 4 and len(lab.split()) > 1) else w.lower())
+             for w in lab.split()]
+    s = " ".join(words)
+    return s[:1].upper() + s[1:]
+
+
+def _place(*cands: str) -> str:
+    """A town name for copy: 'Medford OR' -> 'Medford'; never a zip code or a bare state."""
+    for c in cands:
+        c = re.sub(r",?\s+[A-Z]{2}$", "", (c or "").strip())
+        if c and not re.search(r"\d", c) and len(c) <= 40 and not re.fullmatch(r"[A-Z]{2}", c):
+            return c
+    return ""
+
+
+def usable_own(p: str) -> bool:
+    """Is this paragraph from their site a real description of the business, fit to quote on the new site?"""
+    p = (p or "").strip()
+    if len(p) < 60 or JUNK.search(p) or HYPE.search(p) or "!" in p:
+        return False
+    if re.search(r"\s:\s|\.\.|…|\||https?://|@|\bwww\.", p) or not re.match(r"[A-Z0-9\"“]", p):
+        return False
+    if not re.search(r"\b(we|our|us)\b", p, re.I):
+        return False
+    letters = [c for c in p if c.isalpha()]
+    return sum(c.isupper() for c in letters) / max(len(letters), 1) < 0.25
+
+
+def why_items(facts: dict, rating, reviews: int, where: str, phone, hours) -> list[dict]:
+    """'Why choose us', built ONLY from facts their site or Google states, then plain facts about the page itself."""
+    items = []
+    if rating and reviews >= 5:
+        items.append(("star", f"Rated {rating:.1f} on Google", f"From {reviews:,} Google reviews."))
+    if facts["since"]:
+        items.append(("clock", f"Here since {facts['since']}", f"Serving {where or 'the area'} since {facts['since']}."))
+    if facts["licensed"] or facts["insured"]:
+        both = facts["licensed"] and facts["insured"]
+        items.append(("shield", "Licensed and insured" if both else ("Licensed" if facts["licensed"] else "Insured"),
+                      "For your peace of mind."))
+    for k, title, text in (("family", "Family-owned", "A local, family-owned business."),
+                           ("veteran", "Veteran-owned", "A local, veteran-owned business."),
+                           ("woman", "Woman-owned", "A local, woman-owned business."),
+                           ("free_estimates", "Free estimates", "Ask for a free estimate."),
+                           ("emergency", "Emergency service", "Call us when it can't wait."),
+                           ("warranty", "Work guaranteed", "Ask us about our guarantee."),
+                           ("walk_ins", "Walk-ins welcome", "Stop by, no appointment needed.")):
+        if facts[k]:
+            items.append(("check", title, text))
+    if where:
+        items.append(("home", f"Based in {where}", f"Right here in {where}."))
+    if phone:
+        items.append(("check", "Easy to reach", "Call, or get directions in one tap."))
+    if hours:
+        items.append(("clock", "Hours you can check", "Our opening hours are listed below."))
+    items.append(("check", "Questions welcome", "Call us and ask. No question is too small."))
+    return [{"icon": i, "title": t, "text": x} for i, t, x in items[:3]]
 
 
 def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: str | None = None,
           email: str | None = None, address: str = "", maps_uri: str | None = None, hours: list[str] | None = None,
           rating: float | None = None, reviews: int = 0, site: dict | None = None, owner: dict | None = None,
-          type_label: str = "", category: str = "") -> dict:
+          type_label: str = "", category: str = "", scan_city: str = "") -> dict:
     """Everything the page template renders. owner = what the business confirmed in the setup form (wins)."""
     pack = dict(TRADES.get(theme_key) or TRADES["default"])
     pack["key"] = theme_key if theme_key in TRADES else "default"
-    sub_key = _subtrade(category, type_label)
-    if sub_key:  # trade-specific services (a roofer is offered roofing, not "cleaning")
-        pack["services"] = SUBTRADES[sub_key]
-        pack["fallback"] = [n for _, n, _ in SUBTRADES[sub_key][:4]]
+    sub_key = _subtrade(category, type_label) if pack["key"] in ("trades", "beauty", "food", "default") else None
+    if sub_key:  # trade-specific copy (a roofer is offered roofing, not "cleaning")
+        sp = SUBTRADES[sub_key]
+        pack["services"] = sp["services"]
+        pack["fallback"] = [n for _, n, _ in sp["services"][:3]]
+        pack["headlines"], pack["promise"] = sp["headlines"], sp["promise"]
     site, owner = site or {}, owner or {}
     seed = name + city
+    own_paras = [p for p in site.get("paragraphs", []) if usable_own(p)]
     site_text = " ".join([site.get("title", ""), site.get("description", ""), site.get("headline", "")]
                          + site.get("subheads", []) + site.get("paragraphs", []) + site.get("services", []))
-    facts = _facts(site_text + " " + owner.get("blurb", ""))
-    where = city or (address.split(",")[1].strip() if address.count(",") >= 2 else "")
+    source = site_text + " " + " ".join(str(v) for v in owner.values() if isinstance(v, str))
+    facts = _facts(source)
+    where = _place(city, address.split(",")[1] if address.count(",") >= 2 else "", scan_city)
+    label = _label(type_label, category, pack["noun"])
+    services = _services(pack, site_text, owner.get("services"))
+    in_where = f" in {where}" if where else ""
 
     headline = owner.get("tagline") or _pick(pack["headlines"], seed)
-    eyebrow = f"{(type_label or pack['noun']).title()}{' in ' + where if where else ''}"
-    # one line of proof under the headline (BrightLocal: reviews are read first)
+    eyebrow = f"{label}{in_where}"
     proof = []
     if rating and reviews >= 5:
         proof.append(f"{rating:.1f} from {reviews:,} Google reviews")
@@ -407,19 +500,19 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         proof.append(f"Serving {where or 'the area'} since {facts['since']}")
     elif facts["family"]:
         proof.append("Family-owned")
-    sub = owner.get("blurb") or ""
-    if not sub:
-        own = next((p for p in site.get("paragraphs", []) if 60 <= len(p) <= 320 and not HYPE.search(p)
-                    and re.search(r"\b(we|our|us)\b", p, re.I)), "")  # sounds like them talking about the business
-        sub = _sentence(own, 200) if own else f"{pack['promise']}{' Proudly serving ' + where + '.' if where else ''}"
+    svc_names = [s["name"] for s in services if s["name"] != "Our services"][:3]
+    svc_line = (", ".join(svc_names[:-1]) + " and " + svc_names[-1].lower() if len(svc_names) > 1
+                else (svc_names[0] if svc_names else label))
+    # The hero line is OURS (clean, checked); their own words go in the About section.
+    sub = owner.get("blurb") or pack["promise"].format(**{"in": in_where, "services": svc_line})
     trust = []
     if rating and reviews >= 5:
         trust.append({"icon": "star", "text": f"{rating:.1f} stars · {reviews:,} reviews"})
-    for k, label in (("licensed", "Licensed"), ("insured", "Insured"), ("family", "Family-owned"),
-                     ("veteran", "Veteran-owned"), ("woman", "Woman-owned"), ("free_estimates", "Free estimates"),
-                     ("emergency", "Emergency service"), ("walk_ins", "Walk-ins welcome"), ("warranty", "Work guaranteed")):
+    for k, lab in (("licensed", "Licensed"), ("insured", "Insured"), ("family", "Family-owned"),
+                   ("veteran", "Veteran-owned"), ("woman", "Woman-owned"), ("free_estimates", "Free estimates"),
+                   ("emergency", "Emergency service"), ("walk_ins", "Walk-ins welcome"), ("warranty", "Work guaranteed")):
         if facts[k]:
-            trust.append({"icon": "shield" if k in ("licensed", "insured", "warranty") else "check", "text": label})
+            trust.append({"icon": "shield" if k in ("licensed", "insured", "warranty") else "check", "text": lab})
     if facts["since"]:
         trust.append({"icon": "clock", "text": f"Since {facts['since']}"})
     if where:
@@ -427,20 +520,15 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
 
     primary_label = pack["primary"][0] if phone else "Get directions"
     if "free" in primary_label.lower() and not facts["free_estimates"]:
-        primary_label = primary_label.replace("free ", "")  # only promise "free" when THEIR site says so
-    about = owner.get("about") or next((_sentence(p, 420) for p in site.get("paragraphs", [])
-                                         if 120 <= len(p) <= 900 and re.search(r"\b(we|our|us)\b", p, re.I)
-                                         and p not in sub), "")
+        primary_label = primary_label.replace("free ", "")
+    about = owner.get("about") or next((_sentence(p, 420) for p in own_paras if len(p) >= 120), "")
     if not about:
-        noun = (type_label or pack["noun"]).lower()
-        about = (f"{name} is a local {noun}{' serving ' + where if where else ''}. "
-                 f"{'Our customers rate us ' + format(rating, '.1f') + ' stars on Google. ' if rating and reviews >= 5 else ''}"
-                 f"Call us with any question and you'll get a straight answer from a real person.")
-    faqs = [{"q": q, "a": a.replace("{city}", where or "our area")} for q, a in pack["faqs"]]
+        rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
+        about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
+    faqs = [{"q": q, "a": a} for q, a in pack["faqs"]]
     if hours:
         faqs.append({"q": "When are you open?", "a": "Our regular hours are listed below. Call ahead on holidays."})
-    services = _services(pack, site_text, owner.get("services"))
-    title = f"{name}{' | ' + (type_label or pack['noun']).title() + ' in ' + where if where else ''}"
+    title = f"{name}{' | ' + label + in_where if where else ''}"
     desc = _sentence(f"{name}: {sub}", 155)
     pal = PALETTES[pack["key"]]
     accent, accent_ink = readable_accent(owner.get("color") or site.get("color") or pal[0], pal[0])
@@ -450,8 +538,8 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "address": address, "maps_uri": maps_uri, "hours": hours or [], "rating": rating, "reviews": reviews,
         "primary": {"label": primary_label, "href": _phone_href(phone) or maps_uri or "#visit"},
         "secondary": {"label": "Get directions", "href": maps_uri} if maps_uri and phone else None,
-        "trust": trust[:5], "services": services, "services_title": f"What we {'offer' if pack['key'] != 'trades' else 'do'}",
-        "why": [{"title": t, "text": x, "icon": WHY_ICONS[i % 3]} for i, (t, x) in enumerate(pack["why"])],
+        "trust": trust[:5], "services": services, "services_title": "What we offer",
+        "why": why_items(facts, rating, reviews, where, phone, hours),
         "process": [{"n": i + 1, "title": t, "text": x} for i, (t, x) in enumerate(pack["process"])],
         "about": about, "faqs": faqs[:5],
         "logo": owner.get("logo") or site.get("logo"),
@@ -461,7 +549,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "accent": accent, "accent_ink": accent_ink, "deep": pal[1], "soft": pal[2], "font_display": pal[3], "font_body": pal[4],
         "icon": TRADE_ICON.get(pack["key"], "check"), "icons": ICONS, "social_svg": SOCIAL_SVG,
         "final_title": f"Ready when you are{', ' + where if where else ''}.",
-        "final_text": ("Call now and talk to a real person. " if phone else "") + (proof[0] + "." if proof else pack["promise"]),
+        "final_text": ("Give us a call. " if phone else "") + (proof[0] + "." if proof else "We'd love to hear from you."),
         "seo": {"title": title[:65], "description": desc, "type": "LocalBusiness"},
-        "theme": pack["key"],
+        "theme": pack["key"], "subtrade": sub_key, "source_text": source,
     }

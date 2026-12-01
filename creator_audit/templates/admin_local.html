@@ -40,14 +40,14 @@ business publishes on Facebook, Instagram or Yelp to email them.</p>
 <form method="post" action="/admin/local/{{ r.b.id }}/contact">
   <input name="email" type="email" placeholder="email they publish" value="{{ r.b.contact_email or '' }}" required>
   <input name="source" placeholder="Where published (URL)" value="{{ r.b.contact_source or '' }}" required style="margin-top:6px">
-  <label style="font-weight:400;display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" name="approve" value="1" style="width:auto" checked> approve for sending</label>
+  <label style="font-weight:400;display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" name="approve" value="1" style="width:auto"{% if not r.b.hold_reason %} checked{% endif %}> approve for sending</label>
   <button class="btn small">Save</button></form>
 {% else %}{{ r.b.contact_email or '' }}{% endif %}
 <form method="post" action="/admin/local/{{ r.b.id }}/social" style="margin-top:8px">
   <input name="facebook" placeholder="facebook.com/…" value="{{ r.b.facebook_url or '' }}">
   <input name="instagram" placeholder="instagram.com/… or @handle" value="{{ r.b.instagram_url or '' }}" style="margin-top:6px">
   <input type="hidden" name="source" value="admin"><button class="btn small ghost" style="margin-top:6px">Save socials</button></form></td>
-<td style="font-size:14px">{{ r.b.stage }}{% if r.b.contacted_via %}<br><span class="muted">via {{ r.b.contacted_via }}</span>{% endif %}
+<td style="font-size:14px">{{ r.b.stage }}{% if r.b.hold_reason %}<br><b style="color:#b91c1c">Held: wording</b><br><span class="muted" style="font-size:12px">{{ r.b.hold_reason }}</span><br><span class="muted" style="font-size:12px">Open the check-up; if it reads right, tick approve and save to send.</span>{% endif %}{% if r.b.contacted_via %}<br><span class="muted">via {{ r.b.contacted_via }}</span>{% endif %}
 {% if r.b.visits %}<br><span class="muted">{{ r.b.visits }} visit{{ '' if r.b.visits==1 else 's' }}</span>{% endif %}
 {% if r.b.stage not in ('paid','optout','skipped') %}<form method="post" action="/admin/local/{{ r.b.id }}/skip" style="margin-top:6px"><button class="btn small ghost">Skip</button></form>{% endif %}</td>
 </tr>{% else %}<tr><td colspan="4" class="muted">Nothing here.</td></tr>{% endfor %}</table></div>

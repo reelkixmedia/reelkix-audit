@@ -139,7 +139,9 @@ THEMES = {
              "accent": "#b5531c", "bg": "#fffaf3", "tagline": "Made fresh, served with care.",
              "services": ["Dine in", "Takeout", "Catering", "Daily specials", "Private events"],
              "blurb": "Honest food made from good ingredients, in a place that feels like home."},
-    "auto": {"types": ["car_repair", "car_wash", "auto_parts_store", "tire_shop", "car_dealer"],
+    "carwash": {"types": ["car_wash"], "accent": "#0369a1", "bg": "#f0f7fc", "tagline": "A clean car, close to home.",
+                "services": ["Exterior wash", "Interior cleaning", "Detailing"], "blurb": "Car washing and cleaning."},
+    "auto": {"types": ["car_repair", "tire_shop"],
              "accent": "#0f766e", "bg": "#f3faf9", "tagline": "Honest repairs. Fair prices.",
              "services": ["Diagnostics", "Brakes", "Oil change", "Tires & alignment", "A/C repair"],
              "blurb": "Straight answers and quality work to keep you on the road."},
@@ -160,7 +162,8 @@ THEMES = {
 _CATEGORY_THEME = [  # scan category / Google type words -> design + copy pack
     (("nail", "beauty", "salon", "spa", "lash", "brow", "hair"), "beauty"), (("barber",), "barber"),
     (("restaurant", "cafe", "bakery", "food", "pizza", "coffee", "bar", "grill", "kitchen"), "food"),
-    (("auto", "car ", "car_", "tire", "mechanic", "car wash"), "auto"),
+    (("car wash", "car_wash", "detailing"), "carwash"),
+    (("auto", "car ", "car_", "tire", "mechanic"), "auto"),
     (("dent", "doctor", "chiro", "physio", "clinic", "veterin", "health"), "health"),
     (("plumb", "electric", "roof", "contractor", "painter", "locksmith", "landscap", "lawn", "clean", "hvac",
       "heating", "moving", "handyman", "pest", "pool"), "trades"),
@@ -198,7 +201,25 @@ def site_content(b, d: dict, owner: dict | None = None) -> dict:
         name=d["name"], theme_key=theme_for(d.get("type", ""), b["category"] if b else "")["key"],
         city=pc.get("city", ""), state=pc.get("state", ""), phone=d.get("phone"), address=d.get("address", ""),
         maps_uri=d.get("maps_uri"), hours=d.get("hours"), rating=d.get("rating"), reviews=d.get("reviews") or 0,
-        site=site, owner=owner, type_label=d.get("type_label", ""), category=b["category"] if b else "")
+        site=site, owner=owner, type_label=d.get("type_label", ""), category=b["category"] if b else "",
+        scan_city=b["city"] if b else "")
+
+
+def copy_problems(b, d: dict) -> list[str]:
+    """Wording check on the preview this business would see (copycheck.py). Empty = fine to email."""
+    from . import copycheck
+    try:
+        return copycheck.check(site_content(b, d))
+    except Exception as e:  # noqa: BLE001  a broken check holds the email rather than sending blind
+        return [f"wording check failed: {type(e).__name__}"]
+
+
+def hold(b, problems: list[str]) -> None:
+    """Keep a preview from being emailed until someone reviews it in /admin/local."""
+    upd = {"hold_reason": "; ".join(problems)[:1000], "updated_at": db.iso()}
+    if not b["emails_sent"]:
+        upd.update({"stage": "contact_found" if b["contact_email"] else "built", "approved_at": None})
+    db.update("businesses", b["id"], upd)
 
 
 # ------------------------------------------------------------------ scanning
@@ -233,6 +254,10 @@ def build_business(d: dict, category: str, city: str, site: dict | None = None, 
                 set_contact(bid, email, f"published on their website ({site['final_url']})",
                             approve=config.REDESIGN_AUTO_SEND if auto_send is None else auto_send)
                 break
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (bid,))
+    problems = copy_problems(b, d)
+    if problems:  # shown in /admin/local; the send loop re-checks before every email anyway
+        hold(b, problems)
     return bid
 
 
@@ -355,7 +380,7 @@ def _mark_contacted(b, via: str) -> None:
 
 
 # ------------------------------------------------------------------ contacts (email)
-def set_contact(bid: int, email: str, source: str, approve: bool = False) -> None:
+def set_contact(bid: int, email: str, source: str, approve: bool = False, reviewed: bool = False) -> None:
     from .outreach import EMAIL_RE
     email = email.strip()
     if not EMAIL_RE.match(email):
@@ -368,8 +393,11 @@ def set_contact(bid: int, email: str, source: str, approve: bool = False) -> Non
     stage = b["stage"]
     if stage in ("built", "contact_found"):
         stage = "approved" if approve else "contact_found"
-    db.update("businesses", bid, {"contact_email": email, "contact_source": source.strip(), "stage": stage,
-                                  "approved_at": db.iso() if approve else b["approved_at"], "updated_at": db.iso()})
+    upd = {"contact_email": email, "contact_source": source.strip(), "stage": stage,
+           "approved_at": db.iso() if approve else b["approved_at"], "updated_at": db.iso()}
+    if approve and reviewed:  # a person looked at the preview and approved it: clears any wording hold
+        upd.update({"hold_reason": None, "copy_reviewed": 1})
+    db.update("businesses", bid, upd)
 
 
 _SOCIAL = {"facebook_url": ("facebook.com", "fb.com", "m.facebook.com"), "instagram_url": ("instagram.com",)}
@@ -491,13 +519,13 @@ def _business_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, st
 
 def send_emails(weekdays_only: bool = False) -> dict:
     from .outreach import _sent_today
-    res = {"sent": 0, "followups": 0, "blocked": 0}
+    res = {"sent": 0, "followups": 0, "blocked": 0, "held": 0}
     room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today()
     cutoff = db.iso(db.now() - timedelta(days=config.OUTREACH_FOLLOWUP_DAYS))
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
-                 "AND approved_at IS NOT NULL AND emails_sent=0 ORDER BY approved_at")
+                 "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? AND last_emailed_at<=? "
-                  "AND first_visit_at IS NULL", (config.OUTREACH_MAX_FOLLOWUPS, cutoff))
+                  "AND first_visit_at IS NULL AND hold_reason IS NULL", (config.OUTREACH_MAX_FOLLOWUPS, cutoff))
     for b, is_follow in [(b, False) for b in first] + [(b, True) for b in follow]:
         if room <= 0:
             break
@@ -517,6 +545,12 @@ def send_emails(weekdays_only: bool = False) -> dict:
         d = live_details(b)
         if not d:
             continue
+        if not b["copy_reviewed"]:
+            problems = copy_problems(b, d)
+            if problems:  # wording isn't right for this business: hold for a human, never send
+                hold(b, problems)
+                res["held"] += 1
+                continue
         subject, html, text = _business_email(b, d, preview_context(b, d), is_follow)
         try:
             eid = emailer.send("outreach_followup" if is_follow else "outreach", b["contact_email"], subject, html, text,

@@ -240,7 +240,7 @@ def test_redesign_flow():
     local.local_weekday = real_weekday
     # 5 waiting, cap 3: three sends; one business that opts out during a pause is skipped
     from unittest import mock
-    rows = [{"id": i, "city": "Tampa FL", "stage": "approved", "emails_sent": 0, "first_visit_at": None, "contact_email": f"p{i}@x.test",
+    rows = [{"id": i, "city": "Tampa FL", "stage": "approved", "emails_sent": 0, "copy_reviewed": 1, "first_visit_at": None, "contact_email": f"p{i}@x.test",
              "place_id": f"pace{i}", "category": "x"} for i in range(5)]
     naps = []
     with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
@@ -341,7 +341,29 @@ def test_public_logs_hide_prospects():
     assert "acme" not in str(info.call_args)
 
 
+def test_wording_check():
+    from creator_audit import copycheck, copywriter
+    wash = copywriter.build(name="Pinnacle Car Wash", theme_key="carwash", city="", address="1 Main St, OR 97501, USA",
+                            scan_city="Medford OR", rating=4.4, reviews=12, phone="(541) 555-0100", type_label="Car Wash",
+                            category="car wash", site={"paragraphs": ["Simply fill out this short form and submit. We will contact you."]})
+    assert copycheck.check(wash) == [], copycheck.check(wash)
+    assert wash["city"] == "Medford" and "repair" not in str(wash["services"]).lower() and "fill out" not in wash["about"]
+    bad = dict(wash, services=[{"name": "Brakes", "blurb": "Pads and rotors.", "icon": "x"}], sub="Same-day service in Medford")
+    probs = copycheck.check(bad)
+    assert any("wrong trade" in p for p in probs) and any("same-day" in p.lower() for p in probs) and any("unfinished" in p for p in probs), probs
+    lock = copywriter.build(name="Ace Locks", theme_key="trades", city="Naples", category="locksmith", type_label="Locksmith",
+                            site={"paragraphs": ["We are a family-owned locksmith serving Naples and Bonita Springs since 2009, and we answer our own phone."]})
+    assert copycheck.check(lock) == [], copycheck.check(lock)
+    assert "clean" not in lock["sub"].lower() and lock["eyebrow"] == "Locksmith in Naples" and any("since 2009" in p.lower() for p in lock["proof"])
+    assert copywriter._label("Car Repair And Maintenance Service", "auto repair", "x") == "Car repair and maintenance service"
+    assert copywriter._label("Services", "painter", "x") == "Painter" and copywriter._place("OR 97501", "Hilo HI") == "Hilo"
+    for junk in ("Check our location pages for the details on specific numbers to call or fill out our form.",
+                 "We are not Portlandia. Hiding in plain sight. Follow us on", "Drywall Installation : Once the space is cleared, our team installs."):
+        assert not copywriter.usable_own(junk), junk
+
+
 if __name__ == "__main__":
+    test_wording_check()
     test_public_logs_hide_prospects()
     test_local_flow()
     test_redesign_flow()

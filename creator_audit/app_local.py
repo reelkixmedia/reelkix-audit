@@ -279,6 +279,27 @@ def admin_local(stage: str = "new", page_no: int = 0):
                 page_next=len(rows) > 25)
 
 
+@app.get("/admin/local/wording", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_local_wording(stage: str = "new", limit: int = 40, offset: int = 0):
+    """Wording check (copycheck.py) across live previews: what would be held, and why. Uses Places details calls."""
+    where = STAGES.get(stage, STAGES["new"])
+    rows = db.q(f"SELECT * FROM businesses WHERE stage IN {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                (min(limit, 100), offset))
+    out, ok = [], 0
+    for b in rows:
+        d = local.live_details(b)
+        if not d:
+            out.append(f"<tr><td>{b['id']}</td><td>{escape(b['category'] or '')}</td><td>no live details</td></tr>")
+            continue
+        probs = local.copy_problems(b, d)
+        ok += not probs
+        out.append(f"<tr><td>{b['id']}</td><td>{escape(b['category'] or '')}</td><td>"
+                   + ("OK" if not probs else "<br>".join(escape(p) for p in probs)) + "</td></tr>")
+    return HTMLResponse(f"<h1>Wording check: {stage}</h1><p id=summary>{ok} of {len(rows)} pass</p>"
+                        "<table border=1 cellpadding=4><tr><th>id</th><th>category</th><th>problems</th></tr>"
+                        + "".join(out) + "</table>")
+
+
 @app.post("/admin/local/scan", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_local_scan(searches: int = Form(3)):
     return msg("Local scan finished", str(escape(json.dumps(local.daily_scan(searches)))))
@@ -298,7 +319,7 @@ async def admin_local_import(file: UploadFile = File(...), source: str = Form("l
 @app.post("/admin/local/{bid}/contact", dependencies=[Depends(admin)])
 def admin_local_contact(bid: int, email: str = Form(...), source: str = Form(...), approve: str = Form("")):
     try:
-        local.set_contact(bid, email, source, approve=bool(approve))
+        local.set_contact(bid, email, source, approve=bool(approve), reviewed=bool(approve))
     except ValueError as e:
         return msg("Couldn't save contact", str(escape(str(e))), 400)
     return RedirectResponse("/admin/local", status_code=303)

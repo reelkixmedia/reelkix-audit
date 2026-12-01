@@ -459,6 +459,8 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN site_url TEXT",  # their current website (redesigns)
     "ALTER TABLE businesses ADD COLUMN site_json TEXT",  # what sitecheck read from THEIR site (their own content)
     "ALTER TABLE businesses ADD COLUMN site_score INTEGER",
+    "ALTER TABLE businesses ADD COLUMN hold_reason TEXT",  # preview wording failed copycheck: not emailed until reviewed
+    "ALTER TABLE businesses ADD COLUMN copy_reviewed INTEGER",  # a person approved the wording in /admin/local
     "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
 ]
 
