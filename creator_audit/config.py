@@ -201,6 +201,7 @@ REDESIGN_MAX_SCORE = _i("REDESIGN_MAX_SCORE", 85)  # below this = at least two r
 SITECHECKS_PER_SCAN = _i("SITECHECKS_PER_SCAN", 60)  # their own sites, read politely; free
 SITECHECK_BUDGET_S = _i("SITECHECK_BUDGET_S", 420)  # stop reading sites after 7 minutes per scan (Actions minutes)
 REDESIGN_AUTO_SEND = _b("REDESIGN_AUTO_SEND", True)  # email found on their own site is approved for sending
+LOCAL_AUTO_SEND = _b("LOCAL_AUTO_SEND", True)  # false = scheduled passes send no local pitches or follow-ups (admin "Send now" still works)
 LOCAL_SCAN_HOUR = _i("LOCAL_SCAN_HOUR", 7)
 LOCAL_GATE = _s("LOCAL_GATE", "paywall")  # paywall ($ site) | consult (book-a-call button)
 CONSULT_URL = _s("CONSULT_URL", "")

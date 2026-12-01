@@ -563,6 +563,8 @@ def send_due(ignore_hours: bool = False) -> dict:
             return {"emails": send_emails()}
         finally:
             config.OUTREACH_SEND_HOURS = old
+    if not config.LOCAL_AUTO_SEND:
+        return {"emails": "paused (LOCAL_AUTO_SEND=false)"}
     return {"emails": send_emails(weekdays_only=True)}
 
 
