@@ -65,6 +65,6 @@ jobs:
           PITCH_PAUSE_MIN_S: "45"
           PITCH_PAUSE_MAX_S: "120"
           PITCH_MAX_PER_PASS: "10"
-          LOCAL_AUTO_SEND: "false"     # paused 2026-11-30: preview wording check being built
-          REDESIGN_AUTO_SEND: "false"  # new redesigns wait for approval until then
+          LOCAL_AUTO_SEND: "true"      # resumed 2026-12-02; copycheck holds previews that fail the wording check
+          REDESIGN_AUTO_SEND: "true"   # set "false" to pause local pitches again
           LOCAL_CITIES: US   # every larger city in all 50 states + DC (creator_audit/us_cities.py)
