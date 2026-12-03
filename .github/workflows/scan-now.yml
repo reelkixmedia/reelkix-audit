@@ -31,6 +31,7 @@ jobs:
           SITE_URL: https://reelkix.com
           BUSINESS_ADDRESS: ${{ secrets.BUSINESS_ADDRESS }}
           GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}  # free web search used to find a business's public email
           LOCAL_CITIES: US
       - name: Latest redesign previews (public repo, so no names, sites, preview links or emails in this log; open them from /admin/local)
         run: >

@@ -259,6 +259,14 @@ CREATE TABLE IF NOT EXISTS api_calls (
     PRIMARY KEY (month, sku)
 );
 
+-- Businesses we looked for and found no public email: not built, not re-checked for a while
+CREATE TABLE IF NOT EXISTS no_contact (
+    id INTEGER PRIMARY KEY,
+    place_id TEXT UNIQUE NOT NULL,
+    method TEXT,                           -- site | web (web = every free route was tried)
+    checked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS deletion_requests (
     id INTEGER PRIMARY KEY,
     email TEXT,
@@ -462,7 +470,8 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN hold_reason TEXT",  # preview wording failed copycheck: not emailed until reviewed
     "ALTER TABLE businesses ADD COLUMN copy_reviewed INTEGER",  # a person approved the wording in /admin/local
     "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
-    "ALTER TABLE clip_leads ADD COLUMN flags_json TEXT",  # wording check notes from the PC worker, shown in review
+    "ALTER TABLE clip_leads ADD COLUMN flags_json TEXT",
+    "ALTER TABLE businesses ADD COLUMN contact_checked TEXT",  # site | web: how far the automatic email search got  # wording check notes from the PC worker, shown in review
 ]
 
 

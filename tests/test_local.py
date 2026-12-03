@@ -16,7 +16,8 @@ TMP = tempfile.mkdtemp(prefix="local_test_")
 os.environ.update({"DATA_DIR": TMP, "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
-                   "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com"})
+                   "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
+                   "CONTACT_REQUIRED": "false"})  # the older flow tests build every preview; test_contact_finding turns it on
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
@@ -362,10 +363,69 @@ def test_wording_check():
         assert not copywriter.usable_own(junk), junk
 
 
+def test_contact_finding():
+    """No public email anywhere = no preview built; hidden emails on their own site are found; a web listing only
+    counts when it shows THEIR phone number, and only the address printed next to it."""
+    from unittest import mock
+    from creator_audit import contactfind as cf
+    # Cloudflare-hidden, structured-data and mailto emails; a web designer's address is never picked
+    raw = ('<a href="/cdn-cgi/l/email-protection#' + "2a" + "".join(f"{ord(ch) ^ 0x2a:02x}" for ch in "office@millerpaint.com")
+           + '">[email&#160;protected]</a><script type="application/ld+json">{"email":"jobs@millerpaint.com"}</script>'
+           '<footer>Site by <a href="mailto:hi@webdesignpros.com">Web Design Pros</a></footer>')
+    found = cf.emails_in_html(raw)
+    assert "office@millerpaint.com" in found and "jobs@millerpaint.com" in found, found
+    assert cf._rank(found, "millerpaint.com")[0] == "office@millerpaint.com"
+    assert "hi@webdesignpros.com" not in cf._rank(found, "millerpaint.com")
+    assert cf._rank(["mikespaint@gmail.com", "x@other.com"], "millerpaint.com") == ["mikespaint@gmail.com"]
+    # a chamber listing of many businesses: only the email beside THEIR number, never the chamber's own
+    listing = ("Acme Roofing (813) 555-0100 acme@gmail.com ..." + " filler" * 400 +
+               " Miller Painting 806-441-9617 millerpainting@yahoo.com ... questions? info@lubbockchamber.org")
+    assert cf._near_phone(listing, "8064419617") == ["millerpainting@yahoo.com", "info@lubbockchamber.org"]
+    assert cf._near_phone(listing, "8065550000") == []
+    hits = [{"url": "https://www.lubbockchamber.org/list/plumbers", "title": "Members", "content": listing},
+            {"url": "https://www.facebook.com/MillerPaintingLBK/", "title": "Miller Painting | Lubbock TX", "content": ""}]
+    with mock.patch.object(cf, "search_ready", return_value=True), mock.patch.object(cf, "_search", return_value=hits),             mock.patch.object(cf.sitecheck, "allowed", return_value=False):
+        w = cf.web_lookup("Miller Painting", "Lubbock", "TX", "(806) 441-9617")
+    assert w["email"] == "millerpainting@yahoo.com" and "lubbockchamber.org" in w["source"], w
+    assert w["facebook"] == "https://www.facebook.com/MillerPaintingLBK"
+    # the scan: no email found = nothing built; email found = built, approved, source recorded
+    db.ex("DELETE FROM local_scan_log")
+    before = db.q1("SELECT COUNT(*) n FROM businesses")["n"]
+    with mock.patch.object(config, "CONTACT_REQUIRED", True), mock.patch.object(config, "REDESIGN_ENABLED", False), mock.patch.object(config, "LOCAL_CITIES", ["Austin TX"]),             mock.patch.object(local.contactfind, "find", return_value={"email": None, "source": None, "facebook": None,
+                                                                      "instagram": None, "method": "web"}):
+        stats = local.daily_scan(1)
+    assert stats["kept"] == 0 and stats["no_contact"] > 0 and db.q1("SELECT COUNT(*) n FROM businesses")["n"] == before, stats
+    assert db.q1("SELECT COUNT(*) n FROM no_contact WHERE method='web'")["n"] == stats["no_contact"]
+    db.ex("DELETE FROM local_scan_log")
+    db.ex("DELETE FROM no_contact")
+    with mock.patch.object(config, "CONTACT_REQUIRED", True), mock.patch.object(config, "REDESIGN_ENABLED", False), mock.patch.object(config, "LOCAL_CITIES", ["Boise ID"]),             mock.patch.object(local.contactfind, "find", return_value={"email": "owner@shopmail.test", "source": "listed with their phone number on https://chamber.test/x",
+                                                                      "facebook": None, "instagram": None, "method": "web"}):
+        stats = local.daily_scan(1)
+    assert stats["kept"] > 0 and stats["emails_found_deep"] == stats["kept"], stats
+    r = db.q1("SELECT * FROM businesses WHERE contact_email='owner@shopmail.test' ORDER BY id DESC LIMIT 1")
+    assert r["stage"] == "approved" and r["contact_checked"] == "web" and "chamber.test" in r["contact_source"]
+    # backfill: old previews with no email: found -> approved; nothing anywhere -> skipped
+    db.ex("DELETE FROM local_scan_log")
+    with mock.patch.object(config, "REDESIGN_ENABLED", False), mock.patch.object(config, "LOCAL_CITIES", ["Reno NV"]):
+        local.daily_scan(1)  # CONTACT_REQUIRED off: previews built with no email, like the 525 before this change
+    a = db.q1("SELECT id FROM businesses WHERE stage='built' AND contact_email IS NULL ORDER BY id LIMIT 1")
+    assert a, "need a waiting preview"
+    db.ex("UPDATE businesses SET contact_checked=NULL WHERE stage='built'")
+    nothing = {"email": None, "source": None, "facebook": None, "instagram": None}
+    with mock.patch.object(config, "CONTACT_REQUIRED", True), mock.patch.object(local.contactfind, "search_ready", return_value=True),             mock.patch.object(local.contactfind, "searches_left", return_value=900),             mock.patch.object(local.contactfind, "site_emails", return_value=dict(nothing, pages=1)),             mock.patch.object(local.contactfind, "web_lookup", side_effect=lambda name, *_a, **_k: dict(nothing, email="found@shop.test", source="listed with their phone number on https://dir.test")
+                              if name == local.live_details(db.q1("SELECT * FROM businesses WHERE id=?", (a["id"],)))["name"] else nothing):
+        res = local.contact_backfill(500)
+    assert res["found"] >= 1 and res["skipped"] >= 1 and res["checked"] == res["found"] + res["skipped"], res
+    assert db.q1("SELECT stage FROM businesses WHERE id=?", (a["id"],))["stage"] == "approved"
+    assert db.q1("SELECT COUNT(*) n FROM businesses WHERE stage='built' AND contact_email IS NULL")["n"] == 0
+    assert db.q1("SELECT contact_source FROM businesses WHERE stage='skipped' ORDER BY id DESC LIMIT 1")["contact_source"].startswith("no public email")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
     test_local_flow()
     test_redesign_flow()
     test_self_serve_preview()
+    test_contact_finding()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

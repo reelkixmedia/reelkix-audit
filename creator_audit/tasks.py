@@ -141,6 +141,7 @@ TASKS = [
     ("weekly_summary", timedelta(days=6), 8, config.WEEKLY_SUMMARY_WEEKDAY, weekly_summary),
     ("local_scan", timedelta(days=1), config.LOCAL_SCAN_HOUR, None, local.daily_scan),
     ("local_send", timedelta(minutes=15), None, None, local.send_due),
+    ("contact_backfill", timedelta(hours=2), None, None, local.contact_backfill),  # old previews with no email
     ("local_expire", timedelta(days=1), 3, None, local.expire_and_purge),
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
     ("site_publish", timedelta(minutes=15), None, None, sitepub.publish_pending),  # retry static copies of paid sites

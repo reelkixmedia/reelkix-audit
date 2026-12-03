@@ -53,6 +53,7 @@ jobs:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}  # free web search used to find a business's public email
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITES_ID: ${{ secrets.NETLIFY_SITES_ID }}
           SMTP_HOST: smtp.resend.com

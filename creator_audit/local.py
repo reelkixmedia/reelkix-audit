@@ -20,7 +20,7 @@ import re
 import time
 from datetime import timedelta
 
-from . import config, copywriter, db, emailer, places, sitecheck
+from . import config, contactfind, copywriter, db, emailer, places, sitecheck
 
 log = logging.getLogger("local")
 
@@ -232,7 +232,35 @@ def _is_dnc_place(place_id: str) -> bool:
     return bool(db.q1("SELECT 1 FROM dnc WHERE channel_id=?", ("place:" + place_id,)))
 
 
-def build_business(d: dict, category: str, city: str, site: dict | None = None, auto_send: bool | None = None) -> int:
+def _no_contact_recent(place_id: str) -> bool:
+    """Looked already and found no public email: skip for 120 days (a 'site'-only look is retried once web
+    search is switched on)."""
+    r = db.q1("SELECT method, checked_at FROM no_contact WHERE place_id=?", (place_id,))
+    if not r or db.now() - db.parse_iso(r["checked_at"]) > timedelta(days=120):
+        return False
+    return r["method"] == "web" or not contactfind.search_ready()
+
+
+def _mark_no_contact(place_id: str, method: str) -> None:
+    if db.q1("SELECT 1 FROM no_contact WHERE place_id=?", (place_id,)):
+        db.ex("UPDATE no_contact SET method=?, checked_at=? WHERE place_id=?", (method, db.iso(), place_id))
+    else:
+        db.insert("no_contact", {"place_id": place_id, "method": method, "checked_at": db.iso()})
+
+
+def _save_found(bid: int, found: dict, auto_send: bool | None = None) -> None:
+    try:
+        set_social(bid, found.get("facebook") or "", found.get("instagram") or "", found.get("source") or "web search")
+    except ValueError:
+        pass
+    db.ex("UPDATE businesses SET contact_checked=? WHERE id=?", (found.get("method") or "site", bid))
+    email = found.get("email")
+    if email and not emailer.is_dnc(email):
+        set_contact(bid, email, found["source"], approve=config.REDESIGN_AUTO_SEND if auto_send is None else auto_send)
+
+
+def build_business(d: dict, category: str, city: str, site: dict | None = None, auto_send: bool | None = None,
+                   found: dict | None = None) -> int:
     ai = ai_mention_check(d["name"], category, city)
     score, checks = run_checks(d, ai)
     now = db.now()
@@ -254,6 +282,8 @@ def build_business(d: dict, category: str, city: str, site: dict | None = None, 
                 set_contact(bid, email, f"published on their website ({site['final_url']})",
                             approve=config.REDESIGN_AUTO_SEND if auto_send is None else auto_send)
                 break
+    if found:
+        _save_found(bid, found, auto_send)
     b = db.q1("SELECT * FROM businesses WHERE id=?", (bid,))
     problems = copy_problems(b, d)
     if problems:  # shown in /admin/local; the send loop re-checks before every email anyway
@@ -310,7 +340,24 @@ def daily_scan(max_searches: int | None = None) -> dict:
                 stats["emails_found"] += bool(site.get("emails"))
             elif not (config.LOCAL_TARGET == "no_website_or_weak" and run_checks(d, None)[0] < 60):
                 continue
-            build_business(d, category, city, site)
+            contact = None
+            if config.CONTACT_REQUIRED and not (site and site.get("emails")):
+                # no email on the pages the redesign check read: look deeper, then search the web.
+                # No public email anywhere = no way to reach them = no preview built (saves Google calls).
+                if (_no_contact_recent(d["place_id"]) or stats.get("contact_lookups", 0) >= config.CONTACT_LOOKUPS_PER_SCAN
+                        or time.monotonic() - t_start > config.SITECHECK_BUDGET_S + 600):
+                    stats["no_contact"] = stats.get("no_contact", 0) + 1
+                    continue
+                stats["contact_lookups"] = stats.get("contact_lookups", 0) + 1
+                pa = d.get("postal") or {}
+                contact = contactfind.find(d["name"], pa.get("city") or city, pa.get("state", ""), d.get("phone") or "",
+                                         d.get("website") or "")
+                if not contact["email"]:
+                    _mark_no_contact(d["place_id"], contact["method"])
+                    stats["no_contact"] = stats.get("no_contact", 0) + 1
+                    continue
+                stats["emails_found_deep"] = stats.get("emails_found_deep", 0) + 1
+            build_business(d, category, city, site, found=contact)
             kept += 1
         db.insert("local_scan_log", {"category": category, "city": city, "query": query, "found": found,
                                      "no_website": no_site, "kept": kept, "created_at": db.iso()})
@@ -319,6 +366,49 @@ def daily_scan(max_searches: int | None = None) -> dict:
         stats["no_website"] += no_site
         stats["kept"] += kept
     log.info("local scan: %s", stats)
+    return stats
+
+
+def contact_backfill(limit: int | None = None) -> dict:
+    """Previews built before contact finding existed, still waiting with no email: look deeper on their own
+    site, then search the web. Found = email saved (and approved like any site email). Every free route tried
+    and nothing found = skipped automatically (no way to reach them)."""
+    if not config.CONTACT_REQUIRED:
+        return {"skipped": "CONTACT_REQUIRED=false"}
+    web = contactfind.search_ready()
+    cond = "(contact_checked IS NULL OR contact_checked='site')" if web else "contact_checked IS NULL"
+    rows = db.q(f"SELECT * FROM businesses WHERE stage='built' AND contact_email IS NULL AND {cond} "
+                "ORDER BY COALESCE(site_score, score), id LIMIT ?", (limit or config.BACKFILL_PER_PASS,))
+    stats = {"checked": 0, "found": 0, "skipped": 0, "waiting": 0}
+    month = db.now().strftime("%Y-%m")
+    for b in rows:
+        stats["checked"] += 1
+        found = {"email": None, "source": None, "facebook": None, "instagram": None, "method": "site"}
+        if b["site_url"] and not b["contact_checked"]:
+            s = contactfind.site_emails(b["site_url"])
+            found.update({k: s[k] for k in ("email", "source", "facebook", "instagram")})
+        used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
+        details_left = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
+        if not found["email"] and web and contactfind.searches_left() > config.BACKFILL_SEARCH_RESERVE \
+                and details_left > 300:
+            d = live_details(b)  # name + phone come from Google live (we only store the place ID)
+            if d:
+                pa = d.get("postal") or {}
+                w = contactfind.web_lookup(d["name"], pa.get("city", ""), pa.get("state", ""), d.get("phone") or "",
+                                           b["site_url"] or "")
+                found["method"] = "web"
+                for k in ("email", "source", "facebook", "instagram"):
+                    found[k] = found[k] or w[k]
+        _save_found(b["id"], found)
+        if found["email"]:
+            stats["found"] += 1
+        elif found["method"] == "web":
+            db.ex("UPDATE businesses SET stage='skipped', contact_source=?, updated_at=? WHERE id=? AND stage='built'",
+                  ("no public email found (automatic search)", db.iso(), b["id"]))
+            stats["skipped"] += 1
+        else:
+            stats["waiting"] += 1  # web search not on yet (or this month's searches kept for new scans)
+    log.info("contact backfill: %s", stats)
     return stats
 
 
