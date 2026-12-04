@@ -7,6 +7,39 @@
 categories: {{ cfg.LOCAL_CATEGORIES|join(', ') }} · cities: {% if cfg.LOCAL_CITIES|length > 12 %}{{ cfg.LOCAL_CITIES|length }} across the US{% else %}{{ cfg.LOCAL_CITIES|join(', ') }}{% endif %} · target: {{ cfg.LOCAL_TARGET }} ·
 gate: {{ cfg.LOCAL_GATE }} ({{ cfg.PRICE_WEBSITE|money }}). Contact is online only: emails a business publishes, or the self-serve preview page.</p>
 
+{% set nothing = not need.held_n and not need.consults and not need.setup and not need.clips_review %}
+<div class="card" style="border:2px solid {{ '#16a34a' if nothing else '#b91c1c' }};margin:16px 0">
+<h2 style="margin-top:0">Needs you {% if nothing %}<span style="color:#16a34a">· nothing right now</span>{% endif %}</h2>
+<p class="muted" style="font-size:14px;margin-top:0">Local pitches and follow-ups send by themselves
+({% if need.auto %}<b>auto-send on</b>{% else %}<b style="color:#b91c1c">auto-send paused</b>{% endif %},
+{{ need.sent_today }} of {{ need.cap }} sent today). Only the items below wait on you; the rest of this page is for reference.</p>
+
+{% if need.held_n %}<h3>1. Held for wording ({{ need.held_n }})</h3>
+<p class="muted" style="font-size:14px">The automatic check didn't like something in these previews, so they won't send.
+Open the check-up: if it reads right, click <b>Approve and send</b>; if not, <b>Skip</b>.</p>
+<table>{% for r in need.held %}<tr>
+<td><b>{{ r.d.name if r.d else r.b.place_id }}</b><br><span class="muted" style="font-size:12px">{{ r.b.category }} · {{ r.b.city }} · {{ r.b.contact_email }}</span><br>
+<a href="/b/{{ r.b.token }}?staff=1" target="_blank" style="font-size:13px">check-up</a> · <a href="/m/{{ r.b.token }}" target="_blank" style="font-size:13px">mock site</a></td>
+<td style="font-size:13px;color:#b91c1c;max-width:420px">{{ r.b.hold_reason }}</td>
+<td style="white-space:nowrap"><form method="post" action="/admin/local/{{ r.b.id }}/contact" style="display:inline">
+<input type="hidden" name="email" value="{{ r.b.contact_email }}"><input type="hidden" name="source" value="{{ r.b.contact_source or 'reviewed' }}">
+<input type="hidden" name="approve" value="1"><button class="btn small">Approve and send</button></form>
+<form method="post" action="/admin/local/{{ r.b.id }}/skip" style="display:inline"><button class="btn small ghost">Skip</button></form></td>
+</tr>{% endfor %}</table>{% if need.held_n > need.held|length %}<p class="muted">Showing {{ need.held|length }}; the rest appear as you clear these.</p>{% endif %}{% endif %}
+
+{% if need.consults %}<h3>Clicked "book a consult" (last 30 days)</h3>
+<p class="muted" style="font-size:14px">Warm leads. Look for their booking or email in hello@reelkix.com and answer the same day.</p>
+<table>{% for r in need.consults %}<tr><td><b>{{ r.d.name if r.d else r.b.place_id }}</b> <span class="muted" style="font-size:12px">{{ r.b.category }} · {{ r.b.city }}{% if r.d and r.d.phone %} · {{ r.d.phone }}{% endif %}</span></td>
+<td>{{ r.b.contact_email or '' }}</td><td class="muted" style="font-size:13px">{{ (r.b.consult_clicked_at or '')[:10] }} · <a href="/b/{{ r.b.token }}?staff=1" target="_blank">check-up</a></td></tr>{% endfor %}</table>{% endif %}
+
+{% if need.setup %}<h3>Paid sites not live yet ({{ need.setup|length }})</h3>
+<p class="muted" style="font-size:14px">Waiting on the owner's setup form{% if need.setup|selectattr('plan','equalto','pro')|list %}, or on you for done-for-you builds{% endif %}.</p>
+<table>{% for s in need.setup %}<tr><td>order {{ s.order_id }}{% if s.plan=='pro' %} · <b>done-for-you: you build it</b>{% endif %}</td><td class="muted">{{ s.created_at[:10] }}</td></tr>{% endfor %}</table>{% endif %}
+
+{% if need.clips_review %}<h3>Podcast clips waiting for approval ({{ need.clips_review }})</h3>
+<p style="font-size:14px">Watch the 3 clips, read the wording check, then Approve or Skip on <a href="/admin/clips?tab=review">Podcast clips → Review</a>. Nothing there sends until you approve.</p>{% endif %}
+</div>
+
 <div class="grid">
   <form class="card" method="post" action="/admin/local/scan"><h3>Run scanner now</h3>
     <label for="searches">Searches</label><input id="searches" name="searches" type="number" value="3" min="1" max="100">

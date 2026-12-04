@@ -82,6 +82,17 @@ def test_local_flow():
     assert res["updated"] == 1 and db.q1("SELECT instagram_url FROM businesses WHERE id=?", (b4["id"],))["instagram_url"].endswith("/shop4")
     assert db.q1("SELECT contact_email FROM businesses WHERE id=?", (b4["id"],))["contact_email"] is None
     assert "Save socials" in c.get("/admin/local", auth=AUTH).text
+    # "Needs you": a held preview with an email shows with one-click approve; approving clears the hold
+    db.ex("UPDATE businesses SET contact_email='held@shop4.com', contact_source='site', stage='contact_found', "
+          "hold_reason='Quote reads oddly', emails_sent=0 WHERE id=?", (b4["id"],))
+    pg = c.get("/admin/local", auth=AUTH).text
+    assert "Needs you" in pg and "Held for wording (1)" in pg and "Quote reads oddly" in pg and "Approve and send" in pg
+    r = c.post(f"/admin/local/{b4['id']}/contact", auth=AUTH, follow_redirects=False,
+               data={"email": "held@shop4.com", "source": "site", "approve": "1"})
+    assert r.status_code == 303
+    row = db.q1("SELECT stage, hold_reason, approved_at FROM businesses WHERE id=?", (b4["id"],))
+    assert row["stage"] == "approved" and row["hold_reason"] is None and row["approved_at"]
+    assert "Held for wording" not in c.get("/admin/local", auth=AUTH).text
     # nationwide list + time zones
     from creator_audit import us_cities
     assert len(us_cities.US) > 300 and "Fort Walton Beach FL" in us_cities.US and "Anchorage AK" in us_cities.US

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -267,6 +268,26 @@ STAGES = {"new": "('built','contact_found','approved')", "contacted": "('contact
           "visited": "('visited','consult')", "paid": "('paid')", "closed": "('skipped','optout','expired')"}
 
 
+def needs_you() -> dict:
+    """Only what waits on a person. Everything else on the Local page runs by itself."""
+    held_q = ("FROM businesses WHERE hold_reason IS NOT NULL AND contact_email IS NOT NULL AND emails_sent=0 "
+              "AND stage IN ('built','contact_found','approved')")
+    held = db.q(f"SELECT * {held_q} ORDER BY updated_at DESC LIMIT 10")
+    consult_cut = db.iso(db.now() - timedelta(days=30))
+    return {
+        "held": [{"b": b, "d": local.live_details(b)} for b in held],
+        "held_n": db.q1(f"SELECT COUNT(*) n {held_q}")["n"],
+        "consults": [{"b": b, "d": local.live_details(b)} for b in db.q(
+            "SELECT * FROM businesses WHERE stage='consult' AND consult_clicked_at>=? ORDER BY consult_clicked_at DESC LIMIT 10",
+            (consult_cut,))],
+        "setup": db.q("SELECT * FROM sites WHERE status='setup' ORDER BY id DESC LIMIT 20"),
+        "clips_review": db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage='samples_ready'")["n"],
+        "auto": config.LOCAL_AUTO_SEND,
+        "sent_today": outreach._sent_today(),
+        "cap": config.OUTREACH_DAILY_SEND_LIMIT,
+    }
+
+
 @app.get("/admin/local", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_local(stage: str = "new", page_no: int = 0):
     where = STAGES.get(stage, STAGES["new"])
@@ -274,7 +295,7 @@ def admin_local(stage: str = "new", page_no: int = 0):
                 (page_no * 25,))
     items = [{"b": b, "d": local.live_details(b)} for b in rows[:25]]
     counts = {k: db.q1(f"SELECT COUNT(*) n FROM businesses WHERE stage IN {v}")["n"] for k, v in STAGES.items()}
-    return page("admin_local.html", rows=items, stage=stage, counts=counts, funnel=local.funnel(),
+    return page("admin_local.html", rows=items, stage=stage, counts=counts, funnel=local.funnel(), need=needs_you(),
                 sites=db.q("SELECT * FROM sites ORDER BY id DESC LIMIT 50"), page=page_no,
                 page_next=len(rows) > 25)
 
