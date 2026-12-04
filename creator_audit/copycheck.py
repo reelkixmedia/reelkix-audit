@@ -64,6 +64,14 @@ def _parts(c: dict) -> list[tuple[str, str, bool]]:
     return [(w, t or "", us) for w, t, us in out]
 
 
+# where each caption sits on the mock site, in plain words
+SPOT = {"eyebrow": "The small line above the headline", "headline": "The headline", "sub": "The line under the headline",
+        "about": "The About section", "final": "The closing line at the bottom", "proof": "A badge under the headline",
+        "trust": "A badge under the headline", "service": "The services list", "why title": "The 'Why us' section",
+        "why": "The 'Why us' section", "step title": "The 'How it works' steps", "step": "The 'How it works' steps",
+        "faq": "The FAQ"}
+
+
 def check(c: dict) -> list[str]:
     """Problems with a preview's wording; empty list = fine to send."""
     probs: list[str] = []
@@ -74,34 +82,34 @@ def check(c: dict) -> list[str]:
     for where, text, ours in _parts(c):
         t = re.sub(re.escape(name), "", text, flags=re.I)  # the business name is theirs, whatever it says
         if LEFTOVER.search(text):
-            probs.append(f"{where}: template leftover or spacing in '{text[:60]}'")
+            probs.append(f"{SPOT[where]} has a stray symbol or odd spacing: \"{text[:70]}\"")
         if "!" in text or copywriter.HYPE.search(t):
-            probs.append(f"{where}: hype or exclamation in '{text[:60]}'")
+            probs.append(f"{SPOT[where]} sounds salesy (exclamation or hype word): \"{text[:70]}\"")
         if SHOUT.search(t):
-            probs.append(f"{where}: shouting caps in '{text[:60]}'")
+            probs.append(f"{SPOT[where]} is in ALL CAPS: \"{text[:70]}\"")
         if ours and forbid.search(t):
-            probs.append(f"{where}: wrong trade for a {c.get('theme')} business: '{text[:60]}'")
+            probs.append(f"{SPOT[where]} mentions something a {c.get('theme')} business doesn't do: \"{text[:70]}\"")
         if ours:
             for m in PROMISES.finditer(t):
                 if not _backed(m.group(0).lower(), source, facts):
-                    probs.append(f"{where}: claims '{m.group(0)}' but their site doesn't say it")
+                    probs.append(f"{SPOT[where]} says \"{m.group(0)}\", but their own website never says that")
         if where in ("sub", "about", "final", "why", "step") or (where == "faq" and not text.endswith("?")):
             if text and not re.search(r"[.?]$", text):
-                probs.append(f"{where}: unfinished sentence '{text[-50:]}'")
+                probs.append(f"{SPOT[where]} ends mid-sentence: \"...{text[-60:]}\"")
             if DANGLING.search(text):
-                probs.append(f"{where}: sentence cut off '{text[-50:]}'")
+                probs.append(f"{SPOT[where]} ends mid-sentence: \"...{text[-60:]}\"")
         if text and not re.match(r"[A-Z0-9\"“'$]", text):
-            probs.append(f"{where}: doesn't start with a capital: '{text[:40]}'")
+            probs.append(f"{SPOT[where]} doesn't start with a capital letter: \"{text[:50]}\"")
     if not c["about"].startswith(name) and not copywriter.usable_own(c["about"]):
-        probs.append("about: their own text looks like site furniture, not a description")
+        probs.append("The About section quoted menu, form or cookie text from their site instead of a description")
     if re.search(r"\d", c.get("city") or "") or re.search(r"\b\d{5}\b|\b[A-Z]{2}$", c["eyebrow"]):
-        probs.append(f"place: '{c.get('city') or c['eyebrow']}' isn't a town name")
+        probs.append(f"The town name looks wrong: \"{c.get('city') or c['eyebrow']}\"")
     if c.get("subtrade"):
         allowed = {n for _, n, _ in copywriter.SUBTRADES[c["subtrade"]]["services"]} | {"Our services"}
         wrong = [s["name"] for s in c["services"] if s["name"] not in allowed]
         if wrong and not c.get("owner_services"):
-            probs.append(f"services: {', '.join(wrong)} don't fit a {c['subtrade']} business")
+            probs.append(f"The services list shows {', '.join(wrong)}, which a {c['subtrade']} business may not offer")
     sents = [s.strip() for s in re.split(r"(?<=[.?])\s+", c["sub"] + " " + c["about"]) if len(s.strip()) > 25]
     if len(sents) != len(set(sents)):
-        probs.append("sub/about: the same sentence appears twice")
+        probs.append("The same sentence appears twice on the mock site")
     return list(dict.fromkeys(probs))

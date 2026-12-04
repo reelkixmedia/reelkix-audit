@@ -93,6 +93,16 @@ def test_local_flow():
     row = db.q1("SELECT stage, hold_reason, approved_at FROM businesses WHERE id=?", (b4["id"],))
     assert row["stage"] == "approved" and row["hold_reason"] is None and row["approved_at"]
     assert "Held for wording" not in c.get("/admin/local", auth=AUTH).text
+    from unittest import mock
+    # held previews are re-checked: still broken -> new reason; clean after the auto-fixes -> released and approved
+    db.ex("UPDATE businesses SET stage='contact_found', hold_reason='old jargon', approved_at=NULL, emails_sent=0 WHERE id=?", (b4["id"],))
+    with mock.patch.object(local, "copy_problems", return_value=["The About section ends mid-sentence"]):
+        assert local.recheck_held()["still_held"] >= 1
+    assert db.q1("SELECT hold_reason FROM businesses WHERE id=?", (b4["id"],))["hold_reason"] == "The About section ends mid-sentence"
+    with mock.patch.object(local, "copy_problems", return_value=[]):
+        assert local.recheck_held()["released"] >= 1
+    row = db.q1("SELECT stage, hold_reason, approved_at FROM businesses WHERE id=?", (b4["id"],))
+    assert row["stage"] == "approved" and row["hold_reason"] is None and row["approved_at"], dict(row)
     # nationwide list + time zones
     from creator_audit import us_cities
     assert len(us_cities.US) > 300 and "Fort Walton Beach FL" in us_cities.US and "Anchorage AK" in us_cities.US
@@ -362,7 +372,15 @@ def test_wording_check():
     assert wash["city"] == "Medford" and "repair" not in str(wash["services"]).lower() and "fill out" not in wash["about"]
     bad = dict(wash, services=[{"name": "Brakes", "blurb": "Pads and rotors.", "icon": "x"}], sub="Same-day service in Medford")
     probs = copycheck.check(bad)
-    assert any("wrong trade" in p for p in probs) and any("same-day" in p.lower() for p in probs) and any("unfinished" in p for p in probs), probs
+    assert any("doesn't do" in p for p in probs) and any("same-day" in p.lower() for p in probs) and any("mid-sentence" in p for p in probs), probs
+    # auto-fixes: stray name punctuation, a dangling last word, an About quote with no whole sentence that fits
+    from creator_audit import places
+    assert places.clean_name("Bronx Auto Service .") == "Bronx Auto Service" and places.clean_name("Smith Co.") == "Smith Co."
+    assert copywriter.tidy("we keep your home fresh a.") == "We keep your home fresh."
+    assert copywriter.tidy("Bronx Auto Service . is a local shop.") == "Bronx Auto Service is a local shop."
+    clean = copywriter.build(name="Family Cleaning Services", theme_key="default", city="Arlington", category="cleaning service",
+                             site={"paragraphs": ["We offer " + "deep and regular cleaning plus move-out jobs " * 6 + "that keep it fresh a"]})
+    assert "fresh a" not in clean["about"] and copycheck.check(clean) == [], (clean["about"], copycheck.check(clean))
     lock = copywriter.build(name="Ace Locks", theme_key="trades", city="Naples", category="locksmith", type_label="Locksmith",
                             site={"paragraphs": ["We are a family-owned locksmith serving Naples and Bonita Springs since 2009, and we answer our own phone."]})
     assert copycheck.check(lock) == [], copycheck.check(lock)

@@ -8,6 +8,7 @@ uses deterministic synthetic businesses so everything runs offline.
 from __future__ import annotations
 
 import hashlib
+import re
 import random
 import time
 
@@ -41,12 +42,20 @@ def _count_call(sku: str) -> None:
           (month, "places_" + sku))
 
 
+def clean_name(n: str) -> str:
+    """Google names sometimes carry stray spacing or punctuation ("Bronx Auto Service ."): tidy, never reword."""
+    n = re.sub(r"\s+", " ", n or "").strip()
+    n = re.sub(r"\s+[,.;:!?-]+$", "", n)   # "Bronx Auto Service ." -> "Bronx Auto Service" ("Smith Co." stays)
+    n = re.sub(r"\s+([,;:])", r"\1", n)
+    return n.strip(" ,;:-")
+
+
 def _norm(p: dict) -> dict:
     hours = (p.get("regularOpeningHours") or {}).get("weekdayDescriptions")
     pa = p.get("postalAddress") or {}
     return {
         "place_id": p.get("id"),
-        "name": (p.get("displayName") or {}).get("text", ""),
+        "name": clean_name((p.get("displayName") or {}).get("text", "")),
         "address": p.get("formattedAddress", ""),
         "postal": {"lines": pa.get("addressLines", []), "city": pa.get("locality", ""),
                    "state": pa.get("administrativeArea", ""), "zip": pa.get("postalCode", ""),

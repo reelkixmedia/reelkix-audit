@@ -222,6 +222,31 @@ def hold(b, problems: list[str]) -> None:
     db.update("businesses", b["id"], upd)
 
 
+
+def recheck_held(limit: int = 10) -> dict:
+    """Re-run the wording check on held, never-emailed previews (the auto-fixes may have cleared them).
+    Clean ones are released (approved again when auto-send is on); the rest get the current, plain-English reason."""
+    rows = db.q("SELECT * FROM businesses WHERE hold_reason IS NOT NULL AND contact_email IS NOT NULL AND emails_sent=0 "
+                "AND stage IN ('built','contact_found') ORDER BY updated_at LIMIT ?", (limit,))
+    res = {"checked": 0, "released": 0, "still_held": 0}
+    for b in rows:
+        d = live_details(b)
+        if not d:
+            break  # no Places calls left right now: try again next run
+        res["checked"] += 1
+        problems = copy_problems(b, d)
+        if problems:
+            db.update("businesses", b["id"], {"hold_reason": "; ".join(problems)[:1000], "updated_at": db.iso()})
+            res["still_held"] += 1
+            continue
+        upd = {"hold_reason": None, "updated_at": db.iso()}
+        if config.LOCAL_AUTO_SEND:
+            upd.update({"stage": "approved", "approved_at": db.iso()})
+        db.update("businesses", b["id"], upd)
+        res["released"] += 1
+    return res
+
+
 # ------------------------------------------------------------------ scanning
 def _searches_today() -> int:
     start = db.now().replace(hour=0, minute=0, second=0, microsecond=0)

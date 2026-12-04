@@ -360,8 +360,9 @@ def _phone_href(phone: str | None) -> str | None:
     return "tel:" + (d if d.startswith("+") else ("+1" + d if len(d) == 10 else d))
 
 
-def _sentence(s: str, limit: int = 220) -> str:
-    """Their own words, cleaned: hype removed, whole sentences only, never cut mid-thought."""
+def _sentence(s: str, limit: int = 220, whole: bool = False) -> str:
+    """Their own words, cleaned: hype removed, whole sentences only, never cut mid-thought.
+    whole=True: return "" when not even one full sentence fits (the caller uses other text)."""
     s = HYPE.sub("", re.sub(r"\s+", " ", s or "")).replace("!", ".").replace(" ,", ",").strip()
     s = re.sub(r"\s{2,}", " ", s)
     s = re.sub(r"\s+([,.;:?])", r"\1", s)  # "Penny ." -> "Penny."
@@ -371,6 +372,8 @@ def _sentence(s: str, limit: int = 220) -> str:
         if len(out) + len(part) + 1 > limit:
             break
         out = (out + " " + part).strip()
+    if not out and whole:
+        return ""
     if not out:  # first sentence alone is too long: end at the last clause break
         out = re.split(r",\s", s[:limit])[0].rstrip(",;: ") + "."
     if not out.endswith((".", "?")):
@@ -526,7 +529,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
     about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
-                                        for a in [_sentence(p, 180)] if usable_own(a)), "")  # short quote; check what is SHOWN
+                                        for a in [_sentence(p, 180, whole=True)] if a and usable_own(a)), "")  # short quote; check what is SHOWN
     if not about:
         rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
         about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
@@ -537,7 +540,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     desc = _sentence(f"{name}: {sub}", 155)
     pal = PALETTES[pack["key"]]
     accent, accent_ink = readable_accent(owner.get("color") or site.get("color") or pal[0], pal[0])
-    return {
+    return tidy_content({
         "name": name, "eyebrow": eyebrow, "headline": _sentence(headline, 80), "sub": sub, "proof": proof,
         "city": where, "state": state, "phone": phone, "phone_href": _phone_href(phone), "email": email,
         "address": address, "maps_uri": maps_uri, "hours": hours or [], "rating": rating, "reviews": reviews,
@@ -557,4 +560,41 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "final_text": ("Give us a call. " if phone else "") + (proof[0] + "." if proof else "We'd love to hear from you."),
         "seo": {"title": title[:65], "description": desc, "type": "LocalBusiness"},
         "theme": pack["key"], "subtrade": sub_key, "source_text": source,
-    }
+    })
+
+
+DANGLING_END = re.compile(r"\s+(?:the|and|or|of|with|a|an|our|your|to|for|in|at|on|by|from|that|which)\s*[.?]$", re.I)
+
+
+def tidy(t):
+    """Mechanical clean-up of one caption: spacing, stray punctuation, a dangling last word, the first capital.
+    Never changes meaning; copycheck.py still holds anything this can't fix."""
+    if not isinstance(t, str) or not t:
+        return t
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([,.;:?])", r"\1", t)          # "Service . is" -> "Service. is"
+    t = re.sub(r"(\w)\. (is|are|has|was|offers|provides)\b", r"\1 \2", t)  # "Service. is a" -> "Service is a"
+    t = t.replace(",.", ".")
+    t = re.sub(r"(?<!\.)\.\.(?!\.)", ".", t)      # ".." -> "." (keeps "...")
+    for _ in range(3):                               # "...remain fresh a." -> "...remain fresh."
+        if not DANGLING_END.search(t):
+            break
+        t = DANGLING_END.sub(".", t)
+    if t[0].islower():
+        t = t[0].upper() + t[1:]
+    return t
+
+
+_TEXT_KEYS = ("eyebrow", "headline", "sub", "about", "final_text", "final_title")
+
+
+def tidy_content(c: dict) -> dict:
+    for k in _TEXT_KEYS:
+        c[k] = tidy(c.get(k))
+    c["proof"] = [tidy(x) for x in c["proof"]]
+    for lst, keys in (("trust", ("text",)), ("services", ("name", "blurb")), ("why", ("title", "text")),
+                      ("process", ("title", "text")), ("faqs", ("q", "a"))):
+        for item in c.get(lst) or []:
+            for k in keys:
+                item[k] = tidy(item.get(k))
+    return c

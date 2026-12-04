@@ -141,6 +141,7 @@ TASKS = [
     ("weekly_summary", timedelta(days=6), 8, config.WEEKLY_SUMMARY_WEEKDAY, weekly_summary),
     ("local_scan", timedelta(days=1), config.LOCAL_SCAN_HOUR, None, local.daily_scan),
     ("local_send", timedelta(minutes=15), None, None, local.send_due),
+    ("local_recheck_held", timedelta(hours=6), None, None, local.recheck_held),  # auto-fixes may clear wording holds
     ("contact_backfill", timedelta(hours=2), None, None, local.contact_backfill),  # old previews with no email
     ("local_expire", timedelta(days=1), 3, None, local.expire_and_purge),
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
