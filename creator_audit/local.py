@@ -216,18 +216,30 @@ def copy_problems(b, d: dict) -> list[str]:
 
 def hold(b, problems: list[str]) -> None:
     """Keep a preview from being emailed until someone reviews it in /admin/local."""
-    upd = {"hold_reason": "; ".join(problems)[:1000], "updated_at": db.iso()}
+    upd = {"hold_reason": "; ".join(problems)[:1000], "hold_rules": rules_version(), "updated_at": db.iso()}
     if not b["emails_sent"]:
         upd.update({"stage": "contact_found" if b["contact_email"] else "built", "approved_at": None})
     db.update("businesses", b["id"], upd)
 
 
 
+def rules_version() -> str:
+    """Changes whenever the wording rules or auto-fixes change (their source files), so a held preview is
+    re-checked once per rule change instead of every run (each check costs a Google details call)."""
+    from pathlib import Path
+    h = hashlib.sha1()
+    for f in ("copycheck.py", "copywriter.py", "places.py"):
+        h.update((Path(__file__).parent / f).read_bytes())
+    return h.hexdigest()[:10]
+
+
 def recheck_held(limit: int = 10) -> dict:
     """Re-run the wording check on held, never-emailed previews (the auto-fixes may have cleared them).
     Clean ones are released (approved again when auto-send is on); the rest get the current, plain-English reason."""
+    ver = rules_version()
     rows = db.q("SELECT * FROM businesses WHERE hold_reason IS NOT NULL AND contact_email IS NOT NULL AND emails_sent=0 "
-                "AND stage IN ('built','contact_found') ORDER BY updated_at LIMIT ?", (limit,))
+                "AND stage IN ('built','contact_found') AND (hold_rules IS NULL OR hold_rules<>?) "
+                "ORDER BY updated_at LIMIT ?", (ver, limit))
     res = {"checked": 0, "released": 0, "still_held": 0}
     for b in rows:
         d = live_details(b)
@@ -236,7 +248,8 @@ def recheck_held(limit: int = 10) -> dict:
         res["checked"] += 1
         problems = copy_problems(b, d)
         if problems:
-            db.update("businesses", b["id"], {"hold_reason": "; ".join(problems)[:1000], "updated_at": db.iso()})
+            db.update("businesses", b["id"], {"hold_reason": "; ".join(problems)[:1000], "hold_rules": ver,
+                                              "updated_at": db.iso()})
             res["still_held"] += 1
             continue
         upd = {"hold_reason": None, "updated_at": db.iso()}
@@ -394,6 +407,16 @@ def daily_scan(max_searches: int | None = None) -> dict:
     return stats
 
 
+def _details_reserve() -> int:
+    """Google details calls to keep for the rest of the month: every pitch and preview visit needs one.
+    About 12 per weekday left, plus 50 for visits; backfill only uses what is above that."""
+    import calendar
+    t = db.now()
+    last = calendar.monthrange(t.year, t.month)[1]
+    weekdays = sum(1 for d in range(t.day, last + 1) if calendar.weekday(t.year, t.month, d) < 5)
+    return 12 * weekdays + 50
+
+
 def contact_backfill(limit: int | None = None) -> dict:
     """Previews built before contact finding existed, still waiting with no email: look deeper on their own
     site, then search the web. Found = email saved (and approved like any site email). Every free route tried
@@ -415,7 +438,7 @@ def contact_backfill(limit: int | None = None) -> dict:
         used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
         details_left = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
         if not found["email"] and web and contactfind.searches_left() > config.BACKFILL_SEARCH_RESERVE \
-                and details_left > 300:
+                and details_left > _details_reserve():
             d = live_details(b)  # name + phone come from Google live (we only store the place ID)
             if d:
                 pa = d.get("postal") or {}

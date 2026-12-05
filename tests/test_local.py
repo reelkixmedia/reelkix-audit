@@ -99,7 +99,9 @@ def test_local_flow():
     with mock.patch.object(local, "copy_problems", return_value=["The About section ends mid-sentence"]):
         assert local.recheck_held()["still_held"] >= 1
     assert db.q1("SELECT hold_reason FROM businesses WHERE id=?", (b4["id"],))["hold_reason"] == "The About section ends mid-sentence"
-    with mock.patch.object(local, "copy_problems", return_value=[]):
+    # same rules -> not re-checked again (each check costs a Google details call)
+    assert local.recheck_held()["checked"] == 0
+    with mock.patch.object(local, "copy_problems", return_value=[]),             mock.patch.object(local, "rules_version", return_value="newrules"):
         assert local.recheck_held()["released"] >= 1
     row = db.q1("SELECT stage, hold_reason, approved_at FROM businesses WHERE id=?", (b4["id"],))
     assert row["stage"] == "approved" and row["hold_reason"] is None and row["approved_at"], dict(row)

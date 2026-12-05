@@ -471,6 +471,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN copy_reviewed INTEGER",  # a person approved the wording in /admin/local
     "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
     "ALTER TABLE clip_leads ADD COLUMN flags_json TEXT",
+    "ALTER TABLE businesses ADD COLUMN hold_rules TEXT",  # wording-rule version a held preview was last checked with
     "ALTER TABLE businesses ADD COLUMN contact_checked TEXT",  # site | web: how far the automatic email search got  # wording check notes from the PC worker, shown in review
 ]
 
