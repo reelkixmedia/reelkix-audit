@@ -40,3 +40,9 @@ jobs:
           for r in db.q(\"SELECT * FROM businesses WHERE kind='redesign' ORDER BY id DESC LIMIT 12\")]"
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Free API usage this month (counts only)
+        run: >
+          python -c "from creator_audit import db; db.init();
+          [print(r['sku'], r['n']) for r in db.q(\"SELECT sku, n FROM api_calls WHERE month=to_char(now(),'YYYY-MM')\")]"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

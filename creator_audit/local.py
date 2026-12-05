@@ -433,6 +433,9 @@ def contact_backfill(limit: int | None = None) -> dict:
             stats["skipped"] += 1
         else:
             stats["waiting"] += 1  # web search not on yet (or this month's searches kept for new scans)
+    stats["searches_left"] = contactfind.searches_left()
+    used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
+    stats["details_left"] = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
     log.info("contact backfill: %s", stats)
     return stats
 
