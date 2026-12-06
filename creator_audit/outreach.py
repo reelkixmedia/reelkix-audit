@@ -178,32 +178,32 @@ def _teaser_bits(p) -> dict | None:
     return {"score": int(a["score"]), "problem": prob}
 
 
-def _outreach_email(p, bits: dict, followup: bool) -> tuple[str, str, str]:
+def _outreach_email(p, bits: dict, followup: bool | int) -> tuple[str, str, str]:
+    """Creator pitch, per reports/Cold email reply tactics.md: name in a short subject, open with a fact from THEIR
+    channel (never "I..."), under ~60 words, one link, one question, signed by a person. Three emails over ~8 days."""
     link = config.link(f"/t/{p['teaser_token']}")
     title = p["channel_title"]
     prob = bits["problem"]
-    if not followup:
-        subject = f"Free audit of {title}: your channel scores {bits['score']}/100"
-        html = (f"<p>Hi {title},</p>"
-                f"<p>I run {config.BRAND}, a video editing studio. I ran a quick audit of your channel from public "
-                f"YouTube data and it scored <b>{bits['score']}/100</b>.</p>"
-                f"<p>The biggest thing holding it back: <b>{prob['title']}</b>. {prob['evidence']}</p>"
-                f"<p>Your teaser report (private link, expires in {config.TEASER_EXPIRY_DAYS} days):<br>"
-                f"<a href='{link}'>{link}</a></p>"
-                f"<p>No strings attached. If it's useful, the full audit is there too.</p>"
-                f"<p>— The {config.BRAND} team</p>")
-        text = (f"Hi {title},\n\nI run {config.BRAND}, a video editing studio. I ran a quick audit of your channel from "
-                f"public YouTube data and it scored {bits['score']}/100.\n\nThe biggest thing holding it back: "
-                f"{prob['title']}. {prob['evidence']}\n\nYour teaser report (private link): {link}\n\n"
-                f"No strings attached.\n\n- The {config.BRAND} team")
+    step = int(followup)
+    fact = re.split(r"(?<=[.!?])\s", (prob.get("evidence") or "").strip())[0]
+    subject = f"Idea for {title}"
+    if step == 0:
+        paras = [f"Hi {title},", fact,
+                 "I put together a short free report from your channel's public stats, with the one fix I'd start "
+                 "with. It's private:", link, "Worth a look?", f"Nikko, {config.BRAND}"]
+    elif step == 1:
+        paras = ["Hi again,", f"The fix I'd start with for {title}: {prob['fix']}", "The rest is in your report:", link,
+                 "Nikko"]
     else:
-        subject = f"Re: Free audit of {title}"
-        html = (f"<p>Hi {title}, quick follow-up on the free audit I sent. The one fix I'd start with: "
-                f"{prob['fix']}</p><p>Your teaser is still here: <a href='{link}'>{link}</a></p>"
-                f"<p>This is the last email unless you reply.</p><p>— The {config.BRAND} team</p>")
-        text = (f"Hi {title}, quick follow-up on the free audit I sent. The one fix I'd start with: {prob['fix']}\n\n"
-                f"Your teaser: {link}\n\nThis is the last email unless you reply.\n\n- The {config.BRAND} team")
-    return subject, html.replace("'", '"'), text
+        exp = db.parse_iso(p["teaser_expires_at"]) if p["teaser_expires_at"] else None
+        when = f"on {exp:%A, %B} {exp.day}" if exp and exp > db.now() + timedelta(days=1) else "this week"
+        paras = ["Hi,", f"Your {title} report comes down {when}. Want it before then?", link,
+                 "This is my last email about it.", "Nikko"]
+    if step:
+        subject = "Re: " + subject
+    from markupsafe import escape
+    html = "".join(f"<p><a href='{link}'>{link}</a></p>" if x == link else f"<p>{escape(x)}</p>" for x in paras)
+    return subject, html.replace("'", '"'), "\n\n".join(paras)
 
 
 def _sent_today() -> int:
@@ -224,8 +224,11 @@ def send_due(ignore_hours: bool = False) -> dict:
     cutoff = db.iso(db.now() - timedelta(days=config.OUTREACH_FOLLOWUP_DAYS))
     first = db.q("SELECT * FROM prospects WHERE stage='approved' AND contact_email IS NOT NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM prospects WHERE stage IN ('emailed','opened') AND emails_sent BETWEEN 1 AND ? "
-                  "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL ORDER BY last_emailed_at",
-                  (config.OUTREACH_MAX_FOLLOWUPS, cutoff))
+                  "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL "
+                  # creators first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
+                  "AND (emails_sent < 2 OR id IN (SELECT prospect_id FROM emails WHERE prospect_id IS NOT NULL "
+                  "GROUP BY prospect_id HAVING MIN(created_at) >= ?)) ORDER BY last_emailed_at",
+                  (config.OUTREACH_MAX_FOLLOWUPS, cutoff, config.LOCAL_SEQUENCE_V2_FROM))
     for p, is_follow in [(p, False) for p in first] + [(p, True) for p in follow]:
         if room <= 0:
             break
@@ -240,10 +243,10 @@ def send_due(ignore_hours: bool = False) -> dict:
         if not bits or not bits["problem"]:
             res["waiting_on_teaser"] += 1
             continue
-        subject, html, text = _outreach_email(p, bits, is_follow)
+        subject, html, text = _outreach_email(p, bits, p["emails_sent"] if is_follow else 0)
         try:
             emailer.send("outreach_followup" if is_follow else "outreach", p["contact_email"], subject, html, text,
-                         prospect_id=p["id"], channel_id=p["channel_id"])
+                         prospect_id=p["id"], channel_id=p["channel_id"], track=False)
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue

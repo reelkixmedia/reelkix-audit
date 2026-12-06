@@ -355,7 +355,7 @@ def report_pdf(rtok: str):
 
 
 @app.get("/t/{tok}", response_class=HTMLResponse)
-def teaser_page(tok: str):
+def teaser_page(tok: str, staff: str = ""):
     p = _teaser_by_token(tok)
     if not p:
         return msg("Not found", "This teaser link isn't valid.", 404)
@@ -365,6 +365,8 @@ def teaser_page(tok: str):
     if not audit or (exp and exp < db.now()):
         return msg("This teaser has expired", f"Free teasers are kept for {config.TEASER_EXPIRY_DAYS} days. "
                    f"<a href='/audit'>Get a full audit</a> any time.", 410)
+    if staff != "1" and p["emails_sent"]:  # the visit stops follow-ups (pitch emails carry no click redirect now)
+        outreach.advance(p["id"], "clicked", "clicked_at")
     resp = HTMLResponse(render_html(dict(job), audit, video=_video_for(job["id"]), teaser=True, teaser_token=tok,
                                     prices=PRICES, unlock_enabled=config.UNLOCK_ENABLED))
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"

@@ -141,13 +141,16 @@ def _short(title: str | None, n: int = 48) -> str:
 def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
     clips = json.loads(lead["clips_json"]) if isinstance(lead.get("clips_json"), str) else (lead.get("clips_json") or [])
     titles = "\n".join(f"- \"{c['title'].strip(chr(39) + chr(34))}\"" for c in clips)
-    subject = f"made 3 clips from \"{_short(lead.get('episode_title'))}\""
+    # reports/Cold email reply tactics.md: show name in a short subject, open with THEIR episode (never "I..."),
+    # one link, one question, signed by a person, no tracking pixel or click redirect.
+    subject = f"{len(clips)} clips for {_short(lead.get('show'), 40)}"
     lines = [_greet(lead), "",
-             f"I cut {len(clips)} short vertical clips from \"{lead.get('episode_title') or 'your latest episode'}\". "
-             f"They're yours to post, free:", "", lead["page_url"], "", titles, ""]
+             f"\"{lead.get('episode_title') or 'Your latest episode'}\" had some strong moments, so I cut "
+             f"{len(clips)} short vertical clips from it. They're yours to post, free:", "", lead["page_url"], "",
+             titles, ""]
     if note:
         lines += [note, ""]
-    lines += [f"If you'd like this every week, I do {config.CLIP_OFFER}. Just reply \"yes\" and I'll start on your next episode.",
+    lines += [f"Want these every week? I do {config.CLIP_OFFER}. Just reply \"yes\" and I'll start on your next episode.",
               "", f"Nikko, {config.BRAND}"]
     return subject, "\n".join(lines)
 
@@ -237,7 +240,8 @@ def _send(lead, kind: str, subject: str, body: str) -> bool:
         _set(lead["id"], stage="unsubscribed", reason="do-not-contact list")
         return False
     emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
-                 from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None)
+                 from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None,
+                 track=False)
     _set(lead["id"], stage="emailed", emails_sent=lead["emails_sent"] + 1, last_email_at=_now_iso())
     return True
 

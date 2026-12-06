@@ -38,7 +38,7 @@ subs {{ cfg.OUTREACH_MIN_SUBS }}–{{ cfg.OUTREACH_MAX_SUBS }} · sender runs ev
 {% for p in items %}<tr>
 <td><a href="https://www.youtube.com/channel/{{ p.channel_id }}" target="_blank" rel="noopener">{{ p.channel_title }}</a><br>
 <span class="muted" style="font-size:12px">{{ p.niche }} · {{ p.subscribers or '?' }} subs · {{ p.stage }}</span><br>
-{% if p.teaser_score is not none %}<a href="/t/{{ p.teaser_token }}" target="_blank" style="font-size:13px">teaser</a>{% endif %}</td>
+{% if p.teaser_score is not none %}<a href="/t/{{ p.teaser_token }}?staff=1" target="_blank" style="font-size:13px">teaser</a>{% endif %}</td>
 <td>{{ p.teaser_score|int if p.teaser_score is not none else '…' }}</td>
 <td style="font-size:14px">{{ p.problem or '' }}</td>
 <td style="min-width:260px">

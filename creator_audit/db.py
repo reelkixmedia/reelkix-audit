@@ -471,6 +471,10 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN copy_reviewed INTEGER",  # a person approved the wording in /admin/local
     "ALTER TABLE emails ADD COLUMN clip_lead_id INTEGER",
     "ALTER TABLE clip_leads ADD COLUMN flags_json TEXT",
+    # 2026-12-05: clip sample pages moved from Netlify (free credits ran out) to Cloudflare Pages at clips.reelkix.com
+    "UPDATE clip_leads SET page_url=REPLACE(page_url, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com'), "
+    "clips_json=REPLACE(clips_json, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com'), body=REPLACE(body, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com') "
+    "WHERE page_url <> REPLACE(page_url, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com')",
     "ALTER TABLE businesses ADD COLUMN hold_rules TEXT",  # wording-rule version a held preview was last checked with
     "ALTER TABLE businesses ADD COLUMN contact_checked TEXT",  # site | web: how far the automatic email search got  # wording check notes from the PC worker, shown in review
 ]

@@ -51,7 +51,7 @@ def _footer_html(kind: str, tok: str) -> str:
         return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
                 f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because your channel came up in our '
                 f'scan of public YouTube channels and your email is published on your own site. One email plus at most '
-                f'{config.OUTREACH_MAX_FOLLOWUPS} follow-up, then we stop.<br>'
+                f'{config.OUTREACH_MAX_FOLLOWUPS} short follow-up{"s" if config.OUTREACH_MAX_FOLLOWUPS != 1 else ""}, then we stop.<br>'
                 f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">Unsubscribe</a> · {config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
     if kind in UNTRACKED:
         return ""
@@ -89,7 +89,7 @@ def _footer_text(kind: str, tok: str) -> str:
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
          channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
-         from_addr: str | None = None, business: bool = False) -> int:
+         from_addr: str | None = None, business: bool = False, track: bool = True) -> int:
     """business=True: a local-business pitch. No open pixel and no click redirect (tracking lowers replies and the
     preview page records the visit anyway), and a footer that says why a business got it."""
     if kind in OUTREACH_KINDS and is_dnc(to, channel_id):
@@ -103,7 +103,7 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
         row["clip_lead_id"] = clip_lead_id
     eid = db.insert("emails", row)
     body_html = html
-    if kind not in UNTRACKED and not business:
+    if kind not in UNTRACKED and not business and track:
         body_html = _track_links(body_html, tok)
         body_html += f'<img src="{config.BASE_URL}/o/{tok}.gif" width="1" height="1" alt="" style="display:none">'
     body_html = (f'<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;'
