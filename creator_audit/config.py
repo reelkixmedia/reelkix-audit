@@ -166,6 +166,11 @@ PITCH_MAX_PER_PASS = _i("PITCH_MAX_PER_PASS", 0)
 OUTREACH_FOLLOWUP_DAYS = _i("OUTREACH_FOLLOWUP_DAYS", 4)
 OUTREACH_MAX_FOLLOWUPS = _i("OUTREACH_MAX_FOLLOWUPS", 1)
 OUTREACH_SEND_HOURS = (_i("OUTREACH_SEND_START_HOUR", 9), _i("OUTREACH_SEND_END_HOUR", 17))
+# Local-business pitches (reports/Cold email reply tactics.md): replies peak ~7 a.m. local; 3 emails over ~8 days
+LOCAL_SEND_HOURS = (_i("LOCAL_SEND_START_HOUR", 7), _i("LOCAL_SEND_END_HOUR", 11))
+LOCAL_MAX_FOLLOWUPS = _i("LOCAL_MAX_FOLLOWUPS", 2)
+LOCAL_FOLLOWUP_DAYS = _i("LOCAL_FOLLOWUP_DAYS", 4)
+LOCAL_SEQUENCE_V2_FROM = _s("LOCAL_SEQUENCE_V2_FROM", "2026-12-06")  # first emailed before this: 1 follow-up max
 TEASER_EXPIRY_DAYS = _i("TEASER_EXPIRY_DAYS", 30)
 
 # ---------- podcast clip outreach (clips.py, /admin/clips) ----------

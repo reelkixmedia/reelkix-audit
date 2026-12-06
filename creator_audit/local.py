@@ -604,8 +604,10 @@ def _h(s) -> str:
 
 
 # ------------------------------------------------------------------ emails
-# Pitch emails (rewritten 2026-12-05 from the first 102 sends: 38% opened, 5% clicked, 0 sales).
-# Short, plain, one link, honest wording, price up front as a one-time fee (no monthly bill), easy to ignore.
+# Pitch emails, rewritten 2026-12-05 from the first 102 sends (38% opened, 5% clicked, 0 sales) and the rulebook in
+# reports/Cold email reply tactics.md: 3-6 word subject with their name, under ~70 words, open with a fact about
+# THEM (never "I..."), one link, price up front as a one-time fee, one short question, no tracking pixel, and three
+# emails over ~8 days that each add something, ending with the real date the preview comes down.
 _FIX_ORDER = ("mobile", "call", "speed", "cta", "reviews", "modern", "fresh", "headline", "local", "description",
               "schema", "share")
 SIGN = "Reelkix Websites"
@@ -616,105 +618,96 @@ def _top_fixes(fails: list[dict], n: int = 2) -> list[str]:
     return [i["finding"] for i in ranked[:n]]
 
 
+def _first_sentence(s: str) -> str:
+    s = (s or "").strip()
+    m = re.match(r"(.+?[.!?])(\s|$)", s)
+    s = m.group(1) if m else s
+    return s[:1].lower() + s[1:] if s[:2] not in ("I ", "AI") else s
+
+
 def _city(b) -> str:
     return (b["city"] or "").split(",")[0].strip()
 
 
-def _pitch_html(paras: list[str], bullets: list[str] | None = None, after: int = 1) -> str:
-    out = []
-    for i, p in enumerate(paras):
-        out.append(f"<p>{p}</p>")
-        if bullets and i == after - 1:
-            out.append("<ul>" + "".join(f"<li>{_h(x)}</li>" for x in bullets) + "</ul>")
-    return "".join(out)
+def _take_down(b) -> str:
+    """The real day the preview expires (previews are deleted after that), as 'Friday, January 9'."""
+    try:
+        t = db.parse_iso(b["expires_at"]) if b["expires_at"] else None
+    except Exception:  # noqa: BLE001
+        t = None
+    if not t or t <= db.now() + timedelta(days=1):
+        return "this week"
+    return f"on {t:%A, %B} {t.day}"
 
 
-def _redesign_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, str]:
-    """Pitch for businesses that already have a website: what a phone visitor runs into, plus the new version."""
+def _compose(paras: list[str], link: str) -> tuple[str, str]:
+    """Paragraphs -> (html, text). The paragraph that is exactly the link becomes a plain clickable link."""
+    html = "".join(f"<p><a href='{link}'>{link}</a></p>" if p == link else f"<p>{_h(p)}</p>" for p in paras)
+    return html.replace("'", '"'), "\n\n".join(paras)
+
+
+def _pitch(b, d: dict, ctx: dict, step: int) -> tuple[str, list[str]]:
     link = config.link(f"/b/{b['token']}")
-    name, site = d["name"], ctx["site"]
-    domain = site.get("domain", "your website").removeprefix("www.")
+    name = d["name"]
     price, pro = config.PRICE_WEBSITE // 100, config.PRICE_WEBSITE_PRO // 100
-    if not followup:
-        subject = f"A new version of {domain}"
-        fixes = _top_fixes(ctx["site_fails"])
-        html = _pitch_html([
-            f"Hi {_h(name)} team,",
-            f"I checked {_h(domain)} the way a new customer would see it on a phone. A couple of things stood out:",
-            f"So I built a new version of your site with your own details from Google: quick on phones, with a tap-to-call "
-            f"button on every screen. It's private, only you have the link:<br>"
-            f"<a href='{link}'>{link}</a>",
-            f"If you like it, it's ${price} one time to put it live, no monthly fee. Or ${pro} and we set up "
-            f"everything for you, domain included. If it's not for you, just ignore this.",
-            f"{SIGN}"], fixes, after=2)
-        text = (f"Hi {name} team,\n\nI checked {domain} the way a new customer would see it on a phone. "
-                f"A couple of things stood out:\n" + "".join(f"- {f}\n" for f in fixes)
-                + f"\nSo I built a new version of your site with your own details from Google: quick on phones, with a "
-                f"tap-to-call button on every screen. It's private, only you have the link:\n"
-                f"{link}\n\nIf you like it, it's ${price} one time to put it live, no monthly fee. Or ${pro} and we "
-                f"set up everything for you, domain included. If it's not for you, just ignore this.\n\n{SIGN}")
-    else:
-        subject = f"Re: A new version of {domain}"
-        html = _pitch_html([
-            "Hi again,",
-            f"Just making sure this didn't get buried. The new version of {_h(domain)} is still here, it takes about "
-            f"30 seconds to look at on your phone:<br><a href='{link}'>{link}</a>",
-            f"It's ${price} one time if you want it live. I'll take the preview down in a few weeks, and this is "
-            f"my last email about it.", SIGN])
-        text = (f"Hi again,\n\nJust making sure this didn't get buried. The new version of {domain} is still here, "
-                f"it takes about 30 seconds to look at on your phone:\n{link}\n\nIt's ${price} one time if you want "
-                f"it live. I'll take the preview down in a few weeks, and this is my last email about it.\n\n{SIGN}")
-    return subject, html.replace("'", '"'), text
-
-
-def _business_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, str]:
-    if ctx.get("site"):
-        return _redesign_email(b, d, ctx, followup)
-    link = config.link(f"/b/{b['token']}")
-    name, city = d["name"], _city(b)
-    trade = (b["category"] or "business").lower()
-    where = f" in {city}" if city else ""
-    price = config.PRICE_WEBSITE // 100
-    if not followup:
+    site = ctx.get("site")
+    if site:  # they have a website: one thing a phone visitor runs into, then the rebuilt version
+        domain = site.get("domain", "your website").removeprefix("www.")
+        subject = f"New website for {name}"
+        fixes = _top_fixes(ctx.get("site_fails") or [], 1)
+        fact = (f"Looked at {domain} on a phone: {_first_sentence(fixes[0])}" if fixes else
+                f"{domain} works, but it isn't built for the phones most of your customers use.")
+        steps = [
+            [f"Hi {name} team,", fact,
+             "So I rebuilt it with your own details: quick on phones, with a tap-to-call button on every screen. "
+             "It's private:", link,
+             f"${price} one time to put it live, no monthly fee, or ${pro} and we do all of it for you. Worth a look?",
+             SIGN],
+            ["Hi again,",
+             f"Quick add: the new version can go live on {domain}, your current address, so customers and Google find "
+             f"it in the same place. Still here:", link, SIGN],
+        ]
+    else:  # no website on their Google listing
+        r, n = d.get("rating"), d.get("reviews") or 0
         subject = f"Website for {name}"
-        html = _pitch_html([
-            f"Hi {_h(name)} team,",
-            f"I came across {_h(name)} on Google Maps and noticed there's no website on your listing. A lot of "
-            f"people looking for a {_h(trade)}{_h(where)} check a business's website before they call, and right "
-            f"now there's nothing for them to tap.",
-            f"So I built you one with your name, hours and phone number. It's private, only you have the "
-            f"link. Take a look on your phone:<br><a href='{link}'>{link}</a>",
-            f"If you like it, it's ${price} one time to put it live, no monthly fee. If it's not for you, just "
-            f"ignore this.", SIGN])
-        text = (f"Hi {name} team,\n\nI came across {name} on Google Maps and noticed there's no website on your "
-                f"listing. A lot of people looking for a {trade}{where} check a business's website before they call, "
-                f"and right now there's nothing for them to tap.\n\nSo I built you one with your name, hours and phone "
-                f"number. It's private, only you have the link. Take a look on your phone:\n{link}\n\n"
-                f"If you like it, it's ${price} one time to put it live, no monthly fee. If it's not for you, just "
-                f"ignore this.\n\n{SIGN}")
-    else:
-        subject = f"Re: Website for {name}"
-        html = _pitch_html([
-            "Hi again,",
-            f"Just making sure this didn't get buried. The website I built for {_h(name)} is still here:<br>"
-            f"<a href='{link}'>{link}</a>",
-            f"It's ${price} one time if you want it live. I'll take it down in a few weeks, and this is my last "
-            f"email about it.", SIGN])
-        text = (f"Hi again,\n\nJust making sure this didn't get buried. The website I built for {name} is still "
-                f"here:\n{link}\n\nIt's ${price} one time if you want it live. I'll take it down in a few weeks, "
-                f"and this is my last email about it.\n\n{SIGN}")
-    return subject, html.replace("'", '"'), text
+        fact = (f"{name} has {n} Google review{'s' if n != 1 else ''} at {r} stars, but there's no website on the "
+                f"listing, so people checking you out on their phone have nothing to tap." if r and n >= 3 else
+                f"{name} is on Google Maps, but there's no website on the listing, so people checking you out on "
+                f"their phone have nothing to tap.")
+        steps = [
+            [f"Hi {name} team,", fact,
+             "So I made you one with your name, hours and phone number. It's private:", link,
+             f"${price} one time to put it live, no monthly fee. Worth a look?", SIGN],
+            ["Hi again,",
+             f"Quick add: the site for {name} can go on your own web address, and after the ${price} there's nothing "
+             f"to pay each month. Still here:", link, SIGN],
+        ]
+    steps.append(["Hi,", f"I'm taking the {name} preview down {_take_down(b)}. Want it live before then?", link,
+                  "This is my last email about it.", SIGN])
+    return (subject if step == 0 else f"Re: {subject}"), steps[min(step, 2)]
+
+
+def _business_email(b, d: dict, ctx: dict, step: int | bool = 0) -> tuple[str, str, str]:
+    """(subject, html, text) for email `step` of the sequence: 0 first email, 1 day ~4, 2 close-out day ~8."""
+    step = int(step)
+    subject, paras = _pitch(b, d, ctx, step)
+    html, text = _compose(paras, config.link(f"/b/{b['token']}"))
+    return subject, html, text
 
 
 def send_emails(weekdays_only: bool = False) -> dict:
     from .outreach import _sent_today
     res = {"sent": 0, "followups": 0, "blocked": 0, "held": 0}
     room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today()
-    cutoff = db.iso(db.now() - timedelta(days=config.OUTREACH_FOLLOWUP_DAYS))
+    cutoff = db.iso(db.now() - timedelta(days=config.LOCAL_FOLLOWUP_DAYS))
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? AND last_emailed_at<=? "
-                  "AND first_visit_at IS NULL AND hold_reason IS NULL", (config.OUTREACH_MAX_FOLLOWUPS, cutoff))
+                  "AND first_visit_at IS NULL AND hold_reason IS NULL "
+                  # businesses first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
+                  "AND (emails_sent < 2 OR id IN (SELECT business_id FROM emails WHERE business_id IS NOT NULL "
+                  "GROUP BY business_id HAVING MIN(created_at) >= ?))",
+                  (config.LOCAL_MAX_FOLLOWUPS, cutoff, config.LOCAL_SEQUENCE_V2_FROM))
     for b, is_follow in [(b, False) for b in first] + [(b, True) for b in follow]:
         if room <= 0:
             break
@@ -740,10 +733,10 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 hold(b, problems)
                 res["held"] += 1
                 continue
-        subject, html, text = _business_email(b, d, preview_context(b, d), is_follow)
+        subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0)
         try:
             eid = emailer.send("outreach_followup" if is_follow else "outreach", b["contact_email"], subject, html, text,
-                               channel_id="place:" + b["place_id"])
+                               channel_id="place:" + b["place_id"], business=True)
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue
@@ -775,17 +768,17 @@ def local_weekday(city: str | None) -> int:
 
 
 def in_local_send_hours(city: str | None) -> bool:
-    return config.OUTREACH_SEND_HOURS[0] <= local_hour(city) < config.OUTREACH_SEND_HOURS[1]
+    return config.LOCAL_SEND_HOURS[0] <= local_hour(city) < config.LOCAL_SEND_HOURS[1]
 
 
 def send_due(ignore_hours: bool = False) -> dict:
     """Runs every scheduler pass; each business is only emailed inside its own local business hours."""
     if ignore_hours:
-        old, config.OUTREACH_SEND_HOURS = config.OUTREACH_SEND_HOURS, (0, 24)
+        old, config.LOCAL_SEND_HOURS = config.LOCAL_SEND_HOURS, (0, 24)
         try:
             return {"emails": send_emails()}
         finally:
-            config.OUTREACH_SEND_HOURS = old
+            config.LOCAL_SEND_HOURS = old
     if not config.LOCAL_AUTO_SEND:
         return {"emails": "paused (LOCAL_AUTO_SEND=false)"}
     return {"emails": send_emails(weekdays_only=True)}

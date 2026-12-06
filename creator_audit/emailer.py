@@ -60,6 +60,21 @@ def _footer_html(kind: str, tok: str) -> str:
             f'<a href="{config.link("/delete-my-data")}" style="color:#888">Delete my data</a></p>')
 
 
+def _footer_business_html(tok: str) -> str:
+    return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
+            f'<p style="font-size:12px;color:#888;line-height:1.5">This is a sales email from {config.BRAND}. You got it '
+            f'because this address is published on your business\'s website or listing. At most '
+            f'{config.LOCAL_MAX_FOLLOWUPS} short follow-ups, then we stop. Reply "no thanks" or '
+            f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">unsubscribe</a>.<br>'
+            f'{config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
+
+
+def _footer_business_text(tok: str) -> str:
+    return (f"\n\n--\nThis is a sales email from {config.BRAND}. You got it because this address is published on your "
+            f"business's website or listing. Reply \"no thanks\" or unsubscribe: {config.BASE_URL}/u/{tok}\n"
+            f"{config.BRAND}, {config.BUSINESS_ADDRESS}\n")
+
+
 def _footer_text(kind: str, tok: str) -> str:
     if kind in CLIP_KINDS:
         return (f"\n\n--\nYou got this because this address is listed in your podcast's public feed.\n"
@@ -74,7 +89,9 @@ def _footer_text(kind: str, tok: str) -> str:
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
          channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
-         from_addr: str | None = None) -> int:
+         from_addr: str | None = None, business: bool = False) -> int:
+    """business=True: a local-business pitch. No open pixel and no click redirect (tracking lowers replies and the
+    preview page records the visit anyway), and a footer that says why a business got it."""
     if kind in OUTREACH_KINDS and is_dnc(to, channel_id):
         raise SendBlocked(f"{to} is on the do-not-contact list")
     if not config.SMTP_HOST and not config.OUTBOX_ALLOWED:
@@ -86,11 +103,12 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
         row["clip_lead_id"] = clip_lead_id
     eid = db.insert("emails", row)
     body_html = html
-    if kind not in UNTRACKED:
+    if kind not in UNTRACKED and not business:
         body_html = _track_links(body_html, tok)
         body_html += f'<img src="{config.BASE_URL}/o/{tok}.gif" width="1" height="1" alt="" style="display:none">'
     body_html = (f'<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;'
-                 f'line-height:1.6;color:#1a1a1a;max-width:560px">{body_html}{_footer_html(kind, tok)}</div>')
+                 f'line-height:1.6;color:#1a1a1a;max-width:560px">{body_html}'
+                 f'{_footer_business_html(tok) if business else _footer_html(kind, tok)}</div>')
 
     msg = EmailMessage()
     msg["From"] = from_addr or (config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM)
@@ -102,7 +120,7 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     if kind in OUTREACH_KINDS:
         msg["List-Unsubscribe"] = f"<{config.BASE_URL}/u/{tok}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-    msg.set_content(text + _footer_text(kind, tok))
+    msg.set_content(text + (_footer_business_text(tok) if business else _footer_text(kind, tok)))
     msg.add_alternative(body_html, subtype="html")
     for a in attachments or []:
         msg.add_attachment(Path(a).read_bytes(), maintype="application", subtype="pdf", filename=Path(a).name)

@@ -63,12 +63,12 @@ def test_local_flow():
     r = c.post(f"/admin/local/{b2['id']}/contact", auth=AUTH, follow_redirects=False,
                data={"email": "owner@salon.com", "source": "https://facebook.com/salon", "approve": "1"})
     assert r.status_code == 303
-    old_hours = config.OUTREACH_SEND_HOURS
-    config.OUTREACH_SEND_HOURS = (local.local_hour(b2["city"]) + 1, local.local_hour(b2["city"]) + 2)
+    old_hours = config.LOCAL_SEND_HOURS
+    config.LOCAL_SEND_HOURS = (local.local_hour(b2["city"]) + 1, local.local_hour(b2["city"]) + 2)
     assert local.send_emails()["sent"] == 0  # outside business hours where the business is
-    config.OUTREACH_SEND_HOURS = (0, 24)
+    config.LOCAL_SEND_HOURS = (0, 24)
     res = local.send_emails()
-    config.OUTREACH_SEND_HOURS = old_hours
+    config.LOCAL_SEND_HOURS = old_hours
     assert res["sent"] == 1, res
     # social profiles kept for later (no email needed), via admin and CSV import
     r = c.post(f"/admin/local/{b['id']}/social", auth=AUTH, follow_redirects=False,
@@ -112,7 +112,7 @@ def test_local_flow():
     assert len(states) == 51 and states <= set(us_cities.STATE_UTC), states - set(us_cities.STATE_UTC)
     assert (local.local_hour("Los Angeles CA") - local.local_hour("New York NY")) % 24 == 21
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
-    assert "Unsubscribe" in mail and "Website for " in mail and "no monthly fee" in mail
+    assert "Unsubscribe" in mail and "Website for " in mail and "no monthly fee" in mail and "/o/" not in mail
     e = db.q1("SELECT * FROM emails WHERE business_id=?", (b2["id"],))
     assert e
 
@@ -258,7 +258,7 @@ def test_redesign_flow():
     assert r["stage"] == "approved" and r["contact_email"] == "owner@example.com" and "their website" in r["contact_source"]
     assert r["facebook_url"] == "https://www.facebook.com/examplebiz" and r["site_score"] < config.REDESIGN_MAX_SCORE
     # automatic pitch, in the business's own hours
-    config.OUTREACH_SEND_HOURS, old_h = (0, 24), config.OUTREACH_SEND_HOURS
+    config.LOCAL_SEND_HOURS, old_h = (0, 24), config.LOCAL_SEND_HOURS
     real_weekday, local.local_weekday = local.local_weekday, lambda city: 5
     assert local.send_due()["emails"]["sent"] == 0  # Saturday where the business is: nothing goes out
     local.local_weekday = real_weekday
@@ -272,10 +272,10 @@ def test_redesign_flow():
     assert paced["sent"] == 3 and [c.args[1] for c in snd.call_args_list] == ["p0@x.test", "p2@x.test", "p3@x.test"], (paced, snd.call_args_list)
     assert len(naps) == 3 and all(45 <= x <= 120 for x in naps), naps  # one pause was spent on the opt-out
     res = local.send_emails()
-    config.OUTREACH_SEND_HOURS = old_h
+    config.LOCAL_SEND_HOURS = old_h
     assert res["sent"] >= 1, res
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
-    assert "A new version of example.com" in mail and "Unsubscribe" in mail and "no monthly fee" in mail
+    assert "New website for " in mail and "unsubscribe" in mail.lower() and "no monthly fee" in mail and "/o/" not in mail
     # preview: website check-up first, then the redesign; mock = premium template with THEIR logo + photos
     page = c.get(f"/b/{r['token']}").text
     assert "Your website check-up" in page and "The redesign we built for you" in page
