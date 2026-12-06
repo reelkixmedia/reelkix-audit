@@ -21,8 +21,8 @@ show("Local businesses by stage", "SELECT stage, COUNT(*) n FROM businesses GROU
 show("Emails sent by kind", "SELECT kind, status, COUNT(*) n, SUM(opened_at IS NOT NULL) opened, "
      "SUM(clicked_at IS NOT NULL) clicked, MIN(substr(created_at,1,10)) first_day, MAX(substr(created_at,1,10)) last_day "
      "FROM emails GROUP BY kind, status ORDER BY n DESC")
-show("Local pitch emails by week", "SELECT substr(created_at,1,10) day, COUNT(*) n, SUM(opened_at IS NOT NULL) opened, "
-     "SUM(clicked_at IS NOT NULL) clicked FROM emails WHERE business_id IS NOT NULL GROUP BY substr(created_at,1,10) ORDER BY day")
+show("Local pitch emails by week", "SELECT substr(created_at,1,10) d, COUNT(*) n, SUM(opened_at IS NOT NULL) opened, "
+     "SUM(clicked_at IS NOT NULL) clicked FROM emails WHERE business_id IS NOT NULL GROUP BY substr(created_at,1,10) ORDER BY d")
 show("Emailed local businesses by number of emails", "SELECT emails_sent, COUNT(*) n, SUM(first_visit_at IS NOT NULL) visited "
      "FROM businesses WHERE emails_sent>0 GROUP BY emails_sent ORDER BY emails_sent")
 show("Emailed local businesses by trade", "SELECT category, COUNT(*) n, SUM(first_visit_at IS NOT NULL) visited, "
