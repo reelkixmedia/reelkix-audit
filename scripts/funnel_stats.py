@@ -38,3 +38,7 @@ show("Website preview visits by kind", "SELECT COALESCE(source,'scan') src, COUN
      "SUM(first_visit_at IS NOT NULL) visited FROM businesses GROUP BY COALESCE(source,'scan')")
 show("Self-serve previews by day", "SELECT substr(created_at,1,10) d, COUNT(*) n FROM businesses WHERE source='self_serve' "
      "GROUP BY substr(created_at,1,10) ORDER BY d DESC LIMIT 10")
+show("Creator prospects: audit age and email search", "SELECT CASE WHEN api_data_fetched_at IS NULL THEN 'none' "
+     "WHEN api_data_fetched_at >= ? THEN 'fresh (<14 d)' ELSE 'older' END age, COALESCE(contact_checked,'not yet') checked, "
+     "stage, COUNT(*) n FROM prospects GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+     (db.iso(db.now() - __import__('datetime').timedelta(days=14)),))
