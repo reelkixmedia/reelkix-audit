@@ -313,7 +313,7 @@ def send_due(ignore_hours: bool = False) -> dict:
     cutoff = db.iso(db.now() - timedelta(days=config.OUTREACH_FOLLOWUP_DAYS))
     fresh = db.iso(db.now() - timedelta(days=config.OUTREACH_MAX_TEASER_AGE_DAYS))
     first = db.q("SELECT * FROM prospects WHERE stage='approved' AND contact_email IS NOT NULL AND emails_sent=0 "
-                 "AND api_data_fetched_at>=? ORDER BY approved_at", (fresh,))
+                 "AND api_data_fetched_at>=? ORDER BY api_data_fetched_at", (fresh,))  # oldest first: they go stale first
     follow = db.q("SELECT * FROM prospects WHERE stage IN ('emailed','opened') AND emails_sent BETWEEN 1 AND ? "
                   "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL "
                   # creators first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
