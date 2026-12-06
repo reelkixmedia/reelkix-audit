@@ -208,6 +208,32 @@ def test_video_worker_api_and_deletion():
     assert c.get(f"/r/{job['report_token']}").status_code == 410
 
 
+def test_creator_contact_finder():
+    from unittest import mock
+    from creator_audit import contactfind
+    f = outreach.find_creator_email
+    got = f("UCx", "Gaming every week!\nSponsor me: promo@sponsor.com\nBusiness inquiries: Jane [at] janeplays [dot] com")
+    assert got["email"] == "jane@janeplays.com" and "channel description" in got["source"], got
+    assert f("UCx", "Merch https://amzn.to/abc and https://instagram.com/x")["email"] is None
+    with mock.patch.object(contactfind, "site_emails", return_value={"email": "hi@mysite.com", "source": "published on their website (https://mysite.com/contact)"}) as se:
+        got = f("UCx", "Shop: https://amzn.to/abc\nWebsite: https://mysite.com")
+        assert got["email"] == "hi@mysite.com" and got["method"] == "site" and se.call_args[0][0] == "https://mysite.com"
+    # backfill: unchecked audits get their published email and are approved; nothing found -> marked, never retried
+    from creator_audit import youtube
+    for ch in youtube.client().channels([f"UCfinder{i:05d}" for i in range(30)]):  # earlier tests purge prospects
+        outreach._new_prospect(ch, "test", None, None, None)
+    db.ex("UPDATE prospects SET contact_email=NULL, contact_checked=NULL, stage='teaser_built', approved_at=NULL, "
+          "api_data_fetched_at=? WHERE emails_sent=0", (db.iso(),))
+    res = outreach.creator_contact_backfill(500)
+    assert res["checked"] > 0 and 0 < res["found"] < res["checked"], res
+    assert db.q1("SELECT COUNT(*) n FROM prospects WHERE stage='approved' AND contact_source LIKE '%channel description%'")["n"] == res["found"]
+    assert outreach.creator_contact_backfill(500)["checked"] == 0
+    # stale audit numbers are never quoted
+    old = db.iso(db.now() - __import__("datetime").timedelta(days=20))
+    db.ex("UPDATE prospects SET api_data_fetched_at=? WHERE stage='approved'", (old,))
+    assert outreach.send_due(ignore_hours=True)["sent"] == 0
+
+
 if __name__ == "__main__":
     test_csv_rejections()
     test_numcheck_rejects_invented_numbers()
@@ -216,4 +242,5 @@ if __name__ == "__main__":
     test_outreach_flow()
     test_scheduled_tasks()
     test_video_worker_api_and_deletion()
+    test_creator_contact_finder()
     print("ALL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

@@ -135,6 +135,7 @@ def _mark(name: str) -> None:
 TASKS = [
     ("daily_scan", timedelta(days=1), config.SCANNER_HOUR, None, outreach.daily_scan),
     ("outreach_send", timedelta(minutes=15), None, None, outreach.send_due),
+    ("creator_contact_backfill", timedelta(hours=1), None, None, outreach.creator_contact_backfill),
     ("followups", timedelta(hours=1), None, None, send_followups),
     ("outcome_checks", timedelta(hours=6), None, None, run_outcome_checks),
     ("purge_api_data", timedelta(days=1), 3, None, outreach.purge_stale_api_data),

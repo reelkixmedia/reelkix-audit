@@ -475,6 +475,7 @@ MIGRATIONS = [
     "UPDATE clip_leads SET page_url=REPLACE(page_url, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com'), "
     "clips_json=REPLACE(clips_json, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com'), body=REPLACE(body, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com') "
     "WHERE page_url <> REPLACE(page_url, 'https://reelkix-clips.netlify.app', 'https://clips.reelkix.com')",
+    "ALTER TABLE prospects ADD COLUMN contact_checked TEXT",  # description | site | none | gone: automatic email search
     "ALTER TABLE businesses ADD COLUMN hold_rules TEXT",  # wording-rule version a held preview was last checked with
     "ALTER TABLE businesses ADD COLUMN contact_checked TEXT",  # site | web: how far the automatic email search got  # wording check notes from the PC worker, shown in review
 ]

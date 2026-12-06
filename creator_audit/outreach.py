@@ -8,11 +8,14 @@ one follow-up, open/click tracking, unsubscribe -> do-not-contact, funnel loggin
 from __future__ import annotations
 
 import csv
+import html as htmllib
 import io
 import logging
 import re
 import statistics
+import time
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from . import config, db, emailer, youtube
 
@@ -93,8 +96,10 @@ def daily_scan(max_searches: int | None = None) -> dict:
                 stats["channels_seen"] += 1
                 ok, info = evaluate_channel(yt, ch)
                 if ok:
-                    _new_prospect(ch, niche, info["recent"], info["earlier"], info["last_upload"])
+                    pid = _new_prospect(ch, niche, info["recent"], info["earlier"], info["last_upload"])
                     stats["kept"] += 1
+                    if _save_creator_contact(pid, find_creator_email(ch["id"], ch.get("description", ""))):
+                        stats["emails_found"] = stats.get("emails_found", 0) + 1
     stats["quota_units"] = yt.units_used
     log.info("scan done: %s", stats)
     return stats
@@ -164,6 +169,90 @@ def import_leads(raw: bytes, default_source: str) -> dict:
     return res
 
 
+# ------------------------------------------------------------------ automatic creator contact (2026-12-05)
+# Creators publish a business email on purpose ("business inquiries: ...") in their channel description, or on their
+# own website linked there. We only use those two public places: never guessed addresses, never YouTube's hidden
+# "view email address" button (it needs a sign-in and a CAPTCHA), never social sites that forbid automated reading.
+_NOT_A_SITE = ("youtube.com", "youtu.be", "instagram.com", "tiktok.com", "twitter.com", "x.com", "facebook.com",
+               "fb.com", "twitch.tv", "patreon.com", "amazon.", "amzn.", "bit.ly", "goo.gl", "discord.", "spotify.com",
+               "apple.com", "snapchat.com", "threads.net", "linkedin.com", "pinterest.", "reddit.com", "kick.com",
+               "paypal.", "venmo.", "cash.app", "ko-fi.com", "buymeacoffee.com", "etsy.com", "ebay.", "geni.us",
+               "tinyurl.com", "rebrand.ly", "shopify.com", "gofundme.com", "streamlabs.com", "onlyfans.com")
+_BUSINESS_WORDS = re.compile(r"business|inquir|enquir|contact", re.I)
+_OTHER_WORDS = re.compile(r"collab|booking|sponsor|partnership|email|e-mail|reach", re.I)
+
+
+def find_creator_email(channel_id: str, description: str) -> dict:
+    """{'email', 'source', 'method'} from what the creator published; email None if nothing usable."""
+    from . import contactfind
+    text = description or ""
+    found = contactfind.emails_in_html(htmllib.escape(text))
+    if found:
+        # prefer the address written next to "business inquiries", "contact", "sponsorships"...
+        def near_business(e):
+            i = text.lower().find(e.split("@")[0].lower())
+            before = text[max(0, i - 60):i] if i >= 0 else ""
+            return 0 if _BUSINESS_WORDS.search(before) else 1 if _OTHER_WORDS.search(before) else 2
+        email = sorted(found, key=near_business)[0]
+        return {"email": email, "method": "description",
+                "source": f"published in their YouTube channel description (youtube.com/channel/{channel_id})"}
+    for url in re.findall(r"https?://[^\s)\]>\"']+", text):
+        host = (urlparse(url).hostname or "").lower()
+        if not host or any(b in host for b in _NOT_A_SITE):
+            continue
+        s = contactfind.site_emails(url.rstrip(".,;"), max_pages=6)
+        if s["email"]:
+            return {"email": s["email"], "method": "site", "source": s["source"]}
+        break  # only their first own website: link lists further down are usually sponsors
+    return {"email": None, "method": "none", "source": None}
+
+
+def _save_creator_contact(pid: int, found: dict) -> bool:
+    db.update("prospects", pid, {"contact_checked": found["method"], "updated_at": db.iso()})
+    if not found["email"]:
+        return False
+    try:
+        set_contact(pid, found["email"], found["source"], approve=config.CREATOR_AUTO_APPROVE)
+        return True
+    except ValueError:  # do-not-contact list or not a usable address
+        return False
+
+
+def creator_contact_backfill(limit: int | None = None) -> dict:
+    """Audits built before contact finding existed: read each channel's description (1 YouTube unit per 50
+    channels) and their own website, and approve any business email they published."""
+    yt = youtube.client()
+    if not yt:
+        return {"skipped": "no api key"}
+    fresh = db.iso(db.now() - timedelta(days=config.OUTREACH_MAX_TEASER_AGE_DAYS))
+    rows = db.q("SELECT id, channel_id FROM prospects WHERE contact_email IS NULL AND contact_checked IS NULL "
+                "AND stage IN ('scanned','teaser_built') AND api_data_fetched_at>=? ORDER BY api_data_fetched_at DESC "
+                "LIMIT ?", (fresh, limit or config.CREATOR_BACKFILL_PER_PASS))
+    stats = {"checked": 0, "found": 0, "from_description": 0, "from_site": 0}
+    if not rows:
+        return stats
+    t0 = time.monotonic()
+    by_id = {r["channel_id"]: r["id"] for r in rows}
+    try:
+        chans = yt.channels(list(by_id))
+    except youtube.YouTubeError as e:
+        log.warning("creator contact backfill: YouTube unavailable (%s)", type(e).__name__)
+        return stats
+    for ch in chans:
+        if time.monotonic() - t0 > config.CREATOR_BACKFILL_SECONDS:
+            break
+        found = find_creator_email(ch["id"], ch.get("description", ""))
+        stats["checked"] += 1
+        if _save_creator_contact(by_id[ch["id"]], found):
+            stats["found"] += 1
+            stats["from_description" if found["method"] == "description" else "from_site"] += 1
+    gone = set(by_id) - {c["id"] for c in chans}  # deleted or hidden channels
+    for cid in gone:
+        db.update("prospects", by_id[cid], {"contact_checked": "gone", "updated_at": db.iso()})
+    stats["quota_units"] = yt.units_used
+    log.info("creator contact backfill: %s", stats)
+    return stats
+
 # ------------------------------------------------------------------ sending
 def _teaser_bits(p) -> dict | None:
     if not p["teaser_job_id"]:
@@ -222,7 +311,9 @@ def send_due(ignore_hours: bool = False) -> dict:
     if room <= 0:
         return res
     cutoff = db.iso(db.now() - timedelta(days=config.OUTREACH_FOLLOWUP_DAYS))
-    first = db.q("SELECT * FROM prospects WHERE stage='approved' AND contact_email IS NOT NULL ORDER BY approved_at")
+    fresh = db.iso(db.now() - timedelta(days=config.OUTREACH_MAX_TEASER_AGE_DAYS))
+    first = db.q("SELECT * FROM prospects WHERE stage='approved' AND contact_email IS NOT NULL AND emails_sent=0 "
+                 "AND api_data_fetched_at>=? ORDER BY approved_at", (fresh,))
     follow = db.q("SELECT * FROM prospects WHERE stage IN ('emailed','opened') AND emails_sent BETWEEN 1 AND ? "
                   "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL "
                   # creators first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
@@ -319,7 +410,8 @@ def purge_stale_api_data() -> dict:
     stale = db.q("SELECT * FROM prospects WHERE api_data_fetched_at<?", (cutoff,))
     deleted = scrubbed = 0
     for p in stale:
-        if p["stage"] in ("scanned", "teaser_built", "contact_found", "skipped"):
+        if p["stage"] in ("scanned", "teaser_built", "contact_found", "skipped") or (p["stage"] == "approved"
+                                                                                   and not p["emails_sent"]):
             if p["teaser_job_id"]:
                 db.ex("DELETE FROM audit_log WHERE job_id=?", (p["teaser_job_id"],))
                 db.ex("DELETE FROM video_jobs WHERE job_id=?", (p["teaser_job_id"],))

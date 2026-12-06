@@ -77,6 +77,7 @@ class YouTube:
                 out.append({
                     "id": it["id"],
                     "title": it["snippet"]["title"],
+                    "description": it["snippet"].get("description", ""),  # read for a published business email only
                     "subscribers": int(st.get("subscriberCount", 0)) if not st.get("hiddenSubscriberCount") else None,
                     "video_count": int(st.get("videoCount", 0)),
                     "uploads_playlist": it["contentDetails"]["relatedPlaylists"]["uploads"],
@@ -150,7 +151,9 @@ class FakeYouTube(YouTube):
         out = []
         for cid in ids:
             r = self._rng(cid)
-            out.append({"id": cid, "title": f"Demo Channel {cid[-5:]}",
+            desc = ("Weekly videos. Business inquiries: demo" + cid[-5:].lower() + "@gmail.com" if r.random() < 0.4
+                    else "New uploads every Friday. Merch: https://amzn.to/x")
+            out.append({"id": cid, "title": f"Demo Channel {cid[-5:]}", "description": desc,
                         "subscribers": r.randint(500, 150_000), "video_count": 120,
                         "uploads_playlist": "UU" + cid[2:]})
         return out
