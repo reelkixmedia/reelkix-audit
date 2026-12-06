@@ -604,30 +604,66 @@ def _h(s) -> str:
 
 
 # ------------------------------------------------------------------ emails
+# Pitch emails (rewritten 2026-12-05 from the first 102 sends: 38% opened, 5% clicked, 0 sales).
+# Short, plain, one link, honest wording, price up front as a one-time fee (no monthly bill), easy to ignore.
+_FIX_ORDER = ("mobile", "call", "speed", "cta", "reviews", "modern", "fresh", "headline", "local", "description",
+              "schema", "share")
+SIGN = "Reelkix Websites"
+
+
+def _top_fixes(fails: list[dict], n: int = 2) -> list[str]:
+    ranked = sorted(fails, key=lambda i: _FIX_ORDER.index(i.get("key")) if i.get("key") in _FIX_ORDER else 99)
+    return [i["finding"] for i in ranked[:n]]
+
+
+def _city(b) -> str:
+    return (b["city"] or "").split(",")[0].strip()
+
+
+def _pitch_html(paras: list[str], bullets: list[str] | None = None, after: int = 1) -> str:
+    out = []
+    for i, p in enumerate(paras):
+        out.append(f"<p>{p}</p>")
+        if bullets and i == after - 1:
+            out.append("<ul>" + "".join(f"<li>{_h(x)}</li>" for x in bullets) + "</ul>")
+    return "".join(out)
+
+
 def _redesign_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, str]:
-    """Pitch for businesses that already have a website: what we found on it, plus the redesign we built."""
+    """Pitch for businesses that already have a website: what a phone visitor runs into, plus the new version."""
     link = config.link(f"/b/{b['token']}")
     name, site = d["name"], ctx["site"]
-    fails = ctx["site_fails"][:3]
     domain = site.get("domain", "your website").removeprefix("www.")
+    price, pro = config.PRICE_WEBSITE // 100, config.PRICE_WEBSITE_PRO // 100
     if not followup:
-        subject = f"A redesign for {domain}"
-        items = "".join(f"<li>{_h(i['finding'])}</li>" for i in fails)
-        html = (f"<p>Hi {_h(name)} team,</p><p>I'm with {config.BRAND}. I looked at {_h(domain)} the way a new customer "
-                f"would, on a phone, and found a few things that cost you calls (site score <b>{site['score']}/100</b>):</p>"
-                f"<ul>{items}</ul><p>So we rebuilt it as a free, private preview using your own name and contact "
-                f"details: fast, built for phones, with your Google reviews up front and a tap-to-call button on every screen.</p>"
-                f"<p>See the redesign and the full check-up here:<br><a href='{link}'>{link}</a></p>"
-                f"<p>If you like it, it can be live within the hour for ${config.PRICE_WEBSITE // 100}, or we can do everything "
-                f"for you, domain included. If not, no worries.</p><p>— The {config.BRAND} team</p>")
-        text = (f"Hi {name} team,\n\nI looked at {domain} the way a new customer would, on a phone, and found a few things "
-                f"that cost you calls (site score {site['score']}/100):\n" + "".join(f"- {i['finding']}\n" for i in fails)
-                + f"\nWe rebuilt it as a free, private preview with your own details: {link}\n\n- The {config.BRAND} team")
+        subject = f"A new version of {domain}"
+        fixes = _top_fixes(ctx["site_fails"])
+        html = _pitch_html([
+            f"Hi {_h(name)} team,",
+            f"I checked {_h(domain)} the way a new customer would see it on a phone. A couple of things stood out:",
+            f"So I built a new version of your site with your own details from Google: quick on phones, with a tap-to-call "
+            f"button on every screen. It's private, only you have the link:<br>"
+            f"<a href='{link}'>{link}</a>",
+            f"If you like it, it's ${price} one time to put it live, no monthly fee. Or ${pro} and we set up "
+            f"everything for you, domain included. If it's not for you, just ignore this.",
+            f"{SIGN}"], fixes, after=2)
+        text = (f"Hi {name} team,\n\nI checked {domain} the way a new customer would see it on a phone. "
+                f"A couple of things stood out:\n" + "".join(f"- {f}\n" for f in fixes)
+                + f"\nSo I built a new version of your site with your own details from Google: quick on phones, with a "
+                f"tap-to-call button on every screen. It's private, only you have the link:\n"
+                f"{link}\n\nIf you like it, it's ${price} one time to put it live, no monthly fee. Or ${pro} and we "
+                f"set up everything for you, domain included. If it's not for you, just ignore this.\n\n{SIGN}")
     else:
-        subject = f"Re: A redesign for {domain}"
-        html = (f"<p>Quick follow-up: the redesign we built for {_h(name)} is still here: <a href='{link}'>{link}</a></p>"
-                f"<p>It expires soon. This is the last email unless you reply.</p><p>— The {config.BRAND} team</p>")
-        text = f"Quick follow-up: the redesign we built for {name} is still here: {link}\nThis is the last email unless you reply."
+        subject = f"Re: A new version of {domain}"
+        html = _pitch_html([
+            "Hi again,",
+            f"Just making sure this didn't get buried. The new version of {_h(domain)} is still here, it takes about "
+            f"30 seconds to look at on your phone:<br><a href='{link}'>{link}</a>",
+            f"It's ${price} one time if you want it live. I'll take the preview down in a few weeks, and this is "
+            f"my last email about it.", SIGN])
+        text = (f"Hi again,\n\nJust making sure this didn't get buried. The new version of {domain} is still here, "
+                f"it takes about 30 seconds to look at on your phone:\n{link}\n\nIt's ${price} one time if you want "
+                f"it live. I'll take the preview down in a few weeks, and this is my last email about it.\n\n{SIGN}")
     return subject, html.replace("'", '"'), text
 
 
@@ -635,26 +671,38 @@ def _business_email(b, d: dict, ctx: dict, followup: bool) -> tuple[str, str, st
     if ctx.get("site"):
         return _redesign_email(b, d, ctx, followup)
     link = config.link(f"/b/{b['token']}")
-    name = d["name"]
-    fails = [i for i in ctx["insights"] if not i["passed"]][:3]
+    name, city = d["name"], _city(b)
+    trade = (b["category"] or "business").lower()
+    where = f" in {city}" if city else ""
+    price = config.PRICE_WEBSITE // 100
     if not followup:
-        subject = f"We built {name} a free website preview"
-        items = "".join(f"<li>{_h(i['finding'])}</li>" for i in fails)
-        html = (f"<p>Hi {_h(name)} team,</p><p>I'm with {config.BRAND}. We noticed {_h(name)} doesn't have a website on its "
-                f"Google listing, so we built a preview of one and ran a quick check-up of your listing "
-                f"(score: <b>{ctx['score']}/100</b>):</p><ul>{items}</ul>"
-                f"<p>See your site preview and the full check-up here (private link):<br><a href='{link}'>{link}</a></p>"
-                f"<p>If you like it, it can be live within the hour for ${config.PRICE_WEBSITE // 100}. If not, no worries.</p>"
-                f"<p>— The {config.BRAND} team</p>")
-        text = (f"Hi {name} team,\n\nWe noticed {name} doesn't have a website on its Google listing, so we built a preview "
-                f"and ran a quick check-up of your listing (score: {ctx['score']}/100):\n"
-                + "".join(f"- {i['finding']}\n" for i in fails)
-                + f"\nYour preview (private link): {link}\n\n- The {config.BRAND} team")
+        subject = f"Website for {name}"
+        html = _pitch_html([
+            f"Hi {_h(name)} team,",
+            f"I came across {_h(name)} on Google Maps and noticed there's no website on your listing. A lot of "
+            f"people looking for a {_h(trade)}{_h(where)} check a business's website before they call, and right "
+            f"now there's nothing for them to tap.",
+            f"So I built you one with your name, hours and phone number. It's private, only you have the "
+            f"link. Take a look on your phone:<br><a href='{link}'>{link}</a>",
+            f"If you like it, it's ${price} one time to put it live, no monthly fee. If it's not for you, just "
+            f"ignore this.", SIGN])
+        text = (f"Hi {name} team,\n\nI came across {name} on Google Maps and noticed there's no website on your "
+                f"listing. A lot of people looking for a {trade}{where} check a business's website before they call, "
+                f"and right now there's nothing for them to tap.\n\nSo I built you one with your name, hours and phone "
+                f"number. It's private, only you have the link. Take a look on your phone:\n{link}\n\n"
+                f"If you like it, it's ${price} one time to put it live, no monthly fee. If it's not for you, just "
+                f"ignore this.\n\n{SIGN}")
     else:
-        subject = f"Re: We built {name} a free website preview"
-        html = (f"<p>Quick follow-up: your website preview for {_h(name)} is still here: <a href='{link}'>{link}</a></p>"
-                f"<p>It expires soon. This is the last email unless you reply.</p><p>— The {config.BRAND} team</p>")
-        text = f"Quick follow-up: your website preview for {name} is still here: {link}\nThis is the last email unless you reply."
+        subject = f"Re: Website for {name}"
+        html = _pitch_html([
+            "Hi again,",
+            f"Just making sure this didn't get buried. The website I built for {_h(name)} is still here:<br>"
+            f"<a href='{link}'>{link}</a>",
+            f"It's ${price} one time if you want it live. I'll take it down in a few weeks, and this is my last "
+            f"email about it.", SIGN])
+        text = (f"Hi again,\n\nJust making sure this didn't get buried. The website I built for {name} is still "
+                f"here:\n{link}\n\nIt's ${price} one time if you want it live. I'll take it down in a few weeks, "
+                f"and this is my last email about it.\n\n{SIGN}")
     return subject, html.replace("'", '"'), text
 
 

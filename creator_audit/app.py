@@ -100,7 +100,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form("")):
     session = stripe.checkout.Session.create(
         mode="payment",
         line_items=[{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": PRICES[tier],
-                                                   "product_data": {"name": f"{config.PRODUCT_NAME} — {TIER_NAMES[tier]}"}}}],
+                                                   "product_data": _product(tier)}}],
         success_url=f"{config.BASE_URL}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}",
         cancel_url=config.link(f"/b/{ref}") if tier in WEBSITE_TIERS else f"{config.BASE_URL}/audit",
         customer_email=email or None,
@@ -114,6 +114,18 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form("")):
         managed_payments={"enabled": False},
     )
     return RedirectResponse(session.url, status_code=303)
+
+
+def _product(tier: str) -> dict:
+    """What the buyer sees on the Stripe page. Websites are sold to local businesses, so no "Creator Audit" there."""
+    if tier == "website":
+        return {"name": f"{config.BRAND} business website",
+                "description": "Your website from the preview, live today. You confirm your details, then it goes live."}
+    if tier == "website_pro":
+        return {"name": f"{config.BRAND} done-for-you business website",
+                "description": "We write it, set up your photos, connect your domain and tidy your Google profile. "
+                               "Ready within 3 business days."}
+    return {"name": f"{config.PRODUCT_NAME} — {TIER_NAMES[tier]}"}
 
 
 def fulfill(session_id: str, tier: str, email: str | None, ref: str) -> str:
