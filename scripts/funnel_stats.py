@@ -30,3 +30,11 @@ show("Emailed local businesses by trade", "SELECT category, COUNT(*) n, SUM(firs
 show("Orders", "SELECT tier, status, COUNT(*) n, SUM(price_cents)/100 dollars FROM orders GROUP BY tier, status")
 show("Failed sends (error type only)", "SELECT substr(COALESCE(error,''),1,60) err, COUNT(*) n FROM emails "
      "WHERE status<>'sent' GROUP BY substr(COALESCE(error,''),1,60) ORDER BY n DESC LIMIT 10")
+show("Creator prospects by stage", "SELECT stage, COUNT(*) n FROM prospects GROUP BY stage ORDER BY n DESC")
+show("Creator pitch emails", "SELECT kind, COUNT(*) n, SUM(opened_at IS NOT NULL) opened, SUM(clicked_at IS NOT NULL) clicked "
+     "FROM emails WHERE prospect_id IS NOT NULL GROUP BY kind")
+show("Clip leads by stage", "SELECT stage, COUNT(*) n FROM clip_leads GROUP BY stage ORDER BY n DESC")
+show("Website preview visits by kind", "SELECT COALESCE(source,'scan') src, COUNT(*) n, SUM(visits) visits, "
+     "SUM(first_visit_at IS NOT NULL) visited FROM businesses GROUP BY COALESCE(source,'scan')")
+show("Self-serve previews by day", "SELECT substr(created_at,1,10) d, COUNT(*) n FROM businesses WHERE source='self_serve' "
+     "GROUP BY substr(created_at,1,10) ORDER BY d DESC LIMIT 10")
