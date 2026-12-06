@@ -14,7 +14,7 @@ def show(title, sql, params=()):
         print("  " + re.sub(r"\S+@\S+", "<email>", line))
 
 
-show("Local businesses by kind", "SELECT COALESCE(kind,'?') kind, COUNT(*) total, SUM(emails_sent>0) emailed, "
+show("Local businesses by kind", "SELECT COALESCE(kind,'none') kind, COUNT(*) total, SUM(emails_sent>0) emailed, "
      "SUM(first_visit_at IS NOT NULL) visited, SUM(visits) visits, SUM(consult_clicked_at IS NOT NULL) consult, "
      "SUM(paid_at IS NOT NULL) paid, SUM(stage='optout') optout FROM businesses GROUP BY kind")
 show("Local businesses by stage", "SELECT stage, COUNT(*) n FROM businesses GROUP BY stage ORDER BY n DESC")
