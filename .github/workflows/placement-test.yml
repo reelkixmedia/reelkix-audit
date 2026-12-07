@@ -1,0 +1,49 @@
+name: placement-test
+# Inbox test for the Resend sender (hello@notify.reelkix.com): sends 2 sample pitches, a local website pitch and a
+# commercials ad pitch, ONLY to ADMIN_EMAIL (Nikko's own inbox), then check Inbox vs Spam by hand or with Claude.
+# Prints nothing private: no addresses, no keys. Made-up businesses; links point at the public site.
+on:
+  workflow_dispatch: {}
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send two test pitches through Resend
+        env:
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          TO: ${{ secrets.ADMIN_EMAIL }}
+          ADDR: ${{ secrets.BUSINESS_ADDRESS }}
+        run: |
+          python3 - <<'EOF'
+          import os, smtplib, time
+          from email.message import EmailMessage
+          from email.utils import make_msgid
+          to, addr = os.environ["TO"], os.environ.get("ADDR", "")
+          foot = f"\n\nReelkix, {addr}\nIf you'd rather not hear from me, reply \"STOP\" and I won't email you again."
+          mails = [
+              ("Website for Cypress Lawn Care",
+               "Hi Cypress Lawn Care team,\n\nCypress Lawn Care has 41 Google reviews at 4.8 stars, but there's no "
+               "website on the listing, so people checking you out on their phone have nothing to tap.\n\nSo I made "
+               "you one with your name, hours and phone number. It's private:\nhttps://reelkix.com/websites/\n\n"
+               "$249 one time to put it live, no monthly fee. Worth a look?\n\nNikko\nReelkix Websites"),
+              ("quick ad for Seminole Auto Sales",
+               "Hi,\n\nI put together a 15-second animated ad for Seminole Auto Sales. A mascot asks \"Need a car?\", "
+               "then your name and phone number come up.\n\nYou can watch it here:\nhttps://reelkix.com/\n\n"
+               "If you like it, it's yours to post on Facebook, Instagram or your Google profile. Should I make a "
+               "couple more?\n\nNikko\nReelkix"),
+          ]
+          with smtplib.SMTP("smtp.resend.com", 2587, timeout=30) as s:
+              s.starttls()
+              s.login("resend", os.environ["SMTP_PASSWORD"])
+              for subj, body in mails:
+                  m = EmailMessage()
+                  m["From"] = "Nikko at Reelkix <hello@notify.reelkix.com>"
+                  m["To"] = to
+                  m["Subject"] = subj
+                  m["Message-ID"] = make_msgid(domain="notify.reelkix.com")
+                  m.set_content(body + foot)
+                  s.send_message(m)
+                  print("sent:", subj)
+                  time.sleep(15)
+          EOF
