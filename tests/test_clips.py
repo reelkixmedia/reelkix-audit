@@ -14,7 +14,7 @@ from pathlib import Path
 TMP = tempfile.mkdtemp(prefix="clips_test_")
 os.environ.update({"DATA_DIR": TMP, "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
                    "VIDEO_WORKER_KEY": "wk", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "YOUTUBE_API_KEY": "fake",
-                   "GOOGLE_PLACES_API_KEY": "fake", "CLIP_DAILY_LIMIT": "3", "CLIP_REVIEW_BACKLOG": "1",
+                   "GOOGLE_PLACES_API_KEY": "fake", "CLIP_DAILY_LIMIT": "3", "CLIP_REVIEW_BACKLOG": "1", "CLIP_AUTO_APPROVE": "false",
                    "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL"})
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_OUTBOX": "true"})
@@ -146,6 +146,22 @@ def test_clip_flow():
     # click tracking may redirect to the clip page host
     r = c.get(f"/c/{tok}", params={"u": PAGE}, follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == PAGE
+
+    # auto-approve: a clean set skips Review, a flagged one waits; the worker pauses when approved sets pile up
+    config.CLIP_AUTO_APPROVE = True
+    c.post("/api/clips/leads", headers=W, json=[lead(7), lead(8)])
+    for want, flags in (("approved", []), ("samples_ready", ["Title changed: was 'x'"])):
+        got = c.post("/api/clips/claim", headers=W).json()
+        assert got, want
+        c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"page_url": PAGE, "clips": clips_in, "flags": flags})
+        assert clips.get(got["id"])["stage"] == want, (want, clips.get(got["id"])["stage"])
+        if want == "samples_ready":
+            clips.mark(got["id"], "skipped")
+    old = config.CLIP_APPROVED_BACKLOG
+    config.CLIP_APPROVED_BACKLOG = 1
+    c.post("/api/clips/leads", headers=W, json=[lead(9)])
+    assert c.post("/api/clips/claim", headers=W).json() == {}
+    config.CLIP_APPROVED_BACKLOG, config.CLIP_AUTO_APPROVE = old, False
 
     # every tab renders
     for key, _, _ in clips.BOARD:

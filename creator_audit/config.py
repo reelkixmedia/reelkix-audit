@@ -181,11 +181,15 @@ TEASER_EXPIRY_DAYS = _i("TEASER_EXPIRY_DAYS", 30)
 # ---------- podcast clip outreach (clips.py, /admin/clips) ----------
 CLIP_FROM = _s("CLIP_FROM", f"Nikko at {BRAND} <nikko@notify.reelkix.com>")
 CLIP_REPLY_TO = _s("CLIP_REPLY_TO", "")  # where "yes" replies land; blank = SUPPORT_EMAIL
-CLIP_DAILY_LIMIT = _i("CLIP_DAILY_LIMIT", 10)  # first emails + follow-ups per day (Resend free: 100/day shared)
+CLIP_DAILY_LIMIT = _i("CLIP_DAILY_LIMIT", 20)  # first emails + follow-ups per day (Resend free: 100/day shared)
 CLIP_FOLLOWUP_DAYS = tuple(int(x) for x in _list("CLIP_FOLLOWUP_DAYS", "3,8"))  # days after the first email
 CLIP_MAX_FOLLOWUPS = len(CLIP_FOLLOWUP_DAYS)
 CLIP_SEND_TZ = _s("CLIP_SEND_TZ", "America/New_York")
 CLIP_REVIEW_BACKLOG = _i("CLIP_REVIEW_BACKLOG", 8)  # the PC worker stops making samples while this many wait for review
+# Nikko 2026-12-07: after ~27 hand approvals, sets the wording check passes clean go straight to "approved";
+# anything flagged still waits in Review. false = every set waits for a person.
+CLIP_AUTO_APPROVE = _b("CLIP_AUTO_APPROVE", True)
+CLIP_APPROVED_BACKLOG = _i("CLIP_APPROVED_BACKLOG", 30)  # ...and the worker pauses while this many approved wait to send
 CLIP_PAGE_HOSTS = _list("CLIP_PAGE_HOSTS", "reelkix-clips.netlify.app,clips.reelkix.com")
 CLIP_OFFER = _s("CLIP_OFFER", "15 clips a month for $350, or you can try one week (4 clips) for $50")
 

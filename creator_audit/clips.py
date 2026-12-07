@@ -83,6 +83,9 @@ def claim(force_id: int | None = None):
         waiting = db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage IN ('samples_ready','sampling')")["n"]
         if waiting >= config.CLIP_REVIEW_BACKLOG:
             return None
+        queued = db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage='approved'")["n"]
+        if queued >= config.CLIP_APPROVED_BACKLOG:  # sending can't keep up: don't cut clips that would go stale
+            return None
     pick = ("SELECT id FROM clip_leads WHERE stage='new' AND id=?" if force_id is not None else
             "SELECT id FROM clip_leads WHERE stage='new' ORDER BY priority DESC, COALESCE(shorts_recent,0), id LIMIT 1")
     row = db.q1(f"UPDATE clip_leads SET stage='sampling', claimed_at=?, error=NULL WHERE id=({pick}) AND stage='new' "
@@ -109,6 +112,8 @@ def samples_done(lid: int, data: dict) -> None:
     merged = {**dict(lead), **fields}
     subject, body = draft(merged, data.get("note"))
     fields.update(subject=subject, body=body)
+    if config.CLIP_AUTO_APPROVE and not data.get("flags") and not redo:  # clean wording check: no human gate
+        fields.update(stage="approved", approved_at=_now_iso(), reason="auto-approved: wording check clean")
     _set(lid, **fields)
 
 
