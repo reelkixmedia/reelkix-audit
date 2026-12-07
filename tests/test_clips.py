@@ -163,6 +163,17 @@ def test_clip_flow():
     assert c.post("/api/clips/claim", headers=W).json() == {}
     config.CLIP_APPROVED_BACKLOG, config.CLIP_AUTO_APPROVE = old, False
 
+    # targeting: shows already posting Shorts and tiny channels are never sampled; 10K-150K channels go first
+    c.post("/api/clips/leads", headers=W, json=[lead(20, shorts_recent=5), lead(21, youtube="https://youtube.com/@t", subs=400),
+                                                lead(22, priority=99), lead(23, subs=40_000)])
+    old_bl, config.CLIP_REVIEW_BACKLOG = config.CLIP_REVIEW_BACKLOG, 99
+    order = []
+    while (g := c.post("/api/clips/claim", headers=W).json()):
+        order.append(g["show"])
+        clips.mark(g["id"], "skipped")
+    config.CLIP_REVIEW_BACKLOG = old_bl
+    assert order[:2] == ["Show 23", "Show 22"] and "Show 20" not in order and "Show 21" not in order, order
+
     # every tab renders
     for key, _, _ in clips.BOARD:
         assert c.get(f"/admin/clips?tab={key}", auth=AUTH).status_code == 200

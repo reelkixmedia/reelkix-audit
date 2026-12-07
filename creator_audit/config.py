@@ -190,6 +190,10 @@ CLIP_REVIEW_BACKLOG = _i("CLIP_REVIEW_BACKLOG", 8)  # the PC worker stops making
 # anything flagged still waits in Review. false = every set waits for a person.
 CLIP_AUTO_APPROVE = _b("CLIP_AUTO_APPROVE", True)
 CLIP_APPROVED_BACKLOG = _i("CLIP_APPROVED_BACKLOG", 30)  # ...and the worker pauses while this many approved wait to send
+# who gets sample clips: shows that already post Shorts do it themselves; tiny channels have nobody watching yet
+CLIP_MAX_SHORTS = _i("CLIP_MAX_SHORTS", 2)          # recent Shorts on their channel; more = skipped
+CLIP_MIN_SUBS = _i("CLIP_MIN_SUBS", 2000)           # YouTube shows below this are skipped (podcast-only shows still count)
+CLIP_BEST_SUBS = (_i("CLIP_BEST_SUBS_MIN", 10000), _i("CLIP_BEST_SUBS_MAX", 150000))  # sampled first
 CLIP_PAGE_HOSTS = _list("CLIP_PAGE_HOSTS", "reelkix-clips.netlify.app,clips.reelkix.com")
 CLIP_OFFER = _s("CLIP_OFFER", "15 clips a month for $350, or you can try one week (4 clips) for $50")
 

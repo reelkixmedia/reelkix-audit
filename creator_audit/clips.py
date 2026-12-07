@@ -87,9 +87,12 @@ def claim(force_id: int | None = None):
         if queued >= config.CLIP_APPROVED_BACKLOG:  # sending can't keep up: don't cut clips that would go stale
             return None
     pick = ("SELECT id FROM clip_leads WHERE stage='new' AND id=?" if force_id is not None else
-            "SELECT id FROM clip_leads WHERE stage='new' ORDER BY priority DESC, COALESCE(shorts_recent,0), id LIMIT 1")
+            "SELECT id FROM clip_leads WHERE stage='new' AND COALESCE(shorts_recent,0)<=? "
+            "AND NOT (youtube IS NOT NULL AND subs IS NOT NULL AND subs<?) "
+            "ORDER BY CASE WHEN subs BETWEEN ? AND ? THEN 1 ELSE 0 END DESC, priority DESC, COALESCE(shorts_recent,0), id LIMIT 1")
+    args = (force_id,) if force_id is not None else (config.CLIP_MAX_SHORTS, config.CLIP_MIN_SUBS, *config.CLIP_BEST_SUBS)
     row = db.q1(f"UPDATE clip_leads SET stage='sampling', claimed_at=?, error=NULL WHERE id=({pick}) AND stage='new' "
-                "RETURNING *", (_now_iso(), *((force_id,) if force_id is not None else ())))
+                "RETURNING *", (_now_iso(), *args))
     db.conn().commit()
     return dict(row) if row else None
 
