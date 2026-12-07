@@ -155,7 +155,8 @@ def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
              titles, ""]
     if note:
         lines += [note, ""]
-    lines += [f"Want these every week? I do {config.CLIP_OFFER}. Just reply \"yes\" and I'll start on your next episode.",
+    lines += [f"Want these every week? I do {config.CLIP_OFFER}. You can start right from that page "
+              "(checkout asks for your show link), or just reply \"yes\" and I'll start on your next episode.",
               "", f"Nikko, {config.BRAND}"]
     return subject, "\n".join(lines)
 
@@ -166,7 +167,7 @@ def followup_body(lead, n: int) -> str:
                           f"Quick bump in case this got buried. The clips from \"{lead['episode_title']}\" are still here:",
                           "", lead["page_url"], "",
                           SHORTS_PROOF, "",
-                          "Happy to cut your next episode as a free trial clip if you'd rather see one more first.",
+                          "If you want to test it first, the page has a one-week trial: 4 clips for $50.",
                           "", "Nikko"])
     exp = db.parse_iso(lead["page_expires"]) if lead["page_expires"] else None
     when = f"on {exp.strftime('%B %d').replace(' 0', ' ')}" if exp else "soon"
