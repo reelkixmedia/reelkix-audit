@@ -447,6 +447,7 @@ def test_contact_finding():
                               if name == local.live_details(db.q1("SELECT * FROM businesses WHERE id=?", (a["id"],)))["name"] else nothing):
         res = local.contact_backfill(500)
     assert res["found"] >= 1 and res["skipped"] >= 1 and res["checked"] == res["found"] + res["skipped"], res
+    assert res["batch_searches"] == 1 and res["from_batch"] == res["checked"], res  # one search covers the group
     assert db.q1("SELECT stage FROM businesses WHERE id=?", (a["id"],))["stage"] == "approved"
     assert db.q1("SELECT COUNT(*) n FROM businesses WHERE stage='built' AND contact_email IS NULL")["n"] == 0
     assert db.q1("SELECT contact_source FROM businesses WHERE stage='skipped' ORDER BY id DESC LIMIT 1")["contact_source"].startswith("no public email")

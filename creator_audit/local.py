@@ -417,6 +417,16 @@ def _details_reserve() -> int:
     return 12 * weekdays + 50
 
 
+def _batch_search_ok() -> bool:
+    """Backfill may use a Google text search only above what the daily scans need for the rest of the month."""
+    import calendar
+    t = db.now()
+    days_left = calendar.monthrange(t.year, t.month)[1] - t.day + 1
+    used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_search'", (t.strftime("%Y-%m"),))
+    left = config.PLACES_MONTHLY_CAP_SEARCH - (used["n"] if used else 0)
+    return left > config.LOCAL_SEARCHES_PER_DAY * days_left + 30
+
+
 def contact_backfill(limit: int | None = None) -> dict:
     """Previews built before contact finding existed, still waiting with no email: look deeper on their own
     site, then search the web. Found = email saved (and approved like any site email). Every free route tried
@@ -425,21 +435,40 @@ def contact_backfill(limit: int | None = None) -> dict:
         return {"skipped": "CONTACT_REQUIRED=false"}
     web = contactfind.search_ready()
     cond = "(contact_checked IS NULL OR contact_checked='site')" if web else "contact_checked IS NULL"
+    # least recently tried first, so previews still waiting on Google don't block the rest of the queue
     rows = db.q(f"SELECT * FROM businesses WHERE stage='built' AND contact_email IS NULL AND {cond} "
-                "ORDER BY COALESCE(site_score, score), id LIMIT ?", (limit or config.BACKFILL_PER_PASS,))
-    stats = {"checked": 0, "found": 0, "skipped": 0, "waiting": 0}
+                "ORDER BY updated_at, COALESCE(site_score, score), id LIMIT ?", (limit or config.BACKFILL_PER_PASS,))
+    stats = {"checked": 0, "found": 0, "skipped": 0, "waiting": 0, "batch_searches": 0, "from_batch": 0}
     month = db.now().strftime("%Y-%m")
+    batch: dict[str, dict] = {}   # place_id -> live result from one Google text search (held in memory only)
+    searched: set[tuple] = set()
     for b in rows:
         stats["checked"] += 1
         found = {"email": None, "source": None, "facebook": None, "instagram": None, "method": "site"}
         if b["site_url"] and not b["contact_checked"]:
             s = contactfind.site_emails(b["site_url"])
             found.update({k: s[k] for k in ("email", "source", "facebook", "instagram")})
-        used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
-        details_left = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
-        if not found["email"] and web and contactfind.searches_left() > config.BACKFILL_SEARCH_RESERVE \
-                and details_left > _details_reserve():
-            d = live_details(b)  # name + phone come from Google live (we only store the place ID)
+        if not found["email"] and web and contactfind.searches_left() > config.BACKFILL_SEARCH_RESERVE:
+            # name + phone come from Google live (we only store the place ID). One text search returns up to
+            # 20 businesses with name and phone, so re-running the scan's own search ("plumber Tampa FL")
+            # costs 1 call for a whole group instead of 1 details call each.
+            key = (b["category"], b["city"])
+            if b["place_id"] not in batch and key not in searched and _batch_search_ok():
+                searched.add(key)
+                pc = places.client()
+                try:
+                    for r in (pc.text_search(f"{b['category']} {b['city']}") if pc else []):
+                        batch[r["place_id"]] = r
+                    stats["batch_searches"] += 1
+                except places.PlacesError as e:
+                    log.warning("backfill search unavailable: %s", e)
+            d = batch.get(b["place_id"])
+            if d:
+                stats["from_batch"] += 1
+            else:
+                used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
+                details_left = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
+                d = live_details(b) if details_left > _details_reserve() else None
             if d:
                 pa = d.get("postal") or {}
                 w = contactfind.web_lookup(d["name"], pa.get("city", ""), pa.get("state", ""), d.get("phone") or "",
@@ -456,6 +485,7 @@ def contact_backfill(limit: int | None = None) -> dict:
             stats["skipped"] += 1
         else:
             stats["waiting"] += 1  # web search not on yet (or this month's searches kept for new scans)
+            db.ex("UPDATE businesses SET updated_at=? WHERE id=?", (db.iso(), b["id"]))  # back of the queue
     stats["searches_left"] = contactfind.searches_left()
     used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (month,))
     stats["details_left"] = config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
