@@ -208,6 +208,9 @@ def site_content(b, d: dict, owner: dict | None = None) -> dict:
 def copy_problems(b, d: dict) -> list[str]:
     """Wording check on the preview this business would see (copycheck.py). Empty = fine to email."""
     from . import copycheck
+    if b["contact_email"] and sitecheck.bad_email(b["contact_email"]):
+        return [f"The email address looks wrong for this business (a placeholder or a government address): "
+                f"{b['contact_email']}. Paste their real email or skip them"]
     try:
         return copycheck.check(site_content(b, d))
     except Exception as e:  # noqa: BLE001  a broken check holds the email rather than sending blind
@@ -757,7 +760,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
         d = live_details(b)
         if not d:
             continue
-        if not b["copy_reviewed"]:
+        if not b["copy_reviewed"] or sitecheck.bad_email(b["contact_email"]):
             problems = copy_problems(b, d)
             if problems:  # wording isn't right for this business: hold for a human, never send
                 hold(b, problems)

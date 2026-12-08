@@ -255,7 +255,7 @@ def test_redesign_flow():
     config.LOCAL_SEARCHES_PER_DAY = old
     assert stats["redesigns"] > 0 and stats["emails_found"] == stats["redesigns"], stats
     r = db.q1("SELECT * FROM businesses WHERE kind='redesign' ORDER BY id LIMIT 1")
-    assert r["stage"] == "approved" and r["contact_email"] == "owner@example.com" and "their website" in r["contact_source"]
+    assert r["stage"] == "approved" and r["contact_email"] == "owner@fakenails.test" and "their website" in r["contact_source"]
     assert r["facebook_url"] == "https://www.facebook.com/examplebiz" and r["site_score"] < config.REDESIGN_MAX_SCORE
     # automatic pitch, in the business's own hours
     config.LOCAL_SEND_HOURS, old_h = (0, 24), config.LOCAL_SEND_HOURS
@@ -376,7 +376,11 @@ def test_wording_check():
     probs = copycheck.check(bad)
     assert any("doesn't do" in p for p in probs) and any("same-day" in p.lower() for p in probs) and any("mid-sentence" in p for p in probs), probs
     # auto-fixes: stray name punctuation, a dangling last word, an About quote with no whole sentence that fits
-    from creator_audit import places
+    from creator_audit import places, sitecheck
+    assert all(sitecheck.bad_email(e) for e in ("info@mysite.com", "vnguyen@ci.sunnyvale.ca.us", "a@dot.state.tx.us",
+                                                 "x@agency.gov", "info@yoursite.com"))
+    assert not any(sitecheck.bad_email(e) for e in ("info@ezflowplumber.com", "bob@cityofgreenplumbing.com",
+                                                     "luckysevennailspa@gmail.com", "dean@mecinc.biz"))
     assert places.clean_name("Bronx Auto Service .") == "Bronx Auto Service" and places.clean_name("Smith Co.") == "Smith Co."
     assert copywriter.tidy("we keep your home fresh a.") == "We keep your home fresh."
     assert copywriter.tidy("Bronx Auto Service . is a local shop.") == "Bronx Auto Service is a local shop."

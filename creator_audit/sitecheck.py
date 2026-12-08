@@ -29,7 +29,18 @@ SOCIAL_HOSTS = {"facebook": ("facebook.com", "fb.com"), "instagram": ("instagram
                 "youtube": ("youtube.com", "youtu.be"), "yelp": ("yelp.com",), "linkedin": ("linkedin.com",),
                 "x": ("twitter.com", "x.com")}
 BAD_EMAIL_PARTS = ("example.", "sentry", "wixpress", "domain.com", "email.com", "yourdomain", "@2x", ".png", ".jpg",
-                   ".gif", ".webp", ".svg", "godaddy.com", "squarespace", "noreply", "no-reply", "user@")
+                   ".gif", ".webp", ".svg", "godaddy.com", "squarespace", "noreply", "no-reply", "user@",
+                   "@mysite.com", "yoursite", "@website.com", "yourcompany", "yourbusiness")
+# government / school addresses are never a small business's own inbox (12-07: a nail salon got vnguyen@ci.sunnyvale.ca.us)
+GOV_EMAIL = re.compile(r"@(?:[\w-]+\.)*(?:gov|mil)$|@(?:[\w-]+\.)*(?:ci|co|city|town|state|cityof|twp)\.[\w-]+\.[a-z]{2}\.us$"
+                       r"|\.state\.[a-z]{2}\.us$|\.k12\.[a-z]{2}\.us$")
+
+
+def bad_email(e: str | None) -> bool:
+    """A template placeholder (info@mysite.com) or an address that can't be the business's own."""
+    e = (e or "").strip().lower()
+    return not e or any(b in e for b in BAD_EMAIL_PARTS) or bool(GOV_EMAIL.search(e))
+
 NAV_WORDS = {"home", "about", "about us", "contact", "contact us", "services", "gallery", "menu", "blog", "faq",
              "reviews", "testimonials", "login", "cart", "shop", "book now", "careers", "privacy policy", "terms",
              "sitemap", "search", "skip to content", "read more", "learn more", "call now", "get directions"}
@@ -257,7 +268,7 @@ def _emails(pages: list[_Page], domain: str) -> list[str]:
     out = []
     for e in found:
         e = e.strip().strip(".").lower()
-        if EMAIL_RE.fullmatch(e) and not any(b in e for b in BAD_EMAIL_PARTS) and e not in out:
+        if EMAIL_RE.fullmatch(e) and not bad_email(e) and e not in out:
             out.append(e)
     base = domain.removeprefix("www.")
     out.sort(key=lambda e: (not e.endswith("@" + base), e.split("@")[0] not in ("info", "contact", "hello", "office", "service")))
@@ -439,7 +450,7 @@ def fake_site(url: str) -> dict:
             "description": "Family-owned since 1998.", "headline": "Welcome to our website", "subheads": ["Our services"],
             "paragraphs": ["We are a family-owned shop serving the neighborhood since 1998 with honest work and fair prices "
                            "for every customer who walks through our door."],
-            "services": ["Gel", "Pedicure", "Brakes"], "emails": ["owner@example.com"], "phones": ["+18135550100"],
+            "services": ["Gel", "Pedicure", "Brakes"], "emails": ["owner@fakenails.test"], "phones": ["+18135550100"],
             "socials": {"facebook": "https://www.facebook.com/examplebiz", "instagram": "https://www.instagram.com/examplebiz"},
             "logo": "https://example.com/logo.png", "photos": ["https://example.com/a.jpg", "https://example.com/b.jpg"],
             "og_image": None, "color": "#1d6f42", "checks": checks, "score": score(checks), "load_s": 4.2,

@@ -83,7 +83,7 @@ def emails_in_html(raw: str) -> list[str]:
 
 def _plausible(e: str) -> bool:
     local, _, dom = e.partition("@")
-    if any(local == j or local.startswith(j) for j in JUNK_LOCAL) or any(b in e for b in sitecheck.BAD_EMAIL_PARTS):
+    if any(local == j or local.startswith(j) for j in JUNK_LOCAL) or sitecheck.bad_email(e):
         return False
     if re.search(r"\.(png|jpe?g|gif|webp|svg|css|js)$", dom) or len(local) > 40 or re.fullmatch(r"[0-9a-f]{16,}", local):
         return False
