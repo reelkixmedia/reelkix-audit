@@ -117,6 +117,9 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     msg = EmailMessage()
     msg["From"] = from_addr or (config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM)
     msg["To"] = to
+    if not reply_to and kind in OUTREACH_KINDS:
+        # the From domain (notify.reelkix.com) has no inbox: without this, "yes"/"no thanks" replies bounced (12-07)
+        reply_to = config.SUPPORT_EMAIL or None
     if reply_to:
         msg["Reply-To"] = reply_to
     msg["Subject"] = subject

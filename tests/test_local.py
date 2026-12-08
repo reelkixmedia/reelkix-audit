@@ -112,6 +112,7 @@ def test_local_flow():
     assert len(states) == 51 and states <= set(us_cities.STATE_UTC), states - set(us_cities.STATE_UTC)
     assert (local.local_hour("Los Angeles CA") - local.local_hour("New York NY")) % 24 == 21
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
+    assert f"Reply-To: {config.SUPPORT_EMAIL}" in mail  # notify.reelkix.com has no inbox: replies must land somewhere
     assert "Unsubscribe" in mail and "Website for " in mail and "no monthly fee" in mail and "/o/" not in mail
     e = db.q1("SELECT * FROM emails WHERE business_id=?", (b2["id"],))
     assert e
