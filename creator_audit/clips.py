@@ -142,6 +142,20 @@ def sample_failed(lid: int, reason: str, retry: bool = False) -> None:
 SHORTS_PROOF = ("For context on what clips can do: on a brand-new YouTube channel of mine with zero subscribers, "
                 "my first 12 Shorts averaged about 1,170 views each (14,000 in 4 weeks), and every one passed 700.")
 
+# Gaming creators (GTA 6 lane, 2026-12-08): the same proof is stronger for them, since it IS a gaming channel
+# (A1Smokx). Same true numbers, no new claims.
+SHORTS_PROOF_GAMING = ("For context on what clips can do: my own gaming channel started at zero subscribers, and its "
+                       "first 12 Shorts averaged about 1,170 views each (14,000 in 4 weeks). Every one passed 700.")
+GAMING = re.compile(r"\b(gaming|gamer|gameplay|gta|grand theft auto|let'?s play|playthrough|walkthrough)\b", re.I)
+
+
+def is_gaming(lead) -> bool:
+    lead = dict(lead)
+    if "gam" in (lead.get("niche") or "").lower():
+        return True
+    return bool(GAMING.search(f"{lead.get('show') or ''} {lead.get('episode_title') or ''}"))
+
+
 def _greet(lead) -> str:
     g = (lead.get("greeting") or "").strip()
     return f"Hey {g}," if g else "Hey there,"
@@ -164,8 +178,10 @@ def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
              titles, ""]
     if note:
         lines += [note, ""]
+    gaming = is_gaming(lead)
     lines += [f"Want these every week? I do {config.CLIP_OFFER}. You can start right from that page "
-              "(checkout asks for your show link), or just reply \"yes\" and I'll start on your next episode.",
+              f"(checkout asks for your {'channel' if gaming else 'show'} link), or just reply \"yes\" and I'll start "
+              f"on your next {'stream or video' if gaming else 'episode'}.",
               "", f"Nikko, {config.BRAND}"]
     return subject, "\n".join(lines)
 
@@ -175,7 +191,7 @@ def followup_body(lead, n: int) -> str:
         return "\n".join([_greet(dict(lead)), "",
                           f"Quick bump in case this got buried. The clips from \"{lead['episode_title']}\" are still here:",
                           "", lead["page_url"], "",
-                          SHORTS_PROOF, "",
+                          SHORTS_PROOF_GAMING if is_gaming(lead) else SHORTS_PROOF, "",
                           "If you want to test it first, the page has a one-week trial: 4 clips for $50.",
                           "", "Nikko"])
     exp = db.parse_iso(lead["page_expires"]) if lead["page_expires"] else None

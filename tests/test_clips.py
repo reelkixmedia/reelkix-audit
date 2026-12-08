@@ -243,6 +243,18 @@ def test_exact_duplicate_is_never_sent():
     print("duplicate guard OK")
 
 
+def test_gaming_wording():
+    g = {"show": "KryoGTA", "greeting": "Kryo", "episode_title": "GTA 6 story mode part 4", "niche": "gaming",
+         "page_url": "https://clips.reelkix.com/x/", "clips_json": '[{"title": "t"}]', "page_expires": None}
+    body = clips.draft(g)[1]
+    assert "channel link" in body and "next stream or video" in body
+    assert "my own gaming channel" in clips.followup_body(g, 1)
+    church = {**g, "show": "Grace Church", "episode_title": "Sunday live stream", "niche": "Religion"}
+    assert "show link" in clips.draft(church)[1] and clips.SHORTS_PROOF in clips.followup_body(church, 1)
+    print("gaming wording OK")
+
+
 if __name__ == "__main__":
     test_clip_flow()
     test_exact_duplicate_is_never_sent()
+    test_gaming_wording()
