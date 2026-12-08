@@ -254,9 +254,13 @@ def _send(lead, kind: str, subject: str, body: str) -> bool:
     if emailer.is_dnc(lead["email"]):
         _set(lead["id"], stage="unsubscribed", reason="do-not-contact list")
         return False
-    emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
-                 from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None,
-                 track=False)
+    try:
+        emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
+                     from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None,
+                     track=False)
+    except emailer.AlreadySent:   # it already went out once: record it, never send it again
+        _set(lead["id"], stage="emailed", emails_sent=lead["emails_sent"] + 1, last_email_at=_now_iso())
+        return False
     _set(lead["id"], stage="emailed", emails_sent=lead["emails_sent"] + 1, last_email_at=_now_iso())
     return True
 

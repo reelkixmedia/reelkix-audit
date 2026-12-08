@@ -148,6 +148,7 @@ TASKS = [
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
     ("site_publish", timedelta(minutes=15), None, None, sitepub.publish_pending),  # retry static copies of paid sites
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
+    ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert
 ]
 
 

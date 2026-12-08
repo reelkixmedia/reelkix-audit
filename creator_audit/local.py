@@ -770,6 +770,10 @@ def send_emails(weekdays_only: bool = False) -> dict:
         try:
             eid = emailer.send("outreach_followup" if is_follow else "outreach", b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True)
+        except emailer.AlreadySent:   # it already went out once: record it, never send it again
+            db.ex("UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=? WHERE id=?", (db.iso(), b["id"]))
+            res["duplicate_blocked"] = res.get("duplicate_blocked", 0) + 1
+            continue
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue

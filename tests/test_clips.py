@@ -213,5 +213,36 @@ def test_clip_flow():
     print("clip flow OK")
 
 
+def test_exact_duplicate_is_never_sent():
+    from creator_audit import emailer
+    before = len(outbox())
+    emailer.send("clip_pitch", "dup@example.org", "made 3 clips", "<p>hi</p>", "hi there")
+    try:
+        emailer.send("clip_pitch", "DUP@example.org", "made 3 clips", "<p>hi</p>", "hi  there")
+        raise AssertionError("second identical pitch was sent")
+    except emailer.AlreadySent:
+        pass
+    emailer.send("clip_followup", "dup@example.org", "Re: made 3 clips", "<p>f1</p>", "follow-up one")
+    emailer.send("clip_followup", "dup@example.org", "Re: made 3 clips", "<p>f2</p>", "follow-up two")  # different text: ok
+    try:
+        emailer.send("clip_followup", "dup@example.org", "Re: made 3 clips", "<p>f2</p>", "follow-up two")
+        raise AssertionError("second identical follow-up was sent")
+    except emailer.AlreadySent:
+        pass
+    assert len(outbox()) == before + 3, (len(outbox()), before)
+    assert emailer.duplicate_report() == []
+    # backstop: a duplicate that slipped in some other way raises the alert
+    config.ADMIN_EMAIL = "admin@example.org"
+    db.insert("emails", {"token": db.token(16), "kind": "clip_pitch", "to_email": "dup@example.org",
+                         "subject": "made 3 clips", "status": "sent", "created_at": db.iso(),
+                         "body_hash": emailer.body_hash("made 3 clips", "hi there")})
+    assert emailer.duplicate_watch() == {"duplicates": 1}
+    assert db.q1("SELECT COUNT(*) n FROM emails WHERE kind='alert' AND subject LIKE '%duplicate outreach%'")["n"] == 1
+    emailer.duplicate_watch()   # only one alert a day
+    assert db.q1("SELECT COUNT(*) n FROM emails WHERE kind='alert' AND subject LIKE '%duplicate outreach%'")["n"] == 1
+    print("duplicate guard OK")
+
+
 if __name__ == "__main__":
     test_clip_flow()
+    test_exact_duplicate_is_never_sent()

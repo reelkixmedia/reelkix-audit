@@ -338,6 +338,12 @@ def send_due(ignore_hours: bool = False) -> dict:
         try:
             emailer.send("outreach_followup" if is_follow else "outreach", p["contact_email"], subject, html, text,
                          prospect_id=p["id"], channel_id=p["channel_id"], track=False)
+        except emailer.AlreadySent:   # it already went out once: record it, never send it again
+            db.ex("UPDATE prospects SET emails_sent=emails_sent+1, last_emailed_at=?, updated_at=?, "
+                  "stage=CASE WHEN stage='approved' THEN 'emailed' ELSE stage END WHERE id=?",
+                  (db.iso(), db.iso(), p["id"]))
+            res["duplicate_blocked"] = res.get("duplicate_blocked", 0) + 1
+            continue
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue

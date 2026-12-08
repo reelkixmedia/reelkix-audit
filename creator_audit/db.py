@@ -450,6 +450,7 @@ def conn():
 
 
 MIGRATIONS = [
+    "ALTER TABLE emails ADD COLUMN body_hash TEXT",  # exact-duplicate guard (2026-12-07)
     "ALTER TABLE orders ADD COLUMN business_id INTEGER",
     "ALTER TABLE emails ADD COLUMN business_id INTEGER",
     "ALTER TABLE businesses ADD COLUMN source TEXT",  # scan | self_serve

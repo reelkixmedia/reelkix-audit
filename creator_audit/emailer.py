@@ -12,6 +12,7 @@ import re
 import smtplib
 import time
 import urllib.parse
+from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import make_msgid
 from pathlib import Path
@@ -25,6 +26,56 @@ UNTRACKED = {"weekly", "alert"}
 
 class SendBlocked(Exception):
     pass
+
+
+class AlreadySent(SendBlocked):
+    """This exact email (same address, subject and text) already went out: never send it twice (2026-12-07)."""
+
+    def __init__(self, to: str, prior_id: int):
+        super().__init__(f"{to} already got this exact email (email #{prior_id})")
+        self.prior_id = prior_id
+
+
+FIRST_KINDS = {"outreach", "clip_pitch"}   # a first pitch is the same email if address + subject match
+
+
+def body_hash(subject: str, text: str) -> str:
+    norm = re.sub(r"\s+", " ", f"{subject}\n{text}").strip().lower()
+    return hashlib.sha256(norm.encode()).hexdigest()[:32]
+
+
+def prior_copy(kind: str, to: str, subject: str, bhash: str):
+    """The earlier row for this exact email to this address, if any (sent, or pending = may have gone out)."""
+    row = db.q1("SELECT id FROM emails WHERE lower(to_email)=lower(?) AND body_hash=? AND status IN ('sent','pending') "
+                "ORDER BY id LIMIT 1", (to, bhash))
+    if row is None and kind in FIRST_KINDS:   # rows from before body_hash existed: match a first pitch by subject
+        row = db.q1("SELECT id FROM emails WHERE lower(to_email)=lower(?) AND kind=? AND subject=? "
+                    "AND status IN ('sent','pending') ORDER BY id LIMIT 1", (to, kind, subject))
+    return row
+
+
+def duplicate_report(days: int = 7) -> list[dict]:
+    """Outreach addresses that got the same exact email more than once in the last `days` (should always be [])."""
+    since = db.iso(db.now() - timedelta(days=days))
+    kinds = ",".join("?" * len(OUTREACH_KINDS))
+    rows = db.q(f"SELECT lower(to_email) addr, subject, COUNT(*) n FROM emails WHERE status='sent' AND created_at>=? "
+                f"AND kind IN ({kinds}) AND body_hash IS NOT NULL GROUP BY lower(to_email), subject, body_hash "
+                f"HAVING COUNT(*)>1", (since, *sorted(OUTREACH_KINDS)))
+    return [dict(r) for r in rows]
+
+
+def duplicate_watch() -> dict:
+    """Scheduler backstop: if any business/creator got the same email twice, alert the admin (once a day)."""
+    dups = duplicate_report()
+    if not dups:
+        return {"duplicates": 0}
+    today = db.now().date().isoformat()
+    if not db.q1("SELECT 1 FROM emails WHERE kind='alert' AND subject LIKE ? AND created_at>=?",
+                 ("%duplicate outreach emails%", today)):
+        lines = "\n".join(f"{d['addr']}  x{d['n']}  {d['subject']}" for d in dups[:50])
+        alert(f"ALERT: duplicate outreach emails ({len(dups)})",
+              "These addresses got the same exact email more than once in the last 7 days:\n\n" + lines)
+    return {"duplicates": len(dups)}
 
 
 def is_dnc(email: str | None, channel_id: str | None = None) -> bool:
@@ -100,9 +151,14 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
         raise SendBlocked(f"{to} is on the do-not-contact list")
     if not config.SMTP_HOST and not config.OUTBOX_ALLOWED:
         raise SendBlocked("Email is not set up yet (SMTP_HOST is blank)")
+    bhash = body_hash(subject, text)
+    if kind in OUTREACH_KINDS:
+        prior = prior_copy(kind, to, subject, bhash)
+        if prior is not None:
+            raise AlreadySent(to, prior["id"])
     tok = db.token(16)
     row = {"token": tok, "kind": kind, "to_email": to, "subject": subject, "prospect_id": prospect_id,
-           "job_id": job_id, "order_id": order_id, "status": "pending", "created_at": db.iso()}
+           "job_id": job_id, "order_id": order_id, "status": "pending", "created_at": db.iso(), "body_hash": bhash}
     if clip_lead_id is not None:
         row["clip_lead_id"] = clip_lead_id
     eid = db.insert("emails", row)
