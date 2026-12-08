@@ -17,7 +17,8 @@ os.environ.update({"DATA_DIR": TMP, "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_AP
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
                    "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
-                   "CONTACT_REQUIRED": "false"})  # the older flow tests build every preview; test_contact_finding turns it on
+                   "CONTACT_REQUIRED": "false",  # the older flow tests build every preview; test_contact_finding turns it on
+                   "LOCAL_VISITOR_FOLLOWUP": "false", "DOMAIN_SETUP_ENABLED": "false"})  # switched on per test
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})

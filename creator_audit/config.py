@@ -252,11 +252,11 @@ SITES_HOST = _s("SITES_HOST", "reelkix-sites.netlify.app")
 SITE_DOMAIN_HINT = _s("SITE_DOMAIN_HINT", "reelkix-sites.netlify.app")  # old Netlify target, no longer used
 CUSTOM_DOMAIN_TARGET = _s("CUSTOM_DOMAIN_TARGET", "reelkix.pages.dev")  # CNAME target for customer domains
 # Website engine fixes, 2026-12-08 (Nikko: everything automatic, no calls)
-LOCAL_VISITOR_FOLLOWUP = _b("LOCAL_VISITOR_FOLLOWUP", False)  # one "how it goes live" email after a preview visit
+LOCAL_VISITOR_FOLLOWUP = _b("LOCAL_VISITOR_FOLLOWUP", True)  # one "how it goes live" email after a preview visit (Nikko OK 2026-12-08)
 VISITOR_FOLLOWUP_HOURS = _i("VISITOR_FOLLOWUP_HOURS", 20)  # wait this long after the first visit
 FREE_EDITS = _i("FREE_EDITS", 1)  # rounds of changes a website buyer makes themselves after launch (/site-edit/)
-DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", False)  # checkout add-on: a new .com bought + connected for them
-PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # proposed 2026-12-08, waits on Nikko's OK
+DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # checkout add-on: a new .com bought + connected for them
+PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # $49, first year of the .com included (Nikko OK 2026-12-08)
 DOMAIN_MAX_COST_CENTS = _i("DOMAIN_MAX_COST_CENTS", 2500)  # never buy a domain that costs more than this a year
 DOMAIN_AUTO_RENEW = _b("DOMAIN_AUTO_RENEW", True)  # keep customer sites up after year one
 CLOUDFLARE_API_TOKEN = _s("CLOUDFLARE_API_TOKEN")  # Registrar write + Pages edit + DNS edit (domains.py)

@@ -68,7 +68,7 @@ jobs:
           PITCH_MAX_PER_PASS: "10"
           LOCAL_AUTO_SEND: "true"      # resumed 2026-12-02; copycheck holds previews that fail the wording check
           REDESIGN_AUTO_SEND: "true"   # set "false" to pause local pitches again
-          LOCAL_VISITOR_FOLLOWUP: "false"  # one "how it goes live" note to preview visitors; waits on Nikko's OK (2026-12-08)
+          LOCAL_VISITOR_FOLLOWUP: "true"  # one "how it goes live" note to preview visitors (Nikko OK 2026-12-08)
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}  # finishes bought .coms that were still registering
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}  # phone push for hot leads and sales (blank = email alerts only)
