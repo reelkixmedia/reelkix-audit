@@ -147,15 +147,25 @@ def test_clip_flow():
     r = c.get(f"/c/{tok}", params={"u": PAGE}, follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == PAGE
 
-    # auto-approve: a clean set skips Review, a flagged one waits; the worker pauses when approved sets pile up
+    # auto-approve: a clean set (or one with only automatic fixes) skips Review, a "Check" note waits;
+    # the worker pauses when approved sets pile up
+    c.post("/api/clips/leads", headers=W, json=[lead(10)])
+    got = c.post("/api/clips/claim", headers=W).json()
+    c.post(f"/api/clips/{got['id']}/samples", headers=W,
+           json={"page_url": PAGE, "clips": clips_in, "flags": ['Clip 1 caption fixed: "a" -> "and"']})
+    assert clips.get(got["id"])["stage"] == "samples_ready"  # auto-approve off: waits
     config.CLIP_AUTO_APPROVE = True
-    c.post("/api/clips/leads", headers=W, json=[lead(7), lead(8)])
-    for want, flags in (("approved", []), ("samples_ready", ["Title changed: was 'x'"])):
+    assert clips.release_clean_review() == 1 and clips.get(got["id"])["stage"] == "approved"
+    clips.mark(got["id"], "skipped")
+    c.post("/api/clips/leads", headers=W, json=[lead(7), lead(8), lead(11)])
+    for want, flags in (("approved", []), ("approved", ['Clip 2 title: "x" -> "y" (one casing style)']),
+                        ("samples_ready", ["Check clip 2: could sound harsh out of context"])):
         got = c.post("/api/clips/claim", headers=W).json()
         assert got, want
         c.post(f"/api/clips/{got['id']}/samples", headers=W, json={"page_url": PAGE, "clips": clips_in, "flags": flags})
         assert clips.get(got["id"])["stage"] == want, (want, clips.get(got["id"])["stage"])
         if want == "samples_ready":
+            assert clips.release_clean_review() == 0
             clips.mark(got["id"], "skipped")
     old = config.CLIP_APPROVED_BACKLOG
     config.CLIP_APPROVED_BACKLOG = 1

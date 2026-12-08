@@ -97,6 +97,12 @@ def claim(force_id: int | None = None):
     return dict(row) if row else None
 
 
+def needs_eye(flags) -> bool:
+    """Only "Check ..." notes need a person. "Clip 1 caption fixed: ..." / "Clip 2 title: a -> b" are fixes the
+    wording check already made, logged for the record."""
+    return any(str(f).lstrip().lower().startswith("check") for f in flags or [])
+
+
 def samples_done(lid: int, data: dict) -> None:
     lead = get(lid)
     redo = bool(data.get("redo")) and lead is not None and lead["stage"] in ("samples_ready", "approved")
@@ -115,7 +121,7 @@ def samples_done(lid: int, data: dict) -> None:
     merged = {**dict(lead), **fields}
     subject, body = draft(merged, data.get("note"))
     fields.update(subject=subject, body=body)
-    if config.CLIP_AUTO_APPROVE and not data.get("flags") and not redo:  # clean wording check: no human gate
+    if config.CLIP_AUTO_APPROVE and not needs_eye(data.get("flags")) and not redo:  # nothing to check: no human gate
         fields.update(stage="approved", approved_at=_now_iso(), reason="auto-approved: wording check clean")
     _set(lid, **fields)
 
@@ -269,7 +275,20 @@ def due_followups() -> list:
     return out
 
 
+def release_clean_review() -> int:
+    """Sets sitting in Review whose wording notes are all automatic fixes (no "Check ...") go out like clean ones."""
+    if not config.CLIP_AUTO_APPROVE:
+        return 0
+    n = 0
+    for r in db.q("SELECT id, flags_json FROM clip_leads WHERE stage='samples_ready'"):
+        if not needs_eye(json.loads(r["flags_json"]) if r["flags_json"] else []):
+            _set(r["id"], stage="approved", approved_at=_now_iso(), reason="auto-approved: only automatic wording fixes")
+            n += 1
+    return n
+
+
 def send_due(ignore_hours: bool = False) -> dict:
+    release_clean_review()
     if not ignore_hours and not in_send_window():
         return {"skipped": "outside send window"}
     room = config.CLIP_DAILY_LIMIT - sent_today()

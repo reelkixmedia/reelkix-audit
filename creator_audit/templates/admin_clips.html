@@ -29,7 +29,7 @@ textarea{min-height:300px;font:14px/1.5 var(--f-body)}
 </div>
 <p class="muted" style="font-size:14px">Approved emails go out weekdays {{ cfg.OUTREACH_SEND_HOURS[0] }}:00–{{ cfg.OUTREACH_SEND_HOURS[1] }}:00
 ({{ cfg.CLIP_SEND_TZ }}), up to {{ cfg.CLIP_DAILY_LIMIT }} a day, with follow-ups on days {{ cfg.CLIP_FOLLOWUP_DAYS|join(' and ') }}.
-Follow-ups stop as soon as you mark a reply. {% if cfg.CLIP_AUTO_APPROVE %}Sets the wording check passes clean are approved automatically; only flagged sets come to Review.{% else %}Every set waits for you in Review.{% endif %} The PC worker pauses at {{ cfg.CLIP_REVIEW_BACKLOG }} sets in Review or {{ cfg.CLIP_APPROVED_BACKLOG }} approved waiting to send.</p>
+Follow-ups stop as soon as you mark a reply. {% if cfg.CLIP_AUTO_APPROVE %}Sets are approved automatically when the wording check only made its own fixes; a set comes to Review only when it has a “Check” note for you.{% else %}Every set waits for you in Review.{% endif %} The PC worker pauses at {{ cfg.CLIP_REVIEW_BACKLOG }} sets in Review or {{ cfg.CLIP_APPROVED_BACKLOG }} approved waiting to send.</p>
 
 <nav class="tabs">{% for key, label, _ in board %}<a href="?tab={{ key }}" class="{{ 'on' if key==tab else '' }}">{{ label }}<b>{{ counts[key] }}</b></a>{% endfor %}</nav>
 
