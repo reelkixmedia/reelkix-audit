@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -183,6 +184,28 @@ def test_clip_flow():
         clips.mark(g["id"], "skipped")
     config.CLIP_REVIEW_BACKLOG = old_bl
     assert order[:2] == ["Show 23", "Show 22"] and "Show 20" not in order and "Show 21" not in order, order
+
+    # Resend webhook: a signed hard bounce or spam complaint puts the address on do-not-contact; soft bounces don't
+    import base64, hashlib, hmac, time as _t
+    from creator_audit import emailer
+    key = b"0123456789abcdef0123456789abcdef"
+    config.RESEND_WEBHOOK_SECRET = "whsec_" + base64.b64encode(key).decode()
+
+    def hook(ev, good=True):
+        body = json.dumps(ev).encode()
+        mid, ts = "msg_1", str(int(_t.time()))
+        sig = base64.b64encode(hmac.new(key if good else b"x" * 32, f"{mid}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+        return c.post("/webhooks/resend", content=body, headers={"svix-id": mid, "svix-timestamp": ts, "svix-signature": "v1," + sig})
+
+    soft = {"type": "email.bounced", "data": {"to": ["soft@x.com"], "bounce": {"type": "Transient"}}}
+    hard = {"type": "email.bounced", "data": {"to": ["Hard@X.com"], "bounce": {"type": "Permanent", "subType": "General"}}}
+    spam = {"type": "email.complained", "data": {"to": ["spam@x.com"]}}
+    assert hook(hard, good=False).status_code == 400 and not emailer.is_dnc("hard@x.com")
+    assert hook(soft).json().get("ignored") and not emailer.is_dnc("soft@x.com")
+    assert hook(hard).json()["dnc_added"] == 1 and emailer.is_dnc("hard@x.com")
+    assert hook(spam).json()["dnc_added"] == 1 and emailer.is_dnc("spam@x.com")
+    config.RESEND_WEBHOOK_SECRET = ""
+    assert hook(hard).status_code == 404
 
     # every tab renders
     for key, _, _ in clips.BOARD:

@@ -5,8 +5,12 @@ redirects and (for outreach) the one-click unsubscribe link.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import re
 import smtplib
+import time
 import urllib.parse
 from email.message import EmailMessage
 from email.utils import make_msgid
@@ -149,3 +153,43 @@ def alert(subject: str, text: str) -> None:
             send("alert", config.ADMIN_EMAIL, f"[{config.PRODUCT_NAME}] {subject}", f"<pre>{text}</pre>", text)
         except Exception:  # noqa: BLE001
             pass
+
+
+# ------------------------------------------------------------------ bounces + complaints (Resend webhook)
+def webhook_ok(secret: str, headers, body: bytes, tolerance: int = 300) -> bool:
+    """Svix-style signature check used by Resend: HMAC-SHA256 of "id.timestamp.body" with the base64 secret."""
+    mid, ts, sigs = headers.get("svix-id"), headers.get("svix-timestamp"), headers.get("svix-signature")
+    if not (secret and mid and ts and sigs):
+        return False
+    try:
+        if abs(time.time() - int(ts)) > tolerance:
+            return False
+        key = base64.b64decode(secret.removeprefix("whsec_"))
+    except (ValueError, TypeError):
+        return False
+    want = base64.b64encode(hmac.new(key, f"{mid}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+    return any(hmac.compare_digest(want, s.split(",", 1)[-1]) for s in sigs.split())
+
+
+def on_mail_event(ev: dict) -> dict:
+    """email.bounced (Permanent) / email.complained -> do-not-contact, so follow-ups and new pitches skip them.
+    Transient bounces (full inbox, server busy) are left alone."""
+    kind, data = ev.get("type"), ev.get("data") or {}
+    if kind == "email.bounced":
+        b = data.get("bounce") or {}
+        if str(b.get("type", "")).lower() != "permanent":
+            return {"ignored": f"bounce type {b.get('type')}"}
+        reason = f"hard bounce: {(b.get('subType') or b.get('message') or '')}"[:200]
+    elif kind == "email.complained":
+        reason = "marked as spam"
+    else:
+        return {"ignored": kind}
+    to = data.get("to") or []
+    added = 0
+    for addr in [to] if isinstance(to, str) else to:
+        addr = (addr or "").strip().lower()
+        if addr and not is_dnc(addr):
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (addr, None, reason, db.iso()))
+            added += 1
+    return {"dnc_added": added, "reason": reason}

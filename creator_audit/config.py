@@ -108,6 +108,9 @@ UNLOCK_ENABLED = _b("UNLOCK_ENABLED", True)
 # ---------- stripe ----------
 STRIPE_SECRET_KEY = _s("STRIPE_SECRET_KEY")
 STRIPE_WEBHOOK_SECRET = _s("STRIPE_WEBHOOK_SECRET")
+# Resend webhook (email.bounced / email.complained) signing secret, "whsec_...": hard bounces and spam
+# complaints go on the do-not-contact list so no follow-up ever goes to them again
+RESEND_WEBHOOK_SECRET = _s("RESEND_WEBHOOK_SECRET")
 # Dev checkout (orders marked paid with no payment) is only allowed locally, never with a production database.
 DEV_CHECKOUT = not STRIPE_SECRET_KEY and _b("ALLOW_DEV_CHECKOUT", not DATABASE_URL)
 STRIPE_APP_TAG = "reelkix-audit"  # metadata.app on our Checkout Sessions; the shared Stripe account sells other things too

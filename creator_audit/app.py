@@ -221,6 +221,17 @@ def checkout_success(session_id: str):
     return RedirectResponse(fulfill(s.id, md.get("tier", "standard"), email, md.get("ref", "")), status_code=303)
 
 
+@app.post("/webhooks/resend")
+async def resend_webhook(request: Request):
+    from . import emailer
+    if not config.RESEND_WEBHOOK_SECRET:
+        raise HTTPException(404)
+    body = await request.body()
+    if not emailer.webhook_ok(config.RESEND_WEBHOOK_SECRET, request.headers, body):
+        raise HTTPException(400, "bad signature")
+    return emailer.on_mail_event(json.loads(body))
+
+
 @app.post("/stripe/webhook")
 async def stripe_webhook(request: Request, stripe_signature: str = Header(None)):
     import stripe
