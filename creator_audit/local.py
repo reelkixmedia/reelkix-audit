@@ -528,10 +528,12 @@ def preview_context(b, d: dict) -> dict:
                                  key=lambda c: -sitecheck.WEIGHTS.get(c["key"], 0))}  # biggest problems first
 
 
-def record_visit(b) -> None:
+def record_visit(b) -> bool:
+    """Count a visit to the preview. True on the business's first visit (the hot-lead moment)."""
     db.ex("UPDATE businesses SET visits=visits+1, first_visit_at=COALESCE(first_visit_at, ?), updated_at=?, "
           "stage=CASE WHEN stage IN ('built','contact_found','approved','contacted') THEN 'visited' ELSE stage END "
           "WHERE id=?", (db.iso(), db.iso(), b["id"]))
+    return not b["first_visit_at"]
 
 
 def is_expired(b) -> bool:
@@ -728,6 +730,22 @@ def _business_email(b, d: dict, ctx: dict, step: int | bool = 0) -> tuple[str, s
     return subject, html, text
 
 
+def _visitor_email(b, d: dict, ctx: dict) -> tuple[str, str, str]:
+    """The one email a business gets after opening its preview (2026-12-08). Before this, a visit stopped every
+    email and nobody heard from us again. No calls: it says how the site goes live online, in under 70 words."""
+    link = config.link(f"/b/{b['token']}")
+    name, price = d["name"], config.PRICE_WEBSITE // 100
+    edit = " After launch you get one free round of changes." if config.FREE_EDITS else ""
+    dom = (f"Want a new web address too? Add it at checkout and we buy and connect it for you."
+           if config.DOMAIN_SETUP_ENABLED else "It can go on your own web address too.")
+    paras = [f"Hi {name} team,",
+             f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" (${price} one time), "
+             f"check your details, and it's live in minutes.{edit}", link,
+             f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?", SIGN]
+    html, text = _compose(paras, link)
+    return f"Re: {_pitch(b, d, ctx, 0)[0]}", html, text
+
+
 def send_emails(weekdays_only: bool = False) -> dict:
     from .outreach import _sent_today
     res = {"sent": 0, "followups": 0, "blocked": 0, "held": 0}
@@ -741,10 +759,19 @@ def send_emails(weekdays_only: bool = False) -> dict:
                   "AND (emails_sent < 2 OR id IN (SELECT business_id FROM emails WHERE business_id IS NOT NULL "
                   "GROUP BY business_id HAVING MIN(created_at) >= ?))",
                   (config.LOCAL_MAX_FOLLOWUPS, cutoff, config.LOCAL_SEQUENCE_V2_FROM))
-    for b, is_follow in [(b, False) for b in first] + [(b, True) for b in follow]:
+    # 2026-12-08: businesses that opened their preview get one "how it goes live" email (they used to get nothing)
+    visitors = db.q("SELECT * FROM businesses WHERE stage IN ('visited','consult') AND contact_email IS NOT NULL "
+                    "AND emails_sent>=1 AND visit_followup_at IS NULL AND paid_at IS NULL AND hold_reason IS NULL "
+                    "AND first_visit_at<=? ORDER BY first_visit_at",
+                    (db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)),)) \
+        if config.LOCAL_VISITOR_FOLLOWUP else []
+    res["visitor"] = 0
+    queue = [(b, "first") for b in first] + [(b, "follow") for b in follow] + [(b, "visitor") for b in visitors]
+    for b, kind in queue:
+        is_follow = kind == "follow"
         if room <= 0:
             break
-        done = res["sent"] + res["followups"]
+        done = res["sent"] + res["followups"] + res["visitor"]
         if config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS:
             break
         if not in_local_send_hours(b["city"]) or (weekdays_only and local_weekday(b["city"]) >= 5):
@@ -752,7 +779,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if done and config.PITCH_PAUSE_S[1] > 0:  # spaced out: bursts of cold email hurt delivery
             time.sleep(random.uniform(*config.PITCH_PAUSE_S))
             now_b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))  # may have visited, opted out or been emailed meanwhile
-            if not now_b or now_b["stage"] != b["stage"] or now_b["emails_sent"] != b["emails_sent"] or now_b["first_visit_at"]:
+            if not now_b or now_b["stage"] != b["stage"] or now_b["emails_sent"] != b["emails_sent"]:
+                continue
+            if (now_b["paid_at"] or now_b["visit_followup_at"]) if kind == "visitor" else now_b["first_visit_at"]:
                 continue
         if emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]) or is_expired(b):
             res["blocked"] += 1
@@ -766,21 +795,31 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 hold(b, problems)
                 res["held"] += 1
                 continue
-        subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0)
+        if kind == "visitor":
+            subject, html, text = _visitor_email(b, d, preview_context(b, d))
+        else:
+            subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0)
+        mail_kind = "outreach" if kind == "first" else "outreach_followup"  # visitor note = a follow-up (DNC, unsubscribe, cap)
+        mark = "UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=?" + \
+               (", visit_followup_at=?" if kind == "visitor" else "") + " WHERE id=?"
+        args = (db.iso(), db.iso(), b["id"]) if kind == "visitor" else (db.iso(), b["id"])
         try:
-            eid = emailer.send("outreach_followup" if is_follow else "outreach", b["contact_email"], subject, html, text,
+            eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True)
         except emailer.AlreadySent:   # it already went out once: record it, never send it again
-            db.ex("UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=? WHERE id=?", (db.iso(), b["id"]))
+            db.ex(mark, args)
             res["duplicate_blocked"] = res.get("duplicate_blocked", 0) + 1
             continue
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue
         db.update("emails", eid, {"business_id": b["id"]})
-        db.ex("UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=? WHERE id=?", (db.iso(), b["id"]))
-        _mark_contacted(b, "email")
-        res["followups" if is_follow else "sent"] += 1
+        db.ex(mark, args)
+        if kind == "visitor":
+            res["visitor"] += 1
+        else:
+            _mark_contacted(b, "email")
+            res["followups" if is_follow else "sent"] += 1
         room -= 1
     return res
 

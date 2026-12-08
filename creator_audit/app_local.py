@@ -11,7 +11,7 @@ from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import escape
 
-from . import config, db, local, outreach, sitepub
+from . import config, db, domains, emailer, local, outreach, sitepub
 from .app import PRICES, admin, app, env, msg, page
 
 _WEB_ORDER = "SELECT * FROM orders WHERE upload_token=? AND tier IN ('website','website_pro')"
@@ -90,10 +90,17 @@ def business_preview(token: str, staff: str = ""):
     if err:
         return err
     if staff != "1":  # our own reviews (admin links) don't count as the business visiting, which stops its emails
-        local.record_visit(b)
+        if local.record_visit(b):  # first visit = hot lead: tell Nikko right away (email + phone push)
+            self_serve = (b["source"] or "") == "self_serve"
+            what = "built their own free preview" if self_serve else "opened their preview"
+            emailer.alert(f"{d['name']} {what}", f"{d['name']} ({b['category']}, {b['city']}) {what}.\n"
+                          f"Emails sent so far: {b['emails_sent']}. Preview: {config.link(f'/b/{token}?staff=1')}\n"
+                          f"Admin: {config.link('/admin/local?stage=visited')}",
+                          push=f"{d['name']} ({b['city']}) {what}", click=config.link(f"/b/{token}?staff=1"))
     ctx = local.preview_context(b, d)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, price=PRICES["website"],
-                         pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None))
+                         pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None,
+                         domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED else None))
 
 
 @app.get("/b/{token}/consult")
@@ -141,6 +148,7 @@ def site_setup_form(tok: str):
     if site and site["status"] == "live":
         return RedirectResponse(f"/s/{site['slug']}", status_code=303)
     pro = order["tier"] == "website_pro"
+    buy_domain = order["addon"] == "domain"
     f = {"owner_email": order["email"]}
     b = db.q1("SELECT * FROM businesses WHERE id=?", (order["business_id"],)) if order["business_id"] else None
     d = local.live_details(b) if b else None
@@ -151,7 +159,10 @@ def site_setup_form(tok: str):
                   "services": "\n".join(s["name"] for s in c["services"]), "hours": "\n".join(c["hours"] or [])})
         if c["email"]:
             f["email"] = c["email"]
-    return page("site_setup.html", f=f, error=None, pro=pro, pdf=f"/bp/{tok}.pdf" if b else None)
+        if buy_domain:
+            f["domain"] = domains.suggest(c["name"])
+    return page("site_setup.html", f=f, error=None, pro=pro, buy_domain=buy_domain, edit=False,
+                pdf=f"/bp/{tok}.pdf" if b else None)
 
 
 @app.post("/site-setup/{tok}", response_class=HTMLResponse)
@@ -166,16 +177,32 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     if site["status"] == "live":
         return RedirectResponse(f"/s/{site['slug']}", status_code=303)
     pro = order["tier"] == "website_pro"
+    buy_domain = order["addon"] == "domain"
     form = {"name": name, "tagline": tagline, "blurb": blurb, "services": services, "phone": phone, "email": email,
             "address": address, "city": city, "maps_uri": maps_uri, "hours": hours, "owner_email": owner_email,
             "domain": domain, "notes": notes}
+
+    def again(error: str):
+        return page("site_setup.html", 400, f=form, error=error, pro=pro, buy_domain=buy_domain, edit=False, pdf=None)
     if not outreach.EMAIL_RE.match(owner_email.strip()):
-        return page("site_setup.html", 400, f=form, error="Enter a valid email for your confirmation.", pro=pro, pdf=None)
+        return again("Enter a valid email for your confirmation.")
     if email.strip() and not outreach.EMAIL_RE.match(email.strip()):
-        return page("site_setup.html", 400, f=form, error="The contact email doesn't look right.", pro=pro, pdf=None)
-    domain = sitepub._clean_domain(domain)
-    if domain and not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", domain):
-        return page("site_setup.html", 400, f=form, error="The domain should look like yourbusiness.com", pro=pro, pdf=None)
+        return again("The contact email doesn't look right.")
+    domain = domains.clean(domain)
+    if domain and not domains.valid(domain):
+        return again("The domain should look like yourbusiness.com")
+    if buy_domain and not domain:
+        return again("Pick the web address you'd like, e.g. yourbusiness.com")
+    dom_status = None
+    if buy_domain and domains.enabled():  # their new .com: check it's free, buy it, connect it (paid for at checkout)
+        try:
+            dom_status = domains.buy(domain)
+        except domains.DomainError as e:
+            return again(f"We can't get {domain}: {e}. Try another address.")
+        except Exception:  # noqa: BLE001  (Cloudflare down: go live now, finish the domain by hand)
+            dom_status = "manual"
+    elif buy_domain:
+        dom_status = "manual"
     if maps_uri and not maps_uri.startswith("https://"):
         maps_uri = ""
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "site"
@@ -196,8 +223,16 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                "site": json.loads(b["site_json"]) if b and b["site_json"] else None,
                "rating": (d or {}).get("rating"), "reviews": (d or {}).get("reviews") or 0,
                "type_label": (d or {}).get("type_label", ""), "category": b["category"] if b else "", "state": ((d or {}).get("postal") or {}).get("state", "")}
+    if domain and not buy_domain and not pro and domains.enabled():  # their own domain: add it to our host now
+        try:
+            dom_status = domains.connect(domain)
+        except Exception:  # noqa: BLE001
+            dom_status = "manual"
+    elif domain and not buy_domain and not pro:
+        dom_status = "manual"
     db.update("sites", site["id"], {"slug": slug, "content_json": json.dumps(content), "status": "live",
-                                    "category": content["type"], "live_at": db.iso()})
+                                    "category": content["type"], "live_at": db.iso(),
+                                    "domain": domain if dom_status else None, "domain_status": dom_status})
     db.update("orders", order["id"], {"token_used": 1, "email": owner_email.strip()})
     sitepub.publish_safely()
     from . import emailer
@@ -209,24 +244,43 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
         dom_text = (f"We're now polishing the words and photos{', connecting ' + domain if domain else ''} and tidying your "
                     f"Google profile. You'll hear from us within {config.WEBSITE_PRO_DAYS} business days.")
         dom_html = f"<p>{dom_text}</p>"
+    elif buy_domain:
+        dom_text = (f"Your new web address {domain} is being set up for you. It usually works within an hour, "
+                    "sometimes up to a day. Nothing for you to do.")
+        dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
+    elif domain:
+        dom_text = (f"To show the site on {domain}: at the company where you bought {domain}, add a CNAME record for "
+                    f"www pointing to {config.CUSTOM_DOMAIN_TARGET}, and forward {domain} to www.{domain}. "
+                    "We do the rest, including the secure padlock.")
+        dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
     else:
-        dom_html = (f"<p><b>Want your own domain?</b> At your domain registrar add a CNAME record for <code>www</code> pointing to "
-                    f"<code>{config.SITE_DOMAIN_HINT}</code>, then reply with the domain and we'll connect it.</p>")
-        dom_text = f"Own domain: CNAME www -> {config.SITE_DOMAIN_HINT}, then reply with the domain."
+        dom_text = (f"Want your own domain? At your domain registrar add a CNAME record for www pointing to "
+                    f"{config.CUSTOM_DOMAIN_TARGET}, then reply with the domain and we'll connect it.")
+        dom_html = f"<p><b>Want your own domain?</b> {dom_text}</p>"
+    edit_link = config.link(f"/site-edit/{tok}")
+    edit_html = (f'<p><b>Your free round of changes:</b> <a href="{edit_link}">{edit_link}</a> '
+                 "(change the text, services or hours yourself, and the site updates).</p>" if config.FREE_EDITS else "")
+    edit_text = f"\nYour free round of changes: {edit_link}" if config.FREE_EDITS else ""
     try:
         emailer.send(
             "delivery", owner_email.strip(), f"Your website is live: {name}",
             f'<p>Your website is live: <a href="{link}">{link}</a></p>{pdf_html}'
             f"<p><b>Add it to Google:</b> put this link as the website on your Google Business Profile so customers find it.</p>"
-            f"{dom_html}<p>Need changes to the text, services or hours? Just reply to this email.</p>",
-            f"Your website is live: {link}{pdf_text}\n\nAdd it as the website on your Google Business Profile.\n{dom_text}",
+            f"{dom_html}{edit_html}",
+            f"Your website is live: {link}{pdf_text}\n\nAdd it as the website on your Google Business Profile.\n{dom_text}"
+            f"{edit_text}",
             order_id=order["id"])
     except Exception:  # noqa: BLE001
         pass
     if pro or domain or notes.strip():
+        todo = {"manual": "BUY/CONNECT IT BY HAND in Cloudflare (no API token, or Cloudflare failed)",
+                "registering": "registration running, connects itself", "connected": "done, connected",
+                "waiting_dns": "added to our host, waits for their CNAME"}.get(dom_status or "", "-")
         emailer.alert(f"Website setup received ({'done-for-you' if pro else 'DIY'}): {name.strip()}",
-                      f"Site: {link}\nOwner: {owner_email.strip()}\nDomain requested: {domain or '-'}\n"
-                      f"Notes: {notes.strip()[:2000] or '-'}\nEdit it and set the domain: {config.link('/admin/local')}")
+                      f"Site: {link}\nOwner: {owner_email.strip()}\nDomain: {domain or '-'} "
+                      f"({'new .com add-on' if buy_domain else 'their own'}): {todo}\n"
+                      f"Notes: {notes.strip()[:2000] or '-'}\nEdit it and set the domain: {config.link('/admin/local')}",
+                      push=f"Site live: {name.strip()}" + (" - domain needs you" if dom_status == "manual" else ""))
     return RedirectResponse(f"/s/{slug}", status_code=303)
 
 
@@ -261,6 +315,64 @@ def live_site(slug: str):
     if not site:
         return msg("Not found", "No site here.", 404)
     return HTMLResponse(sitepub.site_html(site))
+
+
+@app.get("/site-host/{host}", response_class=HTMLResponse)
+def live_site_for_host(host: str):
+    """A customer's own domain: reelkix.com's Cloudflare middleware forwards their host here."""
+    dom = domains.clean(host)
+    site = db.q1("SELECT * FROM sites WHERE status='live' AND domain=?", (dom,)) if domains.valid(dom) else None
+    if not site:
+        return msg("Not found", "No site here yet.", 404)
+    return HTMLResponse(sitepub.site_html(site))
+
+
+def _edit_target(tok: str):
+    order = db.q1(_WEB_ORDER, (tok,))
+    site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],)) if order else None
+    if not site or site["status"] != "live":
+        return None, msg("Link not found", "This link isn't valid.", 404)
+    if (site["edits_used"] or 0) >= config.FREE_EDITS:
+        return None, msg("Your free changes are used",
+                         f"You've used your free round of changes. For more, reply to your website email "
+                         f"({config.SUPPORT_EMAIL}) with what you'd like changed.", 403)
+    return site, None
+
+
+@app.get("/site-edit/{tok}", response_class=HTMLResponse)
+def site_edit_form(tok: str):
+    site, err = _edit_target(tok)
+    if err:
+        return err
+    c = json.loads(site["content_json"])
+    f = {**c, "services": "\n".join(c.get("services") or []), "hours": "\n".join(c.get("hours") or [])}
+    return _noindex(page("site_setup.html", f=f, error=None, pro=False, buy_domain=False, edit=True, pdf=None))
+
+
+@app.post("/site-edit/{tok}", response_class=HTMLResponse)
+def site_edit_submit(tok: str, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
+                     services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
+                     city: str = Form(""), maps_uri: str = Form(""), hours: str = Form("")):
+    site, err = _edit_target(tok)
+    if err:
+        return err
+    c = json.loads(site["content_json"])
+    form = {**c, "name": name, "tagline": tagline, "blurb": blurb, "services": services, "phone": phone,
+            "email": email, "address": address, "city": city, "maps_uri": maps_uri, "hours": hours}
+    if email.strip() and not outreach.EMAIL_RE.match(email.strip()):
+        return page("site_setup.html", 400, f=form, error="The contact email doesn't look right.", pro=False,
+                    buy_domain=False, edit=True, pdf=None)
+    c.update({"name": name.strip(), "tagline": tagline.strip(), "blurb": blurb.strip(),
+              "services": [x.strip() for x in services.splitlines() if x.strip()][:12], "phone": phone.strip(),
+              "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
+              "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
+              "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
+    db.ex("UPDATE sites SET content_json=?, live_at=?, edits_used=COALESCE(edits_used,0)+1 WHERE id=?",
+          (json.dumps(c), db.iso(), site["id"]))
+    sitepub.publish_safely()
+    emailer.alert(f"Free edit used: {name.strip()}", f"Site: {config.link('/s/' + site['slug'])}\n"
+                  "The owner changed their own site (their one free round). Nothing to do.")
+    return RedirectResponse(f"/s/{site['slug']}?fresh=1", status_code=303)  # skips reelkix.com's cached copy
 
 
 # ------------------------------------------------------------------ admin
@@ -371,13 +483,19 @@ def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), b
               "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
               "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
     dom = sitepub._clean_domain(domain) or None
-    db.update("sites", sid, {"content_json": json.dumps(c), "domain": dom, "live_at": db.iso()})
+    upd = {"content_json": json.dumps(c), "domain": dom, "live_at": db.iso()}
+    if dom and dom != site["domain"] and domains.enabled():
+        try:
+            upd["domain_status"] = domains.connect(dom)
+        except Exception as e:  # noqa: BLE001
+            upd["domain_status"] = f"failed: {str(e)[:150]}"
+    db.update("sites", sid, upd)
     res = sitepub.publish_safely()
     note = ("Published to the fast static host." if "deploy" in res else
             f"Saved. Static publish: {escape(json.dumps(res))}")
     if dom:
         note += (f"<br>Domain: ask the owner to add a CNAME for <code>www.{escape(dom)}</code> pointing to "
-                 f"<code>{escape(config.SITE_DOMAIN_HINT)}</code> (and forward the bare domain to www at their registrar). "
+                 f"<code>{escape(config.CUSTOM_DOMAIN_TARGET)}</code> (and forward the bare domain to www at their registrar). "
                  "HTTPS is issued automatically once DNS resolves.")
     return msg("Site saved", f'<a href="/s/{escape(site["slug"])}" target="_blank">View site</a><br>{note}')
 

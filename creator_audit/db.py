@@ -479,6 +479,11 @@ MIGRATIONS = [
     "ALTER TABLE prospects ADD COLUMN contact_checked TEXT",  # description | site | none | gone: automatic email search
     "ALTER TABLE businesses ADD COLUMN hold_rules TEXT",  # wording-rule version a held preview was last checked with
     "ALTER TABLE businesses ADD COLUMN contact_checked TEXT",  # site | web: how far the automatic email search got  # wording check notes from the PC worker, shown in review
+    # 2026-12-08 website engine fixes
+    "ALTER TABLE businesses ADD COLUMN visit_followup_at TEXT",  # the one "how it goes live" email after a preview visit
+    "ALTER TABLE sites ADD COLUMN edits_used INTEGER DEFAULT 0",  # free rounds of changes the owner has used
+    "ALTER TABLE sites ADD COLUMN domain_status TEXT",  # registering | connected | waiting_dns | manual | failed: <why>
+    "ALTER TABLE orders ADD COLUMN addon TEXT",  # domain = a new .com bought and connected for them
 ]
 
 

@@ -247,7 +247,22 @@ LOCAL_AI_CHECK = _b("LOCAL_AI_CHECK", False)  # ask Claude (web search) whether 
 NETLIFY_AUTH_TOKEN = _s("NETLIFY_AUTH_TOKEN")
 NETLIFY_SITES_ID = _s("NETLIFY_SITES_ID")
 SITES_HOST = _s("SITES_HOST", "reelkix-sites.netlify.app")
-SITE_DOMAIN_HINT = _s("SITE_DOMAIN_HINT", "reelkix-sites.netlify.app")  # CNAME target shown to buyers
+# 2026-12-08: customer domains point at the reelkix.com Cloudflare Pages project (free, never sleeps); its
+# functions/_middleware.js serves the right site for each customer host. Netlify's free credits ran out.
+SITE_DOMAIN_HINT = _s("SITE_DOMAIN_HINT", "reelkix-sites.netlify.app")  # old Netlify target, no longer used
+CUSTOM_DOMAIN_TARGET = _s("CUSTOM_DOMAIN_TARGET", "reelkix.pages.dev")  # CNAME target for customer domains
+# Website engine fixes, 2026-12-08 (Nikko: everything automatic, no calls)
+LOCAL_VISITOR_FOLLOWUP = _b("LOCAL_VISITOR_FOLLOWUP", False)  # one "how it goes live" email after a preview visit
+VISITOR_FOLLOWUP_HOURS = _i("VISITOR_FOLLOWUP_HOURS", 20)  # wait this long after the first visit
+FREE_EDITS = _i("FREE_EDITS", 1)  # rounds of changes a website buyer makes themselves after launch (/site-edit/)
+DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", False)  # checkout add-on: a new .com bought + connected for them
+PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # proposed 2026-12-08, waits on Nikko's OK
+DOMAIN_MAX_COST_CENTS = _i("DOMAIN_MAX_COST_CENTS", 2500)  # never buy a domain that costs more than this a year
+DOMAIN_AUTO_RENEW = _b("DOMAIN_AUTO_RENEW", True)  # keep customer sites up after year one
+CLOUDFLARE_API_TOKEN = _s("CLOUDFLARE_API_TOKEN")  # Registrar write + Pages edit + DNS edit (domains.py)
+CLOUDFLARE_ACCOUNT_ID = _s("CLOUDFLARE_ACCOUNT_ID")
+CF_PAGES_PROJECT = _s("CF_PAGES_PROJECT", "reelkix")
+NTFY_TOPIC = _s("NTFY_TOPIC")  # phone push for hot leads and sales (ntfy app); blank = email alerts only
 # Self-serve "free website preview": a business looks itself up (one Places call per lookup)
 SELF_SERVE_ENABLED = _b("SELF_SERVE_ENABLED", True)
 SELF_SERVE_PER_IP_PER_DAY = _i("SELF_SERVE_PER_IP_PER_DAY", 5)

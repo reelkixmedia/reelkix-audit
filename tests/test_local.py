@@ -458,6 +458,147 @@ def test_contact_finding():
     assert db.q1("SELECT contact_source FROM businesses WHERE stage='skipped' ORDER BY id DESC LIMIT 1")["contact_source"].startswith("no public email")
 
 
+def test_engine_fixes_2026_12_08():
+    """Website engine fixes: hot-lead alert on the first visit, one automatic note to visitors (they used to be
+    dropped), the free round of changes, the new-.com add-on (bought + connected via Cloudflare), customer hosts."""
+    import re as _re
+    from unittest import mock
+    from creator_audit import domains, emailer
+    c = TestClient(app)
+    alerts = lambda: sorted(config.OUTBOX_DIR.glob("*alert*"))  # noqa: E731
+    b = db.q1("SELECT * FROM businesses WHERE stage NOT IN ('paid','optout','expired','skipped') AND paid_at IS NULL "
+              "ORDER BY id DESC LIMIT 1")
+    db.ex("UPDATE businesses SET contact_email='visit@shop.test', contact_source='site', stage='contacted', emails_sent=1, "
+          "first_visit_at=NULL, visit_followup_at=NULL, hold_reason=NULL, copy_reviewed=1, approved_at=?, last_emailed_at=?, "
+          "expires_at=? WHERE id=?", (db.iso(), db.iso(), db.iso(db.now() + __import__("datetime").timedelta(days=20)), b["id"]))
+
+    # first visit -> alert (email + ntfy push without buyer data); later visits stay quiet
+    n = len(alerts())
+    pushes = []
+    with mock.patch.object(config, "NTFY_TOPIC", "rk-test"), \
+            mock.patch("requests.post", side_effect=lambda url, **kw: pushes.append((url, kw))):
+        assert c.get(f"/b/{b['token']}").status_code == 200
+        assert c.get(f"/b/{b['token']}").status_code == 200
+    assert len(alerts()) == n + 1 and "opened their preview" in alerts()[-1].read_text()
+    assert len(pushes) == 1 and pushes[0][0] == "https://ntfy.sh/rk-test" and "visit@shop.test" not in pushes[0][1]["data"].decode()
+    assert db.q1("SELECT stage FROM businesses WHERE id=?", (b["id"],))["stage"] == "visited"
+
+    # visitor note: off by default; on -> exactly one, a day after the visit, as a reply in the same thread
+    saved = (config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT)
+    config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT = (0, 24), 10_000
+    try:
+        assert local.send_emails()["visitor"] == 0
+        config.LOCAL_VISITOR_FOLLOWUP = True
+        assert local.send_emails()["visitor"] == 0  # visited minutes ago: wait VISITOR_FOLLOWUP_HOURS
+        db.ex("UPDATE businesses SET first_visit_at=? WHERE id=?", (db.iso(db.now() - __import__("datetime").timedelta(days=1)), b["id"]))
+        assert local.send_emails()["visitor"] == 1
+        assert local.send_emails()["visitor"] == 0
+    finally:
+        config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT = saved
+        config.LOCAL_VISITOR_FOLLOWUP = False
+    mail = sorted(config.OUTBOX_DIR.glob("*outreach_followup*visit*"))[-1].read_text()
+    body = mail.split("\n\n", 1)[1]
+    assert "Subject: Re: " in mail and "ready to go live" in mail and "one free round of changes" in mail
+    assert "Unsubscribe" in mail and f"/b/{b['token']}" in mail
+    words = len(body.split("Reelkix Websites")[0].split())
+    assert words < 90, words
+    row = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    assert row["visit_followup_at"] and row["emails_sent"] == 2 and row["stage"] == "visited"
+
+    # domain add-on hidden until switched on; then $249 + $49 at checkout, buyer picks the address
+    assert "Add a new .com" not in c.get(f"/b/{b['token']}?staff=1").text
+    config.DOMAIN_SETUP_ENABLED = True
+    try:
+        pg = c.get(f"/b/{b['token']}?staff=1").text
+        assert "Add a new .com" in pg and "$49" in pg and "one free round of changes" in pg
+        r = c.post("/checkout", data={"tier": "website", "ref": b["token"], "email": "buyer@shop.test", "addon": "domain"},
+                   follow_redirects=False)
+        assert r.status_code == 303 and "Checkout opened" in alerts()[-2].read_text() + alerts()[-1].read_text()
+        order = db.q1("SELECT * FROM orders WHERE business_id=?", (b["id"],))
+        assert order["price_cents"] == 24900 + 4900 and order["addon"] == "domain"
+        setup = c.get(r.headers["location"]).text
+        assert "Your new web address" in setup and ".com" in setup
+        form = {k: v for k, v in _re.findall(r'name="(\w+)"[^>]*value="([^"]*)"', setup)}
+        form.update({k: v for k, v in _re.findall(r'<textarea[^>]*name="(\w+)"[^>]*>([^<]*)</textarea>', setup)})
+        form.update({"owner_email": "buyer@shop.test", "domain": "My-New-Shop.com"})
+        # no Cloudflare token: still goes live now; Nikko is told to buy it by hand
+        done = c.post(r.headers["location"], data=form, follow_redirects=False)
+        assert done.status_code == 303 and done.headers["location"].startswith("/s/")
+        site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
+        assert site["domain"] == "my-new-shop.com" and site["domain_status"] == "manual"
+        assert "BY HAND" in alerts()[-1].read_text()
+        delivery = sorted(config.OUTBOX_DIR.glob("*delivery*"))[-1].read_text()
+        assert "being set up for you" in delivery and "/site-edit/" in delivery
+    finally:
+        config.DOMAIN_SETUP_ENABLED = False
+
+    # the customer's own host serves their site (reelkix.com middleware forwards it here)
+    assert "Site by" in c.get("/site-host/www.my-new-shop.com").text
+    assert c.get("/site-host/unknown-shop.com").status_code == 404
+
+    # one free round of changes, done by the owner online; the second try is refused
+    tok = order["upload_token"]
+    ed = c.get(f"/site-edit/{tok}")
+    assert ed.status_code == 200 and "Change your website" in ed.text and 'name="owner_email"' not in ed.text
+    form = {k: v for k, v in _re.findall(r'name="(\w+)"[^>]*value="([^"]*)"', ed.text)}
+    form.update({k: v for k, v in _re.findall(r'<textarea[^>]*name="(\w+)"[^>]*>([^<]*)</textarea>', ed.text)})
+    form["services"] = "Brand New Service\nAnother One"
+    r = c.post(f"/site-edit/{tok}", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("?fresh=1") and "Brand New Service" in c.get(r.headers["location"]).text
+    assert "Free edit used" in alerts()[-1].read_text()
+    assert c.get(f"/site-edit/{tok}").status_code == 403
+    assert c.post(f"/site-edit/{tok}", data=form).status_code == 403
+    assert c.get("/site-edit/nope").status_code == 404
+
+    # Cloudflare calls (mocked): check -> register -> zone -> DNS + Pages custom domains
+    calls = []
+
+    class _R:
+        def __init__(self, result, status=200):
+            self.status_code, self._d = status, {"success": True, "errors": [], "result": result}
+
+        def json(self):
+            return self._d
+
+    def fake(method, url, **kw):
+        calls.append((method, url.split("/client/v4", 1)[1], kw.get("json")))
+        if url.endswith("/domain-check"):
+            name = kw["json"]["domains"][0]
+            if name == "taken.com":
+                return _R({"domains": [{"name": name, "registrable": False, "reason": "domain_unavailable"}]})
+            if name == "pricey.com":
+                return _R({"domains": [{"name": name, "registrable": True, "tier": "standard",
+                                        "pricing": {"registration_cost": "89.00"}}]})
+            return _R({"domains": [{"name": name, "registrable": True, "tier": "standard",
+                                    "pricing": {"registration_cost": "10.44"}}]})
+        if url.endswith("/registrations"):
+            return _R({"domain_name": kw["json"]["domain_name"], "state": "succeeded"}, 201)
+        if url.endswith("/zones") and method == "GET":
+            return _R([{"id": "z1"}])
+        if url.endswith("/dns_records") and method == "GET":
+            return _R([])
+        return _R({})
+
+    with mock.patch.object(config, "CLOUDFLARE_API_TOKEN", "t"), mock.patch.object(config, "CLOUDFLARE_ACCOUNT_ID", "acc"), \
+            mock.patch("requests.request", side_effect=fake):
+        assert domains.enabled()
+        assert domains.check("taken.com") == {"ok": False, "reason": "already taken"}
+        assert not domains.check("pricey.com")["ok"]
+        try:
+            domains.buy("taken.com")
+            raise AssertionError("bought a taken domain")
+        except domains.DomainError:
+            pass
+        assert not any(u.endswith("/registrations") for _, u, _ in calls)
+        assert domains.buy("fresh-shop.com") == "connected"
+    reg = [j for m, u, j in calls if u.endswith("/registrations")]
+    assert reg == [{"domain_name": "fresh-shop.com", "auto_renew": True}]
+    assert [j["name"] for m, u, j in calls if u.endswith("/dns_records") and m == "POST"] == ["fresh-shop.com", "www.fresh-shop.com"]
+    assert [j["name"] for m, u, j in calls if "/pages/projects/reelkix/domains" in u] == ["fresh-shop.com", "www.fresh-shop.com"]
+    assert domains.suggest("Bob's Pizza & Grill") == "bobspizzaandgrill.com" and not domains.valid("not a domain")
+    assert emailer.alert  # (kept for the ntfy check above)
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -465,4 +606,5 @@ if __name__ == "__main__":
     test_redesign_flow()
     test_self_serve_preview()
     test_contact_finding()
+    test_engine_fixes_2026_12_08()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

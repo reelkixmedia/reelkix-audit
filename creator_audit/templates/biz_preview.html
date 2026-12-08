@@ -59,15 +59,17 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 
 <div class="card buy">
   <div><b>Make this site yours</b><br><span class="muted" style="font-size:14px">
-  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{{ price|money }} one-time. You confirm your details, it goes live right away, and you can point your own domain at it.{% endif %}</span></div>
+  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{{ price|money }} one-time, no monthly fee. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span></div>
   {% if gate == 'consult' %}<a class="btn" href="/b/{{ b.token }}/consult">Book a call</a>
   {% else %}<form method="post" action="/checkout"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
+  {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
+  Add a new .com for {{ d.name }}, bought and connected for you (+{{ domain_price|money }}, first year included)</label>{% endif %}
   <button class="btn">Get my website · {{ price|money }}</button></form>{% endif %}
 </div>
 {% if gate != 'consult' %}
 <div class="grid2" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:14px">
   <div class="card"><b>Do it yourself · {{ price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li><li>Your check-up and a 30-day plan as a PDF</li><li>Point your own domain at it</li></ul></div>
+    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
   {% if pro_price %}<div class="card"><b>Done for you · {{ pro_price|money }}</b>
     <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>We connect your domain</li><li>We fix your Google profile: hours, photos, review link and QR code</li><li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
     <form method="post" action="/checkout" style="margin-top:12px"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">

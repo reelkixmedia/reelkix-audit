@@ -206,10 +206,21 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     return eid
 
 
-def alert(subject: str, text: str) -> None:
+def alert(subject: str, text: str, push: str | None = None, click: str | None = None) -> None:
+    """Email the admin; with `push`, also a phone notification on the ntfy topic (hot leads and sales).
+    The push carries only the short `push` line (business name + what happened), never buyer emails."""
     if config.ADMIN_EMAIL:
         try:
             send("alert", config.ADMIN_EMAIL, f"[{config.PRODUCT_NAME}] {subject}", f"<pre>{text}</pre>", text)
+        except Exception:  # noqa: BLE001
+            pass
+    if push and config.NTFY_TOPIC:
+        import requests
+        headers = {"Title": subject.encode("ascii", "replace").decode()[:200], "Tags": "moneybag"}
+        if click:
+            headers["Click"] = click
+        try:
+            requests.post(f"https://ntfy.sh/{config.NTFY_TOPIC}", data=push[:1000].encode("utf-8"), headers=headers, timeout=8)
         except Exception:  # noqa: BLE001
             pass
 
