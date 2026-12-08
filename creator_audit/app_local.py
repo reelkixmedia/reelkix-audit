@@ -93,10 +93,14 @@ def business_preview(token: str, staff: str = ""):
         if local.record_visit(b):  # first visit = hot lead: tell Nikko right away (email + phone push)
             self_serve = (b["source"] or "") == "self_serve"
             what = "built their own free preview" if self_serve else "opened their preview"
+            staff_link = config.link(f"/b/{token}?staff=1")
             emailer.alert(f"{d['name']} {what}", f"{d['name']} ({b['category']}, {b['city']}) {what}.\n"
-                          f"Emails sent so far: {b['emails_sent']}. Preview: {config.link(f'/b/{token}?staff=1')}\n"
-                          f"Admin: {config.link('/admin/local?stage=visited')}",
-                          push=f"{d['name']} ({b['city']}) {what}", click=config.link(f"/b/{token}?staff=1"))
+                          f"Emails sent so far: {b['emails_sent']}. Preview: {staff_link}\n"
+                          f"Admin: {config.admin_link('/admin/local#activity')}",
+                          push=f"{d['name']} ({b['city']}) {what}", click=staff_link, priority="high",
+                          tags="wave" if self_serve else "eyes",
+                          actions=[("See their preview", staff_link),
+                                   ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, price=PRICES["website"],
                          pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None,
@@ -111,6 +115,13 @@ def business_consult(token: str):
     db.ex("UPDATE businesses SET consult_clicked_at=COALESCE(consult_clicked_at, ?), updated_at=?, "
           "stage=CASE WHEN stage NOT IN ('paid','optout') THEN 'consult' ELSE stage END WHERE id=?",
           (db.iso(), db.iso(), b["id"]))
+    if not b["consult_clicked_at"]:  # first click only: a warm lead asking to talk
+        staff_link = config.link(f"/b/{token}?staff=1")
+        emailer.alert(f"Consult clicked: {b['category']} in {b['city']}",
+                      f"They clicked \"book a consult\" on their preview. Look in {config.SUPPORT_EMAIL} for their "
+                      f"message. Preview: {staff_link}",
+                      push=f"Consult clicked: {b['category']} in {b['city']}", click=staff_link, priority="high",
+                      tags="speech_balloon", actions=[("See their preview", staff_link)])
     return RedirectResponse(config.CONSULT_URL or f"mailto:{config.SUPPORT_EMAIL}", status_code=302)
 
 
@@ -194,15 +205,11 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     if buy_domain and not domain:
         return again("Pick the web address you'd like, e.g. yourbusiness.com")
     dom_status = None
-    if buy_domain and domains.enabled():  # their new .com: check it's free, buy it, connect it (paid for at checkout)
+    if buy_domain:  # their new .com (paid for at checkout): bought by hand unless DOMAIN_AUTO_BUY is on
         try:
-            dom_status = domains.buy(domain)
+            dom_status = _new_domain_status(domain)
         except domains.DomainError as e:
             return again(f"We can't get {domain}: {e}. Try another address.")
-        except Exception:  # noqa: BLE001  (Cloudflare down: go live now, finish the domain by hand)
-            dom_status = "manual"
-    elif buy_domain:
-        dom_status = "manual"
     if maps_uri and not maps_uri.startswith("https://"):
         maps_uri = ""
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "site"
@@ -245,8 +252,8 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                     f"Google profile. You'll hear from us within {config.WEBSITE_PRO_DAYS} business days.")
         dom_html = f"<p>{dom_text}</p>"
     elif buy_domain:
-        dom_text = (f"Your new web address {domain} is being set up for you. It usually works within an hour, "
-                    "sometimes up to a day. Nothing for you to do.")
+        dom_text = (f"Your new web address {domain} is being set up for you. It usually works within a day, and we'll "
+                    "email you when it's live. Nothing for you to do.")
         dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
     elif domain:
         dom_text = (f"To show the site on {domain}: at the company where you bought {domain}, add a CNAME record for "
@@ -272,16 +279,85 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
             order_id=order["id"])
     except Exception:  # noqa: BLE001
         pass
-    if pro or domain or notes.strip():
-        todo = {"manual": "BUY/CONNECT IT BY HAND in Cloudflare (no API token, or Cloudflare failed)",
-                "registering": "registration running, connects itself", "connected": "done, connected",
-                "waiting_dns": "added to our host, waits for their CNAME"}.get(dom_status or "", "-")
-        emailer.alert(f"Website setup received ({'done-for-you' if pro else 'DIY'}): {name.strip()}",
-                      f"Site: {link}\nOwner: {owner_email.strip()}\nDomain: {domain or '-'} "
-                      f"({'new .com add-on' if buy_domain else 'their own'}): {todo}\n"
-                      f"Notes: {notes.strip()[:2000] or '-'}\nEdit it and set the domain: {config.link('/admin/local')}",
-                      push=f"Site live: {name.strip()}" + (" - domain needs you" if dom_status == "manual" else ""))
+    todo = {"manual": ("BUY IT BY HAND in Cloudflare and connect it, then tap Approve in Sales" if buy_domain else
+                       "CONNECT IT BY HAND (Pages > reelkix > Custom domains), then tap Approve in Sales"),
+            "registering": "registration running, connects itself", "connected": "done, connected",
+            "waiting_dns": "added to our host, waits for their CNAME"}.get(dom_status or "", "-")
+    sales = config.admin_link("/admin/local#sales")
+    needs_you = dom_status == "manual" or pro
+    emailer.alert(f"Website setup received ({'done-for-you' if pro else 'DIY'}): {name.strip()}",
+                  f"Site: {link}\nOwner: {owner_email.strip()}\nDomain: {domain or '-'} "
+                  f"({'new .com add-on' if buy_domain else 'their own'}): {todo}\n"
+                  f"Notes: {notes.strip()[:2000] or '-'}\nSales (approve / deny the domain): {sales}",
+                  push=f"Site live: {name.strip()}" + (f" - buy {domain} (paid new .com)" if buy_domain and dom_status == "manual"
+                                                       else " - domain needs you" if dom_status == "manual"
+                                                       else " - done-for-you: you build it" if pro else ""),
+                  click=sales, priority="high" if needs_you else "default", tags="rocket",
+                  actions=[("Open sales", sales), ("See the site", link)])
     return RedirectResponse(f"/s/{slug}", status_code=303)
+
+
+def _new_domain_status(domain: str) -> str:
+    """A new .com the buyer paid for. Nikko 2026-12-08: bought by hand ("manual": push + Sales -> Approve) until
+    DOMAIN_AUTO_BUY is switched on; then Cloudflare buys and connects it. Raises DomainError when it can't be had."""
+    if not (config.DOMAIN_AUTO_BUY and domains.enabled()):
+        return "manual"
+    try:
+        return domains.buy(domain)
+    except domains.DomainError:
+        raise
+    except Exception:  # noqa: BLE001  (Cloudflare down: the site goes live now, the domain is finished by hand)
+        return "manual"
+
+
+def _domain_target(tok: str):
+    """A paid new-.com order whose first address we couldn't get: the owner picks another at /site-domain/<tok>."""
+    order = db.q1(_WEB_ORDER, (tok,))
+    site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],)) if order else None
+    if not site or order["addon"] != "domain" or site["domain_status"] != "denied":
+        return None, None, msg("Link not found", f"This link isn't valid any more. Questions? {config.SUPPORT_EMAIL}", 404)
+    return order, site, None
+
+
+def _domain_page(error: str | None, value: str = "", status: int = 200):
+    form = (f'<form method="post"><label for="domain">Your new web address</label>'
+            f'<input id="domain" name="domain" required placeholder="yourbusiness.com" value="{escape(value)}">'
+            f'<p style="margin-top:16px"><button class="btn">Use this address</button></p></form>')
+    err = f'<p style="color:#b91c1c"><b>{escape(error)}</b></p>' if error else ""
+    return _noindex(msg("Pick another web address",
+                        f"{err}<p>The address you picked first wasn't available. Pick another one: it's already paid for, "
+                        "and we buy it and connect it to your site for you.</p>" + form, status))
+
+
+@app.get("/site-domain/{tok}", response_class=HTMLResponse)
+def site_domain_form(tok: str):
+    order, site, err = _domain_target(tok)
+    if err:
+        return err
+    return _domain_page(None, domains.suggest(json.loads(site["content_json"] or "{}").get("name") or ""))
+
+
+@app.post("/site-domain/{tok}", response_class=HTMLResponse)
+def site_domain_submit(tok: str, domain: str = Form(...)):
+    order, site, err = _domain_target(tok)
+    if err:
+        return err
+    dom = domains.clean(domain)
+    if not domains.valid(dom):
+        return _domain_page("The address should look like yourbusiness.com", domain, 400)
+    try:
+        status = _new_domain_status(dom)
+    except domains.DomainError as e:
+        return _domain_page(f"We can't get {dom}: {e}. Try another address.", domain, 400)
+    db.update("sites", site["id"], {"domain": dom, "domain_status": status})
+    name = json.loads(site["content_json"] or "{}").get("name") or "their site"
+    sales = config.admin_link("/admin/local#sales")
+    emailer.alert(f"New web address picked: {dom}", f"{name} picked {dom} after the first one wasn't available.\n"
+                  f"Buy it and connect it, then tap Approve in Sales: {sales}",
+                  push=f"{name} picked {dom}: buy it and connect it", click=sales, priority="high", tags="globe_with_meridians",
+                  actions=[("Open sales", sales)])
+    return _noindex(msg("Thanks!", f"We're setting up <b>{escape(dom)}</b> for your site now. It usually works within a "
+                                   "day, and we'll email you when it's live. Nothing else for you to do."))
 
 
 @app.get("/bp/{tok}.pdf")
@@ -400,6 +476,50 @@ def needs_you() -> dict:
     }
 
 
+def _domain_todo(r: dict, want: str | None) -> str | None:
+    """Where a sale's web address stands: None (none asked for), form (they haven't sent the setup form yet),
+    connected, denied (owner is picking another), needs_you (buy and/or connect it, then Approve)."""
+    if not want and r["addon"] == "domain":
+        return "form" if r["site_status"] != "live" else "denied" if r["domain_status"] == "denied" else None
+    if not want:
+        return None
+    if r["site_status"] != "live":
+        return "form"
+    if r["domain_status"] in ("connected", "denied"):
+        return r["domain_status"]
+    return "needs_you"
+
+
+def sales(limit: int = 30) -> list[dict]:
+    """Everything bought, newest first, with what (if anything) still waits on Nikko."""
+    rows = db.q("SELECT o.id, o.tier, o.price_cents, o.addon, o.email, o.status, o.created_at, o.business_id, "
+                "s.id AS site_id, s.slug, s.status AS site_status, s.plan, s.domain, s.domain_status, s.content_json, "
+                "s.edits_used, b.category, b.city, b.token AS btoken FROM orders o "
+                "LEFT JOIN sites s ON s.order_id=o.id LEFT JOIN businesses b ON b.id=o.business_id "
+                "ORDER BY o.id DESC LIMIT ?", (limit,))
+    out = []
+    for row in rows:
+        r = dict(row)
+        c = json.loads(r["content_json"]) if r["content_json"] else {}
+        name = c.get("name")
+        if not name and r["business_id"] and r["site_status"] != "live":
+            b = db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
+            name = (local.live_details(b) or {}).get("name") if b else None
+        want = r["domain"] or c.get("requested_domain")
+        what = {"website": "Website", "website_pro": "Done-for-you website"}.get(r["tier"], f"Audit ({r['tier']})")
+        out.append({**r, "name": name or (f"{r['category']} in {r['city']}" if r["category"] else "Order " + str(r["id"])),
+                    "what": what + (" + new .com" if r["addon"] == "domain" else ""), "want_domain": want,
+                    "domain_todo": _domain_todo(r, want)})
+    return out
+
+
+def signups(days: int = 14, limit: int = 15) -> list[dict]:
+    """Businesses that built their own free preview or opened ours, newest first."""
+    since = db.iso(db.now() - timedelta(days=days))
+    rows = db.q("SELECT * FROM businesses WHERE first_visit_at>=? ORDER BY first_visit_at DESC LIMIT ?", (since, limit))
+    return [{"b": b, "d": local.live_details(b)} for b in rows]
+
+
 @app.get("/admin/local", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_local(stage: str = "new", page_no: int = 0):
     where = STAGES.get(stage, STAGES["new"])
@@ -407,9 +527,90 @@ def admin_local(stage: str = "new", page_no: int = 0):
                 (page_no * 25,))
     items = [{"b": b, "d": local.live_details(b)} for b in rows[:25]]
     counts = {k: db.q1(f"SELECT COUNT(*) n FROM businesses WHERE stage IN {v}")["n"] for k, v in STAGES.items()}
+    sold = sales()
+    total = db.q1("SELECT COUNT(*) n, COALESCE(SUM(price_cents),0) c FROM orders WHERE status='paid'")
     return page("admin_local.html", rows=items, stage=stage, counts=counts, funnel=local.funnel(), need=needs_you(),
                 sites=db.q("SELECT * FROM sites ORDER BY id DESC LIMIT 50"), page=page_no,
-                page_next=len(rows) > 25)
+                page_next=len(rows) > 25, sales=sold, total=total, signups=signups(),
+                domain_todo_n=sum(s["domain_todo"] == "needs_you" for s in sold))
+
+
+def _sale_site(sid: int):
+    site = db.q1("SELECT * FROM sites WHERE id=?", (sid,))
+    order = db.q1("SELECT * FROM orders WHERE id=?", (site["order_id"],)) if site else None
+    if not site or not order or site["status"] != "live":
+        return None, None, msg("Not found", "Only live sites have a web address to approve.", 404)
+    return site, order, None
+
+
+@app.post("/admin/sales/{sid}/domain-ok", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_domain_ok(sid: int):
+    """Approve: the web address is bought (if it was the paid new .com) and connected. Emails the owner."""
+    site, order, err = _sale_site(sid)
+    if err:
+        return err
+    dom = site["domain"] or json.loads(site["content_json"] or "{}").get("requested_domain")
+    if not dom:
+        return msg("No web address", "This site has no web address to approve.", 400)
+    db.update("sites", sid, {"domain": dom, "domain_status": "connected", "live_at": db.iso()})
+    note = ""
+    if order["email"]:
+        url = f"https://{dom}"
+        try:
+            emailer.send("delivery", order["email"], f"Your web address is live: {dom}",
+                         f'<p>Your website now opens at <a href="{url}">{dom}</a>.</p>'
+                         f"<p>Put {url} as the website on your Google Business Profile so customers find it. "
+                         "If it doesn't open for you yet, give it a few hours.</p>",
+                         f"Your website now opens at {url}\n\nPut it as the website on your Google Business Profile so "
+                         "customers find it. If it doesn't open for you yet, give it a few hours.", order_id=order["id"])
+        except Exception as e:  # noqa: BLE001
+            note = f"<br>The owner email didn't send: {escape(str(e)[:200])}"
+    if note:
+        return msg("Approved", f"{escape(dom)} is marked connected.{note}<br><a href='/admin/local#sales'>Back to sales</a>")
+    return RedirectResponse("/admin/local#sales", status_code=303)
+
+
+@app.post("/admin/sales/{sid}/domain-no", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_domain_no(sid: int):
+    """Deny: we couldn't get the new .com they paid for. They pick another at /site-domain/<tok> (emailed)."""
+    site, order, err = _sale_site(sid)
+    if err:
+        return err
+    if order["addon"] != "domain":
+        return msg("Not a new .com", "Deny is only for the paid new .com add-on. For their own domain, Approve once "
+                   "it's connected.", 400)
+    dom = site["domain"] or json.loads(site["content_json"] or "{}").get("requested_domain") or "that address"
+    db.update("sites", sid, {"domain": None, "domain_status": "denied"})
+    link = config.link(f"/site-domain/{order['upload_token']}")
+    note = ""
+    if order["email"]:
+        try:
+            emailer.send("delivery", order["email"], "Pick another web address for your site",
+                         f"<p>We couldn't get {escape(dom)} for you: it's taken or isn't available at a normal price.</p>"
+                         f'<p>Pick another address here. It\'s already paid for, and we set it up for you: '
+                         f'<a href="{link}">{link}</a></p>',
+                         f"We couldn't get {dom} for you: it's taken or isn't available at a normal price.\n\n"
+                         f"Pick another address here. It's already paid for, and we set it up for you: {link}",
+                         order_id=order["id"])
+        except Exception as e:  # noqa: BLE001
+            note = f"<br>The owner email didn't send: {escape(str(e)[:200])}. Their link: {escape(link)}"
+    else:
+        note = f"<br>No owner email on this order. Their link: {escape(link)}"
+    if note:
+        return msg("Denied", f"{escape(dom)} released.{note}<br><a href='/admin/local#sales'>Back to sales</a>")
+    return RedirectResponse("/admin/local#sales", status_code=303)
+
+
+@app.post("/admin/test-push", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_test_push():
+    if not config.NTFY_TOPIC:
+        return msg("Phone alerts are off", "Set NTFY_TOPIC on Render (and as a GitHub secret for the cron), then "
+                   "subscribe to the same topic in the ntfy app.", 400)
+    sales_link = config.admin_link("/admin/local#activity")
+    ok = emailer.notify("Reelkix test alert", "Phone alerts work. Sign-ups and sales will show up like this.",
+                        click=sales_link, tags="white_check_mark", actions=[("Open sales", sales_link)])
+    return msg("Test sent" if ok else "Push failed",
+               "Check your phone." if ok else "ntfy.sh didn't accept it. Try again in a minute.", 200 if ok else 502)
 
 
 @app.get("/admin/local/wording", response_class=HTMLResponse, dependencies=[Depends(admin)])

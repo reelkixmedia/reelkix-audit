@@ -259,10 +259,21 @@ DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # checkout add-on: a ne
 PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # $49, first year of the .com included (Nikko OK 2026-12-08)
 DOMAIN_MAX_COST_CENTS = _i("DOMAIN_MAX_COST_CENTS", 2500)  # never buy a domain that costs more than this a year
 DOMAIN_AUTO_RENEW = _b("DOMAIN_AUTO_RENEW", True)  # keep customer sites up after year one
+# Nikko 2026-12-08: buy new .coms BY HAND until there are a few sales. A sale pushes to his phone and shows in
+# /admin/local -> Sales, where he approves (bought + connected) or denies (owner picks another address).
+DOMAIN_AUTO_BUY = _b("DOMAIN_AUTO_BUY", False)
 CLOUDFLARE_API_TOKEN = _s("CLOUDFLARE_API_TOKEN")  # Registrar write + Pages edit + DNS edit (domains.py)
 CLOUDFLARE_ACCOUNT_ID = _s("CLOUDFLARE_ACCOUNT_ID")
 CF_PAGES_PROJECT = _s("CF_PAGES_PROJECT", "reelkix")
-NTFY_TOPIC = _s("NTFY_TOPIC")  # phone push for hot leads and sales (ntfy app); blank = email alerts only
+NTFY_TOPIC = _s("NTFY_TOPIC")  # phone push for sign-ups, hot leads and sales (ntfy app); blank = email alerts only
+# The admin pages live on the backend only (reelkix.com doesn't proxy /admin): phone buttons and alert links go here.
+ADMIN_URL = _s("ADMIN_URL", "https://reelkix-audit.onrender.com" if "reelkix.com" in BASE_URL else BASE_URL).rstrip("/")
+
+
+def admin_link(path: str) -> str:
+    return f"{ADMIN_URL}{path}"
+
+
 # Self-serve "free website preview": a business looks itself up (one Places call per lookup)
 SELF_SERVE_ENABLED = _b("SELF_SERVE_ENABLED", True)
 SELF_SERVE_PER_IP_PER_DAY = _i("SELF_SERVE_PER_IP_PER_DAY", 5)

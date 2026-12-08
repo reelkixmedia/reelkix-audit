@@ -7,12 +7,54 @@
 categories: {{ cfg.LOCAL_CATEGORIES|join(', ') }} · cities: {% if cfg.LOCAL_CITIES|length > 12 %}{{ cfg.LOCAL_CITIES|length }} across the US{% else %}{{ cfg.LOCAL_CITIES|join(', ') }}{% endif %} · target: {{ cfg.LOCAL_TARGET }} ·
 gate: {{ cfg.LOCAL_GATE }} ({{ cfg.PRICE_WEBSITE|money }}). Contact is online only: emails a business publishes, or the self-serve preview page.</p>
 
-{% set nothing = not need.held_n and not need.consults and not need.setup and not need.clips_review %}
+<div class="card" id="activity" style="margin:16px 0;border:2px solid {{ '#b91c1c' if domain_todo_n else 'var(--line, #ddd)' }}">
+<h2 style="margin-top:0">Sign-ups and sales</h2>
+<p class="muted" style="font-size:14px;margin-top:0">Phone alerts {% if cfg.NTFY_TOPIC %}<b style="color:#16a34a">on</b>{% else %}<b style="color:#b91c1c">off</b> (NTFY_TOPIC not set){% endif %}:
+every sale, checkout opened, free preview built or opened, consult click and site going live.
+<form method="post" action="/admin/test-push" style="display:inline"><button class="btn small ghost">Send a test alert</button></form></p>
+
+<h3 id="sales" style="margin-bottom:4px">Bought{% if total.n %} · {{ total.n }} sale{{ '' if total.n == 1 else 's' }}, {{ total.c|money }}{% endif %}</h3>
+{% for s in sales %}<div style="border-top:1px solid rgba(148,163,184,.3);padding:10px 0;font-size:15px">
+<b>{{ s.name }}</b> · {{ s.what }} · <b>{{ s.price_cents|money }}</b>{% if s.status != 'paid' %} · <b style="color:#b91c1c">{{ s.status|upper }}</b>{% endif %}
+<span class="muted" style="font-size:13px">· {{ s.created_at|et }}</span><br>
+<span class="muted" style="font-size:13px">{% if s.category %}{{ s.category }} · {{ s.city }} · {% endif %}{{ s.email or 'no email yet' }}
+{% if s.btoken %} · <a href="/b/{{ s.btoken }}?staff=1" target="_blank">their preview</a>{% endif %}</span><br>
+{% if s.site_status == 'live' %}<span style="color:#16a34a">Site live</span>: <a href="/s/{{ s.slug }}" target="_blank">/s/{{ s.slug }}</a> · <a href="/admin/site/{{ s.site_id }}">edit</a> · free changes used {{ s.edits_used or 0 }} of {{ cfg.FREE_EDITS }}{% if s.plan == 'pro' %} · <b>done-for-you: you polish it</b>{% endif %}
+{% elif s.site_id %}Waiting for their details form (the site goes live when they send it){% if s.plan == 'pro' %} · <b>done-for-you</b>{% endif %}
+{% else %}Runs by itself{% endif %}
+{% if s.domain_todo %}<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:{{ 'rgba(220,38,38,.14);border:1px solid rgba(220,38,38,.5)' if s.domain_todo == 'needs_you' else 'rgba(148,163,184,.12)' }}">
+Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span class="muted" style="font-size:13px">({{ 'new .com, paid' if s.addon == 'domain' else ('done-for-you' if s.plan == 'pro' else 'their own domain') }})</span><br>
+{% if s.domain_todo == 'connected' %}<span style="color:#16a34a">Connected, owner emailed</span>
+{% elif s.domain_todo == 'form' %}<span class="muted">They pick it on their details form. You'll get a push.</span>
+{% elif s.domain_todo == 'denied' %}<span class="muted">Waiting for them to pick another address (emailed them a link). You'll get a push.</span>
+{% else %}<b style="color:#f87171">Needs you:</b>
+{% if s.addon == 'domain' %}check it's free and buy it in Cloudflare (Domain Registration → Register), then add it and www to Workers &amp; Pages → reelkix → Custom domains.
+{% elif s.plan == 'pro' %}connect it as part of the build (Workers &amp; Pages → reelkix → Custom domains).
+{% else %}they point www to <code>{{ cfg.CUSTOM_DOMAIN_TARGET }}</code> at their registrar; add it and www to Workers &amp; Pages → reelkix → Custom domains.{% endif %}
+{% if s.domain_status and s.domain_status not in ('manual',) %}<br><span class="muted" style="font-size:13px">Status: {{ s.domain_status }}</span>{% endif %}
+<div style="margin-top:8px"><form method="post" action="/admin/sales/{{ s.site_id }}/domain-ok" style="display:inline"><button class="btn small">Approve: it's connected (emails the owner)</button></form>
+{% if s.addon == 'domain' %}<form method="post" action="/admin/sales/{{ s.site_id }}/domain-no" style="display:inline"><button class="btn small ghost">Deny: can't get it (owner picks another)</button></form>{% endif %}</div>
+{% endif %}</div>{% endif %}
+</div>{% else %}<p class="muted">No sales yet. When one comes in it shows here and on your phone.</p>{% endfor %}
+
+<h3 style="margin-bottom:4px">Signed up or opened a preview <span class="muted" style="font-size:14px;font-weight:400">(last 14 days)</span></h3>
+{% for r in signups %}<div style="border-top:1px solid rgba(148,163,184,.3);padding:8px 0;font-size:15px">
+<b>{{ r.d.name if r.d else r.b.category ~ ' in ' ~ r.b.city }}</b> · {{ 'built their own free preview' if r.b.source == 'self_serve' else 'opened our email preview' }}
+<span class="muted" style="font-size:13px">· {{ r.b.first_visit_at|et }}</span><br>
+<span class="muted" style="font-size:13px">{{ r.b.category }} · {{ r.b.city }}{% if r.d and r.d.phone %} · {{ r.d.phone }}{% endif %} · {{ r.b.visits or 1 }} visit{{ '' if (r.b.visits or 1) == 1 else 's' }} · now: {{ r.b.stage }}{% if r.b.consult_clicked_at %} · clicked consult{% endif %}</span>
+· <a href="/b/{{ r.b.token }}?staff=1" target="_blank" style="font-size:13px">their preview</a>
+</div>{% else %}<p class="muted">Nobody yet in the last 14 days.</p>{% endfor %}
+</div>
+
+{% set nothing = not need.held_n and not need.consults and not need.setup and not need.clips_review and not domain_todo_n %}
 <div class="card" style="border:2px solid {{ '#16a34a' if nothing else '#b91c1c' }};margin:16px 0">
 <h2 style="margin-top:0">Needs you {% if nothing %}<span style="color:#16a34a">· nothing right now</span>{% endif %}</h2>
 <p class="muted" style="font-size:14px;margin-top:0">Local pitches and follow-ups send by themselves
 ({% if need.auto %}<b>auto-send on</b>{% else %}<b style="color:#b91c1c">auto-send paused</b>{% endif %},
 {{ need.sent_today }} of {{ need.cap }} sent today). Only the items below wait on you; the rest of this page is for reference.</p>
+
+{% if domain_todo_n %}<h3>Web addresses to set up ({{ domain_todo_n }})</h3>
+<p style="font-size:14px">Bought sites whose address waits on you: Approve or Deny each one in <a href="#sales">Sign-ups and sales → Bought</a> above.</p>{% endif %}
 
 {% if need.held_n %}<h3>1. Held for wording ({{ need.held_n }})</h3>
 <p class="muted" style="font-size:14px">The automatic check didn't like something in these previews, so they won't send.

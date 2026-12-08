@@ -600,6 +600,109 @@ def test_engine_fixes_2026_12_08():
     assert emailer.alert  # (kept for the ntfy check above)
 
 
+def test_sales_and_phone_alerts_2026_12_08():
+    """Nikko 2026-12-08: a phone push for every sign-up and sale (with buttons), a "Sign-ups and sales" section on
+    /admin/local, and Approve / Deny for the paid new .com, which is bought by hand for now (no auto-buy)."""
+    from unittest import mock
+    from creator_audit import app_local, domains
+    from creator_audit.app import et
+    c = TestClient(app)
+    pushes = []
+
+    def grab(url, **kw):
+        pushes.append({"url": url, "line": kw["data"].decode(), **kw["headers"]})
+        return type("R", (), {"status_code": 200})()
+    push_on = lambda: (mock.patch.object(config, "NTFY_TOPIC", "rk-test"),  # noqa: E731
+                       mock.patch("requests.post", side_effect=grab))
+
+    # the sale from test_engine_fixes: DIY website + paid new .com, live, address still to buy by hand
+    site = db.q1("SELECT s.* FROM sites s JOIN orders o ON o.id=s.order_id WHERE o.addon='domain' ORDER BY s.id DESC LIMIT 1")
+    order = db.q1("SELECT * FROM orders WHERE id=?", (site["order_id"],))
+    assert site["domain_status"] == "manual" and site["domain"] == "my-new-shop.com"
+    assert c.get("/admin/local").status_code == 401
+    pg = c.get("/admin/local", auth=AUTH).text
+    assert 'id="activity"' in pg and 'id="sales"' in pg and "Sign-ups and sales" in pg
+    sec = pg[pg.index('id="activity"'):pg.index("<h3", pg.index('id="sales"') + 10)]
+    for want in ("my-new-shop.com", "new .com, paid", "Needs you:"):
+        assert want in sec, (want, sec)
+    todo_n = lambda html: int((__import__("re").search(r"Web addresses to set up \((\d+)\)", html) or [0, 0])[1])  # noqa: E731
+    before = todo_n(pg)
+    assert before >= 1
+    assert f'/admin/sales/{site["id"]}/domain-ok' in pg and f'/admin/sales/{site["id"]}/domain-no' in pg
+    assert "opened our email preview" in pg and "Phone alerts" in pg and "$298" in pg
+
+    # test alert button: off without a topic; on -> one push with an "Open sales" button to the admin
+    assert c.post("/admin/test-push", auth=AUTH).status_code == 400
+    p1, p2 = push_on()
+    with p1, p2:
+        assert c.post("/admin/test-push", auth=AUTH).status_code == 200
+    assert pushes[-1]["url"] == "https://ntfy.sh/rk-test" and pushes[-1]["Actions"].startswith("view, Open sales, http")
+    assert "/admin/local#activity" in pushes[-1]["Actions"]
+
+    # Deny: address released, owner emailed a link to pick another (already paid for)
+    r = c.post(f"/admin/sales/{site['id']}/domain-no", auth=AUTH, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin/local#sales"
+    row = db.q1("SELECT * FROM sites WHERE id=?", (site["id"],))
+    assert row["domain"] is None and row["domain_status"] == "denied"
+    mail = sorted(config.OUTBOX_DIR.glob("*delivery*"))[-1].read_text()
+    tok = order["upload_token"]
+    assert "Pick another web address" in mail and f"/site-domain/{tok}" in mail and "my-new-shop.com" in mail
+    assert c.get("/site-host/my-new-shop.com").status_code == 404
+    assert "Waiting for them to pick another address" in c.get("/admin/local", auth=AUTH).text
+
+    # owner picks another address: bad one refused, good one -> push to Nikko, back to "needs you"
+    form = c.get(f"/site-domain/{tok}")
+    assert form.status_code == 200 and "Pick another web address" in form.text and ".com" in form.text
+    assert c.post(f"/site-domain/{tok}", data={"domain": "not a domain"}).status_code == 400
+    p1, p2 = push_on()
+    with p1, p2:
+        done = c.post(f"/site-domain/{tok}", data={"domain": "Second-Shop.com"})
+    assert done.status_code == 200 and "second-shop.com" in done.text
+    assert "picked second-shop.com" in pushes[-1]["line"] and pushes[-1]["Priority"] == "high"
+    row = db.q1("SELECT * FROM sites WHERE id=?", (site["id"],))
+    assert row["domain"] == "second-shop.com" and row["domain_status"] == "manual"
+    assert c.get(f"/site-domain/{tok}").status_code == 404  # one pick per denial
+    assert c.get("/site-domain/nope").status_code == 404
+
+    # Approve: connected, owner emailed the address, the host serves their site
+    r = c.post(f"/admin/sales/{site['id']}/domain-ok", auth=AUTH, follow_redirects=False)
+    assert r.status_code == 303
+    assert db.q1("SELECT domain_status FROM sites WHERE id=?", (site["id"],))["domain_status"] == "connected"
+    mail = sorted(config.OUTBOX_DIR.glob("*delivery*"))[-1].read_text()
+    assert "Your web address is live: second-shop.com" in mail and "https://second-shop.com" in mail
+    assert "Site by" in c.get("/site-host/second-shop.com").text
+    pg = c.get("/admin/local", auth=AUTH).text
+    assert "Connected, owner emailed" in pg and todo_n(pg) == before - 1
+    assert c.post("/admin/sales/999999/domain-ok", auth=AUTH).status_code == 404
+    plain = db.q1("SELECT s.id FROM sites s JOIN orders o ON o.id=s.order_id WHERE s.status='live' AND o.addon IS NULL LIMIT 1")
+    assert plain and c.post(f"/admin/sales/{plain['id']}/domain-no", auth=AUTH).status_code == 400
+
+    # no auto-buy yet, even with a Cloudflare token: nothing is called, it waits for Nikko
+    with mock.patch.object(config, "CLOUDFLARE_API_TOKEN", "t"), mock.patch.object(config, "CLOUDFLARE_ACCOUNT_ID", "a"), \
+            mock.patch("requests.request", side_effect=AssertionError("Cloudflare called")):
+        assert domains.enabled() and not config.DOMAIN_AUTO_BUY
+        assert app_local._new_domain_status("anything-new.com") == "manual"
+
+    # a new sale: checkout opened (high) + SOLD (urgent), each with buttons; consult click pushes once
+    b = db.q1("SELECT * FROM businesses WHERE stage IN ('built','contact_found','approved','contacted','visited') "
+              "AND paid_at IS NULL ORDER BY id LIMIT 1")
+    p1, p2 = push_on()
+    with p1, p2:
+        assert c.get(f"/b/{b['token']}/consult", follow_redirects=False).status_code == 302
+        assert c.get(f"/b/{b['token']}/consult", follow_redirects=False).status_code == 302
+        n = len(pushes)
+        r = c.post("/checkout", data={"tier": "website", "ref": b["token"], "email": "new@shop.test"}, follow_redirects=False)
+        assert r.status_code == 303
+    consult = [p for p in pushes if p["line"].startswith("Consult clicked")]
+    assert len(consult) == 1 and "See their preview" in consult[0]["Actions"]
+    opened, sold = pushes[n], pushes[n + 1]
+    assert opened["line"].startswith("Checkout opened") and opened["Priority"] == "high"
+    assert sold["line"].startswith("SOLD: website") and sold["Priority"] == "urgent" and "Open sales" in sold["Actions"]
+    assert all("new@shop.test" not in p["line"] for p in pushes)
+    assert "Waiting for their details form" in c.get("/admin/local", auth=AUTH).text
+    assert et("2026-12-08T17:51:00+00:00") == "Dec 8, 12:51 PM"
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -608,4 +711,5 @@ if __name__ == "__main__":
     test_self_serve_preview()
     test_contact_finding()
     test_engine_fixes_2026_12_08()
+    test_sales_and_phone_alerts_2026_12_08()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

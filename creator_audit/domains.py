@@ -156,7 +156,9 @@ def finish_pending() -> dict:
             out["connected"] += 1
         except Exception as e:  # noqa: BLE001
             db.update("sites", s["id"], {"domain_status": f"failed: {str(e)[:150]}"})
-            emailer.alert(f"Domain needs you: {s['domain']}", f"Site {s['slug']}: {e}\nFix it in Cloudflare, then set the "
-                          f"domain status in /admin/site/{s['id']}.", push=f"Domain needs you: {s['domain']}")
+            sales = config.admin_link("/admin/local#sales")
+            emailer.alert(f"Domain needs you: {s['domain']}", f"Site {s['slug']}: {e}\nFix it in Cloudflare, then "
+                          f"Approve or Deny it in Sales: {sales}", push=f"Domain needs you: {s['domain']}",
+                          click=sales, priority="high", tags="warning", actions=[("Open sales", sales)])
             out["failed"] += 1
     return out

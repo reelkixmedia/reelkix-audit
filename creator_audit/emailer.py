@@ -206,23 +206,41 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     return eid
 
 
-def alert(subject: str, text: str, push: str | None = None, click: str | None = None) -> None:
-    """Email the admin; with `push`, also a phone notification on the ntfy topic (hot leads and sales).
-    The push carries only the short `push` line (business name + what happened), never buyer emails."""
+def alert(subject: str, text: str, push: str | None = None, click: str | None = None, *, priority: str = "default",
+          tags: str = "bell", actions: list[tuple[str, str]] | None = None) -> None:
+    """Email the admin; with `push`, also a phone notification on the ntfy topic (sign-ups, hot leads, sales).
+    The push carries only the short `push` line (business name + what happened), never buyer emails.
+    priority: min | low | default | high | urgent. actions: up to 3 (label, url) buttons on the notification."""
     if config.ADMIN_EMAIL:
         try:
             send("alert", config.ADMIN_EMAIL, f"[{config.PRODUCT_NAME}] {subject}", f"<pre>{text}</pre>", text)
         except Exception:  # noqa: BLE001
             pass
-    if push and config.NTFY_TOPIC:
-        import requests
-        headers = {"Title": subject.encode("ascii", "replace").decode()[:200], "Tags": "moneybag"}
-        if click:
-            headers["Click"] = click
-        try:
-            requests.post(f"https://ntfy.sh/{config.NTFY_TOPIC}", data=push[:1000].encode("utf-8"), headers=headers, timeout=8)
-        except Exception:  # noqa: BLE001
-            pass
+    if push:
+        notify(subject, push, click=click, priority=priority, tags=tags, actions=actions)
+
+
+def notify(title: str, line: str, *, click: str | None = None, priority: str = "default", tags: str = "bell",
+           actions: list[tuple[str, str]] | None = None) -> bool:
+    """Phone push through ntfy.sh (free; the ntfy app subscribed to NTFY_TOPIC). False when off or it failed."""
+    if not config.NTFY_TOPIC:
+        return False
+    import requests
+
+    def ascii_(s: str) -> str:
+        return s.encode("ascii", "replace").decode()
+    headers = {"Title": ascii_(title)[:200], "Tags": tags, "Priority": priority}
+    if click:
+        headers["Click"] = click
+    if actions:  # ntfy "view" buttons: label, url (commas/semicolons would break the header format)
+        headers["Actions"] = "; ".join(f"view, {ascii_(re.sub(r'[,;]', ' ', label))}, {url}, clear=true"
+                                       for label, url in actions[:3])
+    try:
+        r = requests.post(f"https://ntfy.sh/{config.NTFY_TOPIC}", data=line[:1000].encode("utf-8"), headers=headers,
+                          timeout=8)
+        return r.status_code == 200
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ------------------------------------------------------------------ bounces + complaints (Resend webhook)

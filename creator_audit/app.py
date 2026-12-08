@@ -45,6 +45,25 @@ def money(cents: int) -> str:
 env.filters["money"] = money
 
 
+def et(iso_s: str | None) -> str:
+    """A stored UTC timestamp as Nikko's local time, e.g. "Dec 8, 12:51 PM"."""
+    from datetime import timedelta, timezone
+    dt = db.parse_iso(iso_s) if iso_s else None
+    if not dt:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        dt = dt.astimezone(ZoneInfo("America/New_York"))
+    except Exception:  # noqa: BLE001  (no tz database on this machine: plain EST)
+        dt = dt.astimezone(timezone(timedelta(hours=-5)))
+    return dt.strftime("%b %d, %I:%M %p").replace(" 0", " ")
+
+
+env.filters["et"] = et
+
+
 # ------------------------------------------------------------------ public pages
 @app.get("/", include_in_schema=False)
 def root():
@@ -93,8 +112,11 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
             raise HTTPException(400, "Unknown product")
         what = f"{b['category']} in {b['city']}"
         emailer.alert(f"Checkout opened: {what}", f"A business opened the {money(PRICES[tier] + _addon_cents(addon))} "
-                      f"checkout ({tier}{' + domain' if addon else ''}). Admin: {config.link('/admin/local?stage=visited')}",
-                      push=f"Checkout opened: {what} ({money(PRICES[tier] + _addon_cents(addon))})")
+                      f"checkout ({tier}{' + domain' if addon else ''}). Admin: {config.admin_link('/admin/local#activity')}",
+                      push=f"Checkout opened: {what} ({money(PRICES[tier] + _addon_cents(addon))})",
+                      click=config.link(f"/b/{ref}?staff=1"), priority="high", tags="shopping_cart",
+                      actions=[("See their preview", config.link(f"/b/{ref}?staff=1")),
+                               ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     if config.DEV_CHECKOUT:
         sid = "dev_" + db.token(12)
         dest = fulfill(sid, tier, email or None, ref, addon)
@@ -157,6 +179,12 @@ def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str 
     if teaser:
         outreach.advance(teaser["id"], "paid", "paid_at")
     order = db.q1("SELECT * FROM orders WHERE id=?", (oid,))
+    from . import emailer
+    sales = config.admin_link("/admin/local#sales")
+    emailer.alert(f"{config.PRODUCT_NAME} sold: {TIER_NAMES.get(tier, tier)}",
+                  f"Order {oid}, {money(PRICES[tier])}, buyer {email or 'no email'}. Runs by itself. {sales}",
+                  push=f"SOLD: {config.PRODUCT_NAME} {TIER_NAMES.get(tier, tier)} ({money(PRICES[tier])})",
+                  click=sales, priority="urgent", tags="moneybag,tada", actions=[("Open sales", sales)])
     if tier == "unlock":
         db.insert("jobs", {"kind": "unlock", "tier": "unlock", "order_id": oid, "teaser_id": teaser["id"],
                            "channel_id": teaser["channel_id"], "channel_title": teaser["channel_title"], "email": email,
@@ -201,17 +229,21 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
             pass
     what = f"{b['category']} in {b['city']}" if b else "business"
     total = money(PRICES[tier] + _addon_cents(addon))
+    sales = config.admin_link("/admin/local#sales")
+    sold = dict(click=sales, priority="urgent", tags="moneybag,tada", actions=[("Open sales", sales)])
     if pro:
         emailer.alert(f"Done-for-you website sold ({what})",
                       f"Order {oid}, {total}, buyer {email or 'no email'}.\n"
                       f"Promised within {config.WEBSITE_PRO_DAYS} business days. Setup link: {link}\n"
-                      f"Their answers arrive at that link; edit the site and set their domain in /admin/local.",
-                      push=f"SOLD: done-for-you website, {what} ({total})")
+                      f"Their answers arrive at that link; edit the site and set their domain: {sales}",
+                      push=f"SOLD: done-for-you website, {what} ({total})", **sold)
     else:
         emailer.alert(f"Website sold ({what})",
                       f"Order {oid}, {total}{' incl. new .com + setup' if addon else ''}, buyer {email or 'no email'}.\n"
-                      "Nothing to do: they confirm their details and the site goes live by itself.",
-                      push=f"SOLD: website, {what} ({total})")
+                      + ("They pick their new web address on the setup form; you get a push with it. Buy and connect "
+                         f"it, then tap Approve in Sales: {sales}" if addon else
+                         "Nothing to do: they confirm their details and the site goes live by itself."),
+                      push=f"SOLD: website, {what} ({total})" + (" + new .com" if addon else ""), **sold)
     return _after_payment(order)
 
 
