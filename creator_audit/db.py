@@ -484,6 +484,8 @@ MIGRATIONS = [
     "ALTER TABLE sites ADD COLUMN edits_used INTEGER DEFAULT 0",  # free rounds of changes the owner has used
     "ALTER TABLE sites ADD COLUMN domain_status TEXT",  # registering | connected | waiting_dns | manual | failed: <why>
     "ALTER TABLE orders ADD COLUMN addon TEXT",  # domain = a new .com bought and connected for them
+    # NULL with emails sent = emailed before the $50 email offer existed: their emails said $249, so that holds
+    "ALTER TABLE businesses ADD COLUMN offer_ends_at TEXT",  # end of the $50-off email offer (stated in every email)
 ]
 
 

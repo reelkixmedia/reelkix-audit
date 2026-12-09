@@ -16,7 +16,8 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 .frame{border:1px solid var(--line);border-radius:14px;overflow:hidden;height:560px;background:#fff}
 .frame iframe{width:100%;height:100%;border:0}
 .buy{position:sticky;bottom:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
-@media (max-width:600px){.buy{padding:12px 14px;bottom:8px}.buy .muted{display:none}.buy form,.buy .btn{width:100%}}
+.offer{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:10px;background:rgba(22,163,74,.15);color:#16a34a;font-size:13px;font-weight:700}
+@media (max-width:600px){.buy{padding:12px 14px;bottom:8px}.buy .muted{display:none}.buy form,.buy .btn{width:100%}.buy .offer{margin-top:4px;font-size:12px;padding:2px 8px}}
 </style>
 {% endblock %}
 {% block logo %}<a class="logo" href="{{ cfg.SITE_URL }}/">REELKIX<small>Websites</small></a>{% endblock %}
@@ -59,19 +60,20 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 
 <div class="card buy">
   <div><b>Make this site yours</b><br><span class="muted" style="font-size:14px">
-  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{{ price|money }} one-time, no monthly fee. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span></div>
+  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }} one-time, no monthly fee{% if cfg.DOMAIN_INCLUDED %}, with your web address included and set up for you{% endif %}. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span>
+  {% if offer and gate != 'consult' %}<br><span class="offer">{{ offer.cents|money }} off from our email{% if offer_until %}, until {{ offer_until }}{% endif %}</span>{% endif %}</div>
   {% if gate == 'consult' %}<a class="btn" href="/b/{{ b.token }}/consult">Book a call</a>
   {% else %}<form method="post" action="/checkout"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
   {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
   Add a new .com for {{ d.name }}, bought and connected for you (+{{ domain_price|money }}, first year included)</label>{% endif %}
-  <button class="btn">Get my website · {{ price|money }}</button></form>{% endif %}
+  <button class="btn">Get my website · {% if offer %}<s style="opacity:.55">{{ full_price|money }}</s> {% endif %}{{ price|money }}</button></form>{% endif %}
 </div>
 {% if gate != 'consult' %}
 <div class="grid2" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:14px">
-  <div class="card"><b>Do it yourself · {{ price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
+  <div class="card"><b>{{ 'Website + web address' if cfg.DOMAIN_INCLUDED else 'Do it yourself' }} · {% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }}</b>
+    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if cfg.DOMAIN_INCLUDED %}Your web address set up for you: a new .com (first year included) or yours{% elif domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
   {% if pro_price %}<div class="card"><b>Done for you · {{ pro_price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>We connect your domain</li><li>We fix your Google profile: hours, photos, review link and QR code</li><li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
+    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>{{ 'Your web address set up: a new .com or yours' if cfg.DOMAIN_INCLUDED else 'We connect your domain' }}</li><li>We fix your Google profile: hours, photos, review link and QR code</li><li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
     <form method="post" action="/checkout" style="margin-top:12px"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">
     <button class="btn ghost">Do it for me · {{ pro_price|money }}</button></form></div>{% endif %}
 </div>

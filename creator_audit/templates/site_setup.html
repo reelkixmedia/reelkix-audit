@@ -23,7 +23,11 @@
   <label for="city">City</label><input id="city" name="city" value="{{ f.city or '' }}">
   <label for="maps_uri">Google Maps link</label><input id="maps_uri" name="maps_uri" value="{{ f.maps_uri or '' }}">
   <label for="hours">Hours (one day per line, e.g. "Monday: 9 AM – 6 PM")</label><textarea id="hours" name="hours" rows="7">{{ f.hours or '' }}</textarea>
-  {% if buy_domain %}<label for="domain">Your new web address (we buy it and connect it, first year included)</label><input id="domain" name="domain" required value="{{ f.domain or '' }}" placeholder="yourbusiness.com">
+  {% if choose %}<fieldset style="border:0;padding:0;margin:14px 0 0"><legend style="font-weight:600;margin-bottom:6px">Your web address (included, we set it up for you)</legend>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="dkind" value="new" style="width:auto;margin:0"{% if f.dkind != 'own' %} checked{% endif %}> Get me a new one: we buy it and connect it (first year included)</label>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="dkind" value="own" style="width:auto;margin:0"{% if f.dkind == 'own' %} checked{% endif %}> I already have one: put the site on it</label></fieldset>
+  <label for="domain">The address (e.g. yourbusiness.com)</label><input id="domain" name="domain" value="{{ f.domain or '' }}" placeholder="yourbusiness.com">
+  {% elif buy_domain %}<label for="domain">Your new web address (we buy it and connect it, first year included)</label><input id="domain" name="domain" required value="{{ f.domain or '' }}" placeholder="yourbusiness.com">
   {% elif not edit %}<label for="domain">Your own domain, if you have one (optional, e.g. yourbusiness.com)</label><input id="domain" name="domain" value="{{ f.domain or '' }}">{% endif %}
   {% if pro %}<label for="notes">Anything else? Links to your logo and photos, special offers, things to mention</label><textarea id="notes" name="notes" rows="4">{{ f.notes or '' }}</textarea>{% endif %}
   {% if not edit %}<label for="owner_email">Your email (for the confirmation, not shown)</label><input id="owner_email" name="owner_email" type="email" required value="{{ f.owner_email or '' }}">{% endif %}

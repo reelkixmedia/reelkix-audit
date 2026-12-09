@@ -234,7 +234,9 @@ LOCAL_AUTO_SEND = _b("LOCAL_AUTO_SEND", True)  # false = scheduled passes send n
 LOCAL_SCAN_HOUR = _i("LOCAL_SCAN_HOUR", 7)
 LOCAL_GATE = _s("LOCAL_GATE", "paywall")  # paywall ($ site) | consult (book-a-call button)
 CONSULT_URL = _s("CONSULT_URL", "")
-PRICE_WEBSITE = _i("PRICE_WEBSITE_CENTS", 24900)  # $249 DIY site (owner fills the setup form), decided 2026-11-22
+# Nikko 2026-12-08: $299 now includes their web address (a new .com bought for them, first year included, or their
+# own connected) and our setup; businesses we email get $50 off (EMAIL_OFFER_CENTS), so $249 = the old price + the .com.
+PRICE_WEBSITE = _i("PRICE_WEBSITE_CENTS", 29900)  # was $249 (2026-11-22) + a $49 .com add-on
 # Done-for-you: we write the copy, pick photos, connect their domain and tidy their Google profile (about 3x DIY)
 PRICE_WEBSITE_PRO = _i("PRICE_WEBSITE_PRO_CENTS", 74900)
 WEBSITE_PRO_ENABLED = _b("WEBSITE_PRO_ENABLED", True)
@@ -255,7 +257,10 @@ CUSTOM_DOMAIN_TARGET = _s("CUSTOM_DOMAIN_TARGET", "reelkix.pages.dev")  # CNAME 
 LOCAL_VISITOR_FOLLOWUP = _b("LOCAL_VISITOR_FOLLOWUP", True)  # one "how it goes live" email after a preview visit (Nikko OK 2026-12-08)
 VISITOR_FOLLOWUP_HOURS = _i("VISITOR_FOLLOWUP_HOURS", 20)  # wait this long after the first visit
 FREE_EDITS = _i("FREE_EDITS", 1)  # rounds of changes a website buyer makes themselves after launch (/site-edit/)
-DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # checkout add-on: a new .com bought + connected for them
+DOMAIN_INCLUDED = _b("DOMAIN_INCLUDED", True)  # the price includes the web address: they pick new .com or their own on the setup form
+EMAIL_OFFER_CENTS = _i("EMAIL_OFFER_CENTS", 5000)  # $50 off the DIY site for businesses we emailed (0 = off)
+EMAIL_OFFER_DAYS = _i("EMAIL_OFFER_DAYS", 10)  # runs this long after the first email; every email states the real end day
+DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # old checkout add-on (+$49); unused while DOMAIN_INCLUDED is on
 PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # $49, first year of the .com included (Nikko OK 2026-12-08)
 DOMAIN_MAX_COST_CENTS = _i("DOMAIN_MAX_COST_CENTS", 2500)  # never buy a domain that costs more than this a year
 DOMAIN_AUTO_RENEW = _b("DOMAIN_AUTO_RENEW", True)  # keep customer sites up after year one

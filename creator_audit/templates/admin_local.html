@@ -5,7 +5,7 @@
 <h1>Local businesses</h1>
 <p class="muted">Scanner runs daily at {{ cfg.LOCAL_SCAN_HOUR }}:00, {{ cfg.LOCAL_SEARCHES_PER_DAY }} searches/day ·
 categories: {{ cfg.LOCAL_CATEGORIES|join(', ') }} · cities: {% if cfg.LOCAL_CITIES|length > 12 %}{{ cfg.LOCAL_CITIES|length }} across the US{% else %}{{ cfg.LOCAL_CITIES|join(', ') }}{% endif %} · target: {{ cfg.LOCAL_TARGET }} ·
-gate: {{ cfg.LOCAL_GATE }} ({{ cfg.PRICE_WEBSITE|money }}). Contact is online only: emails a business publishes, or the self-serve preview page.</p>
+gate: {{ cfg.LOCAL_GATE }} ({{ cfg.PRICE_WEBSITE|money }}{% if cfg.EMAIL_OFFER_CENTS %}, {{ cfg.EMAIL_OFFER_CENTS|money }} off from our emails{% endif %}{% if cfg.DOMAIN_INCLUDED %}, web address included{% endif %}). Contact is online only: emails a business publishes, or the self-serve preview page.</p>
 
 <div class="card" id="activity" style="margin:16px 0;border:2px solid {{ '#b91c1c' if domain_todo_n else 'var(--line, #ddd)' }}">
 <h2 style="margin-top:0">Sign-ups and sales</h2>
@@ -23,7 +23,7 @@ every sale, checkout opened, free preview built or opened, consult click and sit
 {% elif s.site_id %}Waiting for their details form (the site goes live when they send it){% if s.plan == 'pro' %} · <b>done-for-you</b>{% endif %}
 {% else %}Runs by itself{% endif %}
 {% if s.domain_todo %}<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:{{ 'rgba(220,38,38,.14);border:1px solid rgba(220,38,38,.5)' if s.domain_todo == 'needs_you' else 'rgba(148,163,184,.12)' }}">
-Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span class="muted" style="font-size:13px">({{ 'new .com, paid' if s.addon == 'domain' else ('done-for-you' if s.plan == 'pro' else 'their own domain') }})</span><br>
+Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span class="muted" style="font-size:13px">({{ 'new .com, we buy it' if s.addon == 'domain' else ('done-for-you' if s.plan == 'pro' else 'their own domain') }})</span><br>
 {% if s.domain_todo == 'connected' %}<span style="color:#16a34a">Connected, owner emailed</span>
 {% elif s.domain_todo == 'form' %}<span class="muted">They pick it on their details form. You'll get a push.</span>
 {% elif s.domain_todo == 'denied' %}<span class="muted">Waiting for them to pick another address (emailed them a link). You'll get a push.</span>

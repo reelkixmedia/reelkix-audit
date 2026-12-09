@@ -1,6 +1,7 @@
 """Local Business Scanner: Google Places -> no-website businesses -> mini audit + mock homepage
 -> email (contact found by a person or lead source) or the self-serve preview page (the business
-looks itself up) -> preview visit -> website purchase ($249 DIY or $749 done-for-you, or consult) -> owner fills setup form
+looks itself up) -> preview visit -> website purchase ($299 with their web address, $249 from our email, or $749
+done-for-you, or consult) -> owner fills setup form
 -> site goes live (static copy on Netlify) + check-up PDF with a 30-day plan.
 
 Online only (owner decision 2026-11-16): no postcards, no texts, no calls.
@@ -18,7 +19,7 @@ import logging
 import random
 import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import config, contactfind, copywriter, db, emailer, places, sitecheck
 
@@ -675,16 +676,72 @@ def _take_down(b) -> str:
     return f"on {t:%A, %B} {t.day}"
 
 
+def _col(row, key: str):
+    """row[key], or None when the row has no such column (test doubles, rows read before a migration)."""
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return None
+
+
+def _offer_end(days: int) -> datetime:
+    """End of the calendar day `days` from now, held until midnight in California so no US time zone loses it."""
+    d = (db.now() + timedelta(days=days)).date()
+    return datetime(d.year, d.month, d.day, 7, 59, tzinfo=timezone.utc) + timedelta(days=1)
+
+
+def offer_day(t: datetime) -> str:
+    """The day an offer ends, as 'Friday, December 18'."""
+    t = t - timedelta(hours=8)
+    return f"{t:%A, %B} {t.day}"
+
+
+def email_offer(b) -> dict | None:
+    """$50 off the website for a business we emailed (Nikko 2026-12-08): {"cents", "ends"}, ends None = no end.
+    Businesses first emailed before the offer existed were told $249 with no end date, so for them it never ends."""
+    if not config.EMAIL_OFFER_CENTS or not _col(b, "emails_sent") or _col(b, "paid_at"):
+        return None
+    ends = db.parse_iso(_col(b, "offer_ends_at"))
+    if ends is None:
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None}
+    return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends} if ends > db.now() else None
+
+
+def _offer_for_email(b, first: bool) -> dict | None:
+    """The offer an email about to go out states. The first email starts it (EMAIL_OFFER_DAYS); a later email whose
+    end day is under 2 days away (or gone) moves it 3 days out, so every date we put in an email is one we honour."""
+    if not config.EMAIL_OFFER_CENTS:
+        return None
+    if first:
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": _offer_end(config.EMAIL_OFFER_DAYS)}
+    ends = db.parse_iso(_col(b, "offer_ends_at"))
+    if ends is None:  # emailed before the offer existed: their $249 has no end date
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None}
+    if ends < db.now() + timedelta(days=2):
+        ends = _offer_end(3)
+    return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends}
+
+
+def _price_now(offer: dict | None) -> int:
+    return (config.PRICE_WEBSITE - (offer["cents"] if offer else 0)) // 100
+
+
 def _compose(paras: list[str], link: str) -> tuple[str, str]:
     """Paragraphs -> (html, text). The paragraph that is exactly the link becomes a plain clickable link."""
     html = "".join(f"<p><a href='{link}'>{link}</a></p>" if p == link else f"<p>{_h(p)}</p>" for p in paras)
     return html.replace("'", '"'), "\n\n".join(paras)
 
 
-def _pitch(b, d: dict, ctx: dict, step: int) -> tuple[str, list[str]]:
+def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None) -> tuple[str, list[str]]:
+    """2026-12-08 (Nikko): the price includes their web address + our setup (DOMAIN_INCLUDED), and the emails carry
+    the $50-off email offer with its real end day: $299 list, $249 from our email."""
     link = config.link(f"/b/{b['token']}")
     name = d["name"]
-    price, pro = config.PRICE_WEBSITE // 100, config.PRICE_WEBSITE_PRO // 100
+    price, pro, full = _price_now(offer), config.PRICE_WEBSITE_PRO // 100, config.PRICE_WEBSITE // 100
+    web = config.DOMAIN_INCLUDED
+    ends = offer["ends"] if offer else None
+    tail = f" (${offer['cents'] // 100} off our ${full} price until {offer_day(ends)})" if ends else ""
+    runs = f" The ${price} price runs until {offer_day(ends)}." if ends else ""
     site = ctx.get("site")
     if site:  # they have a website: one thing a phone visitor runs into, then the rebuilt version
         domain = site.get("domain", "your website").removeprefix("www.")
@@ -696,11 +753,12 @@ def _pitch(b, d: dict, ctx: dict, step: int) -> tuple[str, list[str]]:
             [f"Hi {name} team,", fact,
              "So I rebuilt it with your own details: quick on phones, with a tap-to-call button on every screen. "
              "It's private:", link,
-             f"${price} one time to put it live, no monthly fee, or ${pro} and we do all of it for you. Worth a look?",
+             (f"It's ${price} to put it live on {domain}, set up for you, no monthly fee{tail}. Worth a look?" if web else
+              f"${price} one time to put it live, no monthly fee, or ${pro} and we do all of it for you. Worth a look?"),
              SIGN],
             ["Hi again,",
              f"Quick add: the new version can go live on {domain}, your current address, so customers and Google find "
-             f"it in the same place. Still here:", link, SIGN],
+             f"it in the same place.{' We set that up for you.' + runs if web else ''} Still here:", link, SIGN],
         ]
     else:  # no website on their Google listing
         r, n = d.get("rating"), d.get("reviews") or 0
@@ -712,34 +770,42 @@ def _pitch(b, d: dict, ctx: dict, step: int) -> tuple[str, list[str]]:
         steps = [
             [f"Hi {name} team,", fact,
              "So I made you one with your name, hours and phone number. It's private:", link,
-             f"${price} one time to put it live, no monthly fee. Worth a look?", SIGN],
+             (f"It's ${price} to put it live with your own .com, bought and set up for you, no monthly fee{tail}. "
+              "Worth a look?" if web else f"${price} one time to put it live, no monthly fee. Worth a look?"), SIGN],
             ["Hi again,",
-             f"Quick add: the site for {name} can go on your own web address, and after the ${price} there's nothing "
-             f"to pay each month. Still here:", link, SIGN],
+             (f"Quick add: the ${price} includes your own web address, bought and set up for you, and there's "
+              f"nothing to pay each month.{runs.replace(f'The ${price} price', 'That price')} Still here:" if web else
+              f"Quick add: the site for {name} can go on your own web address, and after the ${price} there's nothing "
+              f"to pay each month. Still here:"), link, SIGN],
         ]
-    steps.append(["Hi,", f"I'm taking the {name} preview down {_take_down(b)}. Want it live before then?", link,
+    steps.append(["Hi,", (f"Your ${price} price ends {offer_day(ends)}, and I'm taking the {name} preview down "
+                          f"{_take_down(b)}. Want it live before then?" if ends else
+                          f"I'm taking the {name} preview down {_take_down(b)}. Want it live before then?"), link,
                   "This is my last email about it.", SIGN])
     return (subject if step == 0 else f"Re: {subject}"), steps[min(step, 2)]
 
 
-def _business_email(b, d: dict, ctx: dict, step: int | bool = 0) -> tuple[str, str, str]:
+def _business_email(b, d: dict, ctx: dict, step: int | bool = 0, offer: dict | None = None) -> tuple[str, str, str]:
     """(subject, html, text) for email `step` of the sequence: 0 first email, 1 day ~4, 2 close-out day ~8."""
     step = int(step)
-    subject, paras = _pitch(b, d, ctx, step)
+    subject, paras = _pitch(b, d, ctx, step, offer)
     html, text = _compose(paras, config.link(f"/b/{b['token']}"))
     return subject, html, text
 
 
-def _visitor_email(b, d: dict, ctx: dict) -> tuple[str, str, str]:
+def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None) -> tuple[str, str, str]:
     """The one email a business gets after opening its preview (2026-12-08). Before this, a visit stopped every
     email and nobody heard from us again. No calls: it says how the site goes live online, in under 70 words."""
     link = config.link(f"/b/{b['token']}")
-    name, price = d["name"], config.PRICE_WEBSITE // 100
+    name, price = d["name"], _price_now(offer)
+    ends = offer["ends"] if offer else None
+    deal = f"${price} one time" + (f", ${offer['cents'] // 100} off until {offer_day(ends)}" if ends else "")
     edit = " After launch you get one free round of changes." if config.FREE_EDITS else ""
-    dom = (f"Want a new web address too? Add it at checkout and we buy and connect it for you."
+    dom = ("Your web address is included: we buy a new .com for you or connect yours." if config.DOMAIN_INCLUDED else
+           "Want a new web address too? Add it at checkout and we buy and connect it for you."
            if config.DOMAIN_SETUP_ENABLED else "It can go on your own web address too.")
     paras = [f"Hi {name} team,",
-             f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" (${price} one time), "
+             f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
              f"check your details, and it's live in minutes.{edit}", link,
              f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?", SIGN]
     html, text = _compose(paras, link)
@@ -795,14 +861,19 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 hold(b, problems)
                 res["held"] += 1
                 continue
+        offer = _offer_for_email(b, kind == "first")  # the $50 off and its end day, as this email states it
         if kind == "visitor":
-            subject, html, text = _visitor_email(b, d, preview_context(b, d))
+            subject, html, text = _visitor_email(b, d, preview_context(b, d), offer)
         else:
-            subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0)
+            subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0,
+                                                  offer)
         mail_kind = "outreach" if kind == "first" else "outreach_followup"  # visitor note = a follow-up (DNC, unsubscribe, cap)
+        ends = offer["ends"] if offer else None
         mark = "UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=?" + \
-               (", visit_followup_at=?" if kind == "visitor" else "") + " WHERE id=?"
-        args = (db.iso(), db.iso(), b["id"]) if kind == "visitor" else (db.iso(), b["id"])
+               (", visit_followup_at=?" if kind == "visitor" else "") + (", offer_ends_at=?" if ends else "") + \
+               " WHERE id=?"
+        args = tuple([db.iso()] + ([db.iso()] if kind == "visitor" else []) + ([db.iso(ends)] if ends else [])
+                     + [b["id"]])
         try:
             eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True)

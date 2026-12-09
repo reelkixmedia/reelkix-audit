@@ -102,9 +102,13 @@ def business_preview(token: str, staff: str = ""):
                           actions=[("See their preview", staff_link),
                                    ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
-    return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, price=PRICES["website"],
+    offer = local.email_offer(b)  # $50 off for businesses we emailed (Nikko 2026-12-08)
+    return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE,
+                         price=PRICES["website"] - (offer["cents"] if offer else 0), full_price=PRICES["website"],
+                         offer=offer, offer_until=local.offer_day(offer["ends"]) if offer and offer["ends"] else None,
                          pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None,
-                         domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED else None))
+                         domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED
+                         and not config.DOMAIN_INCLUDED else None))
 
 
 @app.get("/b/{token}/consult")
@@ -160,7 +164,8 @@ def site_setup_form(tok: str):
         return RedirectResponse(f"/s/{site['slug']}", status_code=303)
     pro = order["tier"] == "website_pro"
     buy_domain = order["addon"] == "domain"
-    f = {"owner_email": order["email"]}
+    choose = config.DOMAIN_INCLUDED and not buy_domain  # 2026-12-08: new .com (we buy it) or their own, both included
+    f = {"owner_email": order["email"], "dkind": "new"}
     b = db.q1("SELECT * FROM businesses WHERE id=?", (order["business_id"],)) if order["business_id"] else None
     d = local.live_details(b) if b else None
     if d:  # prefill from Google + their current site once; from then on the owner's own answers are what we store
@@ -170,9 +175,12 @@ def site_setup_form(tok: str):
                   "services": "\n".join(s["name"] for s in c["services"]), "hours": "\n".join(c["hours"] or [])})
         if c["email"]:
             f["email"] = c["email"]
-        if buy_domain:
+        own = (((json.loads(b["site_json"]) if b["site_json"] else None) or {}).get("domain") or "").removeprefix("www.")
+        if choose and own:  # they already have a website: keep their address
+            f.update({"dkind": "own", "domain": own})
+        elif buy_domain or choose:
             f["domain"] = domains.suggest(c["name"])
-    return page("site_setup.html", f=f, error=None, pro=pro, buy_domain=buy_domain, edit=False,
+    return page("site_setup.html", f=f, error=None, pro=pro, buy_domain=buy_domain, choose=choose, edit=False,
                 pdf=f"/bp/{tok}.pdf" if b else None)
 
 
@@ -180,7 +188,7 @@ def site_setup_form(tok: str):
 def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                       services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
                       city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), owner_email: str = Form(...),
-                      domain: str = Form(""), notes: str = Form("")):
+                      domain: str = Form(""), notes: str = Form(""), dkind: str = Form("")):
     order = db.q1(_WEB_ORDER, (tok,))
     if not order:
         return msg("Link not found", "This setup link isn't valid.", 404)
@@ -188,13 +196,17 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     if site["status"] == "live":
         return RedirectResponse(f"/s/{site['slug']}", status_code=303)
     pro = order["tier"] == "website_pro"
-    buy_domain = order["addon"] == "domain"
+    paid_addon = order["addon"] == "domain"  # bought the old +$49 add-on at checkout
+    choose = config.DOMAIN_INCLUDED and not paid_addon
+    dkind = "own" if dkind == "own" else "new"
+    buy_domain = paid_addon or (choose and dkind == "new")  # a new .com we buy for them
     form = {"name": name, "tagline": tagline, "blurb": blurb, "services": services, "phone": phone, "email": email,
             "address": address, "city": city, "maps_uri": maps_uri, "hours": hours, "owner_email": owner_email,
-            "domain": domain, "notes": notes}
+            "domain": domain, "notes": notes, "dkind": dkind}
 
     def again(error: str):
-        return page("site_setup.html", 400, f=form, error=error, pro=pro, buy_domain=buy_domain, edit=False, pdf=None)
+        return page("site_setup.html", 400, f=form, error=error, pro=pro, buy_domain=paid_addon, choose=choose,
+                    edit=False, pdf=None)
     if not outreach.EMAIL_RE.match(owner_email.strip()):
         return again("Enter a valid email for your confirmation.")
     if email.strip() and not outreach.EMAIL_RE.match(email.strip()):
@@ -205,11 +217,13 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     if buy_domain and not domain:
         return again("Pick the web address you'd like, e.g. yourbusiness.com")
     dom_status = None
-    if buy_domain:  # their new .com (paid for at checkout): bought by hand unless DOMAIN_AUTO_BUY is on
+    if buy_domain:  # their new .com (in the price): bought by hand unless DOMAIN_AUTO_BUY is on
         try:
             dom_status = _new_domain_status(domain)
         except domains.DomainError as e:
             return again(f"We can't get {domain}: {e}. Try another address.")
+        if not paid_addon:  # marks the order as a new .com we owe them (Sales: Approve / Deny)
+            db.update("orders", order["id"], {"addon": "domain"})
     if maps_uri and not maps_uri.startswith("https://"):
         maps_uri = ""
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "site"
@@ -258,7 +272,8 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     elif domain:
         dom_text = (f"To show the site on {domain}: at the company where you bought {domain}, add a CNAME record for "
                     f"www pointing to {config.CUSTOM_DOMAIN_TARGET}, and forward {domain} to www.{domain}. "
-                    "We do the rest, including the secure padlock.")
+                    "We do the rest, including the secure padlock. Not sure how? Reply with the company's name and "
+                    "we'll send the exact steps for it.")
         dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
     else:
         dom_text = (f"Want your own domain? At your domain registrar add a CNAME record for www pointing to "
@@ -287,9 +302,9 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     needs_you = dom_status == "manual" or pro
     emailer.alert(f"Website setup received ({'done-for-you' if pro else 'DIY'}): {name.strip()}",
                   f"Site: {link}\nOwner: {owner_email.strip()}\nDomain: {domain or '-'} "
-                  f"({'new .com add-on' if buy_domain else 'their own'}): {todo}\n"
+                  f"({('new .com add-on' if paid_addon else 'new .com, in the price') if buy_domain else 'their own'}): {todo}\n"
                   f"Notes: {notes.strip()[:2000] or '-'}\nSales (approve / deny the domain): {sales}",
-                  push=f"Site live: {name.strip()}" + (f" - buy {domain} (paid new .com)" if buy_domain and dom_status == "manual"
+                  push=f"Site live: {name.strip()}" + (f" - buy {domain} (new .com)" if buy_domain and dom_status == "manual"
                                                        else " - domain needs you" if dom_status == "manual"
                                                        else " - done-for-you: you build it" if pro else ""),
                   click=sales, priority="high" if needs_you else "default", tags="rocket",

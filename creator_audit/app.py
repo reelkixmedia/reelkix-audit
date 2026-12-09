@@ -104,30 +104,41 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         raise HTTPException(400, "Unknown product")
     if tier == "website_pro" and not config.WEBSITE_PRO_ENABLED:
         raise HTTPException(400, "Unknown product")
-    # domain add-on: a new .com bought and connected for them (DIY website only; done-for-you already includes it)
-    addon = "domain" if addon == "domain" and tier == "website" and config.DOMAIN_SETUP_ENABLED else ""
+    # old domain add-on (+$49, DIY only). Since 2026-12-08 the web address is in the price (DOMAIN_INCLUDED) and
+    # the owner picks a new .com or their own on the setup form, so there's nothing to add at checkout.
+    addon = "domain" if (addon == "domain" and tier == "website" and config.DOMAIN_SETUP_ENABLED
+                         and not config.DOMAIN_INCLUDED) else ""
+    off = 0  # the $50 email offer, worked out here from what we emailed them (never taken from the form)
     if tier in WEBSITE_TIERS:
         b = local.get(ref)
         if not b or config.LOCAL_GATE != "paywall" or b["stage"] in ("paid", "optout"):
             raise HTTPException(400, "Unknown product")
+        offer = local.email_offer(b) if tier == "website" else None
+        off = offer["cents"] if offer else 0
+        total = money(PRICES[tier] + _addon_cents(addon) - off)
         what = f"{b['category']} in {b['city']}"
-        emailer.alert(f"Checkout opened: {what}", f"A business opened the {money(PRICES[tier] + _addon_cents(addon))} "
-                      f"checkout ({tier}{' + domain' if addon else ''}). Admin: {config.admin_link('/admin/local#activity')}",
-                      push=f"Checkout opened: {what} ({money(PRICES[tier] + _addon_cents(addon))})",
+        emailer.alert(f"Checkout opened: {what}", f"A business opened the {total} "
+                      f"checkout ({tier}{' + domain' if addon else ''}{', email offer' if off else ''}). "
+                      f"Admin: {config.admin_link('/admin/local#activity')}",
+                      push=f"Checkout opened: {what} ({total})",
                       click=config.link(f"/b/{ref}?staff=1"), priority="high", tags="shopping_cart",
                       actions=[("See their preview", config.link(f"/b/{ref}?staff=1")),
                                ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     if config.DEV_CHECKOUT:
         sid = "dev_" + db.token(12)
-        dest = fulfill(sid, tier, email or None, ref, addon)
+        dest = fulfill(sid, tier, email or None, ref, addon, off)
         return RedirectResponse(dest, status_code=303)
     if not config.STRIPE_SECRET_KEY:
         return msg("Checkout is not open yet", f"Payments aren't switched on yet. Email {config.SUPPORT_EMAIL} and we'll help.", 503)
     import stripe
     stripe.api_key = config.STRIPE_SECRET_KEY
+    coupon = _email_coupon(stripe) if off else None
+    extra = {"discounts": [{"coupon": coupon}]} if coupon else {}
     session = stripe.checkout.Session.create(
         mode="payment",
-        line_items=[{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": PRICES[tier],
+        line_items=[{"quantity": 1, "price_data": {"currency": "usd",
+                                                   # no coupon (Stripe refused it): take the $50 off the line itself
+                                                   "unit_amount": PRICES[tier] - (0 if coupon else off),
                                                    "product_data": _product(tier)}}]
         + ([{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": config.PRICE_DOMAIN_SETUP,
                                            "product_data": {"name": "New .com + setup",
@@ -137,7 +148,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         success_url=f"{config.BASE_URL}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}",
         cancel_url=config.link(f"/b/{ref}") if tier in WEBSITE_TIERS else f"{config.BASE_URL}/audit",
         customer_email=email or None,
-        metadata={"app": config.STRIPE_APP_TAG, "tier": tier, "ref": ref, "addon": addon},
+        metadata={"app": config.STRIPE_APP_TAG, "tier": tier, "ref": ref, "addon": addon, "off": str(off)},
         custom_text={"submit": {"message": "Email us within 14 days for a refund. Websites and check-ups are advice, "
                                            "not a guarantee of rankings or sales." if tier in WEBSITE_TIERS else
                                 "Refunds: if your audit can't be built from your data we refund in full. "
@@ -145,19 +156,48 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         # The Reelkix account has Managed Payments on by default; app.reelkix.com and the site Payment Links turn it
         # off per session too (with it on, Stripe rejects custom_text and requires a product tax code).
         managed_payments={"enabled": False},
+        **extra,
     )
     return RedirectResponse(session.url, status_code=303)
 
 
+def _email_coupon(stripe) -> str | None:
+    """The Stripe coupon for the $50 email offer, so their checkout shows $299, -$50, $249. Made once, then reused;
+    None if Stripe refuses (the key can't write coupons), and the checkout takes the $50 off the price instead."""
+    cid = f"reelkix_email_off_{config.EMAIL_OFFER_CENTS}"
+    try:
+        stripe.Coupon.retrieve(cid)
+        return cid
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        stripe.Coupon.create(id=cid, amount_off=config.EMAIL_OFFER_CENTS, currency="usd", duration="once",
+                             name=f"${config.EMAIL_OFFER_CENTS // 100} off from our email")
+        return cid
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _off(md: dict) -> int:
+    v = str(md.get("off") or "0")
+    return int(v) if v.isdigit() and int(v) <= config.EMAIL_OFFER_CENTS else 0
+
+
 def _product(tier: str) -> dict:
     """What the buyer sees on the Stripe page. Websites are sold to local businesses, so no "Creator Audit" there."""
+    web = config.DOMAIN_INCLUDED
     if tier == "website":
-        return {"name": f"{config.BRAND} business website",
-                "description": "Your website from the preview, live today. You confirm your details, then it goes live."}
+        return {"name": f"{config.BRAND} business website" + (" + your web address" if web else ""),
+                "description": ("Your website from the preview, live today, with your web address set up for you (a "
+                                "new .com, first year included, or your own). You confirm your details, then it goes live."
+                                if web else
+                                "Your website from the preview, live today. You confirm your details, then it goes live.")}
     if tier == "website_pro":
         return {"name": f"{config.BRAND} done-for-you business website",
-                "description": "We write it, set up your photos, connect your domain and tidy your Google profile. "
-                               "Ready within 3 business days."}
+                "description": ("We write it, set up your photos, set up your web address (a new .com or your own) and "
+                                "tidy your Google profile. Ready within 3 business days." if web else
+                                "We write it, set up your photos, connect your domain and tidy your Google profile. "
+                                "Ready within 3 business days.")}
     return {"name": f"{config.PRODUCT_NAME} — {TIER_NAMES[tier]}"}
 
 
@@ -165,13 +205,14 @@ def _addon_cents(addon: str | None) -> int:
     return config.PRICE_DOMAIN_SETUP if addon == "domain" else 0
 
 
-def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str = "") -> str:
+def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str = "", off: int = 0) -> str:
     """Create the order once per paid session. Returns where to send the buyer."""
     existing = db.q1("SELECT * FROM orders WHERE stripe_session_id=?", (session_id,))
     if existing:
         return _after_payment(existing)
     if tier in WEBSITE_TIERS:
-        return _fulfill_website(session_id, email, ref, tier, addon if tier == "website" else "")
+        return _fulfill_website(session_id, email, ref, tier, addon if tier == "website" else "",
+                                off if tier == "website" else 0)
     teaser = _teaser_by_token(ref)
     oid = db.insert("orders", {"stripe_session_id": session_id, "tier": tier, "price_cents": PRICES[tier],
                                "email": email, "upload_token": db.token(), "teaser_id": teaser["id"] if teaser else None,
@@ -203,12 +244,13 @@ def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str 
     return _after_payment(db.q1("SELECT * FROM orders WHERE id=?", (oid,)))
 
 
-def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "website", addon: str = "") -> str:
+def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "website", addon: str = "",
+                     off: int = 0) -> str:
     b = local.get(ref)
     pro = tier == "website_pro"
     addon = "domain" if addon == "domain" else None
     oid = db.insert("orders", {"stripe_session_id": session_id, "tier": tier,
-                               "price_cents": PRICES[tier] + _addon_cents(addon), "addon": addon,
+                               "price_cents": PRICES[tier] + _addon_cents(addon) - off, "addon": addon,
                                "email": email, "upload_token": db.token(), "business_id": b["id"] if b else None,
                                "created_at": db.iso()})
     if b:
@@ -228,7 +270,9 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
         except Exception:  # noqa: BLE001
             pass
     what = f"{b['category']} in {b['city']}" if b else "business"
-    total = money(PRICES[tier] + _addon_cents(addon))
+    total = money(PRICES[tier] + _addon_cents(addon) - off)
+    if off:
+        total += f", {money(off)} email offer"
     sales = config.admin_link("/admin/local#sales")
     sold = dict(click=sales, priority="urgent", tags="moneybag,tada", actions=[("Open sales", sales)])
     if pro:
@@ -242,6 +286,8 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
                       f"Order {oid}, {total}{' incl. new .com + setup' if addon else ''}, buyer {email or 'no email'}.\n"
                       + ("They pick their new web address on the setup form; you get a push with it. Buy and connect "
                          f"it, then tap Approve in Sales: {sales}" if addon else
+                         "They pick a new .com (you buy it by hand) or their own address on the setup form; you get a "
+                         f"push with it, then tap Approve in Sales: {sales}" if config.DOMAIN_INCLUDED else
                          "Nothing to do: they confirm their details and the site goes live by itself."),
                       push=f"SOLD: website, {what} ({total})" + (" + new .com" if addon else ""), **sold)
     return _after_payment(order)
@@ -274,8 +320,8 @@ def checkout_success(session_id: str):
         return msg("Payment pending", "We haven't received confirmation from Stripe yet. Refresh in a minute.")
     md = s.metadata or {}
     email = (s.customer_details or {}).get("email") if isinstance(s.customer_details, dict) else getattr(s.customer_details, "email", None)
-    return RedirectResponse(fulfill(s.id, md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", "")),
-                            status_code=303)
+    return RedirectResponse(fulfill(s.id, md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", ""),
+                                    _off(md)), status_code=303)
 
 
 @app.post("/webhooks/resend")
@@ -303,7 +349,7 @@ async def stripe_webhook(request: Request, stripe_signature: str = Header(None))
         if md.get("app") != config.STRIPE_APP_TAG:
             return {"ok": True, "ignored": "not an audit/website checkout"}  # Payment Links for other products
         email = (obj.get("customer_details") or {}).get("email")
-        fulfill(obj["id"], md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", ""))
+        fulfill(obj["id"], md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", ""), _off(md))
     elif event["type"] == "charge.refunded":
         pi = obj.get("payment_intent")
         if pi:

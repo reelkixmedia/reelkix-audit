@@ -18,7 +18,10 @@ os.environ.update({"DATA_DIR": TMP, "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_AP
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
                    "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
                    "CONTACT_REQUIRED": "false",  # the older flow tests build every preview; test_contact_finding turns it on
-                   "LOCAL_VISITOR_FOLLOWUP": "false", "DOMAIN_SETUP_ENABLED": "false"})  # switched on per test
+                   "LOCAL_VISITOR_FOLLOWUP": "false", "DOMAIN_SETUP_ENABLED": "false",  # switched on per test
+                   # the older tests use the $249 price and the checkout add-on; test_price_with_web_address switches
+                   # on the $299-with-web-address price and the $50 email offer
+                   "PRICE_WEBSITE_CENTS": "24900", "DOMAIN_INCLUDED": "false", "EMAIL_OFFER_CENTS": "0"})
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
@@ -623,7 +626,7 @@ def test_sales_and_phone_alerts_2026_12_08():
     pg = c.get("/admin/local", auth=AUTH).text
     assert 'id="activity"' in pg and 'id="sales"' in pg and "Sign-ups and sales" in pg
     sec = pg[pg.index('id="activity"'):pg.index("<h3", pg.index('id="sales"') + 10)]
-    for want in ("my-new-shop.com", "new .com, paid", "Needs you:"):
+    for want in ("my-new-shop.com", "new .com, we buy it", "Needs you:"):
         assert want in sec, (want, sec)
     todo_n = lambda html: int((__import__("re").search(r"Web addresses to set up \((\d+)\)", html) or [0, 0])[1])  # noqa: E731
     before = todo_n(pg)
@@ -703,6 +706,157 @@ def test_sales_and_phone_alerts_2026_12_08():
     assert et("2026-12-08T17:51:00+00:00") == "Dec 8, 12:51 PM"
 
 
+def test_price_with_web_address_2026_12_08():
+    """Nikko 2026-12-08: $299 now includes the web address and our setup; businesses we email get $50 off ($249)
+    until a day every email states, honoured on the preview and at checkout. Businesses emailed before the offer
+    existed were told $249 with no end date and keep it. The owner picks a new .com or their own on the setup form."""
+    import email as _email
+    import email.policy
+    from datetime import timedelta
+    from unittest import mock
+    from creator_audit import app as app_mod
+    c = TestClient(app)
+    def alert_text(i: int = -1) -> str:
+        f = sorted(config.OUTBOX_DIR.glob("*alert*"))[i]
+        return _email.message_from_bytes(f.read_bytes(), policy=_email.policy.default).get_body(
+            preferencelist=("plain",)).get_content()
+
+    def mails(token: str, kind: str = "outreach") -> list[str]:
+        out = []
+        for f in sorted(config.OUTBOX_DIR.glob(f"*_{kind}*")):
+            m = _email.message_from_bytes(f.read_bytes(), policy=_email.policy.default)
+            body = m.get_body(preferencelist=("plain",)).get_content()
+            if token in body:
+                out.append(f"Subject: {m['subject']}\n\n{body}")
+        return out
+    patches = [mock.patch.object(config, "PRICE_WEBSITE", 29900), mock.patch.dict(app_mod.PRICES, {"website": 29900}),
+               mock.patch.object(config, "DOMAIN_INCLUDED", True), mock.patch.object(config, "EMAIL_OFFER_CENTS", 5000),
+               mock.patch.object(config, "LOCAL_SEND_HOURS", (0, 24)),
+               mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10_000),
+               mock.patch.object(config, "PITCH_PAUSE_S", (0, 0)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 0)]
+    for p in patches:
+        p.start()
+    try:
+        bs = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired','skipped') "
+                  "ORDER BY id DESC LIMIT 3")
+        assert len(bs) == 3
+        new, old, walkin = bs
+        later = db.iso(db.now() + timedelta(days=25))
+        db.ex("UPDATE businesses SET contact_email='new@offer.test', stage='approved', emails_sent=0, approved_at=?, "
+              "hold_reason=NULL, copy_reviewed=1, first_visit_at=NULL, offer_ends_at=NULL, expires_at=? WHERE id=?",
+              (db.iso(), later, new["id"]))
+        db.ex("UPDATE businesses SET contact_email='old@offer.test', stage='contacted', emails_sent=1, last_emailed_at=?, "
+              "offer_ends_at=NULL, first_visit_at=NULL, expires_at=? WHERE id=?", (db.iso(), later, old["id"]))
+        db.ex("UPDATE businesses SET emails_sent=0, offer_ends_at=NULL, stage='built', approved_at=NULL, expires_at=? "
+              "WHERE id=?", (later, walkin["id"]))
+
+        # the first email starts the offer: $249, "$50 off our $299 price until <day>", web address set up for them
+        local.send_emails()
+        row = db.q1("SELECT * FROM businesses WHERE id=?", (new["id"],))
+        assert row["emails_sent"] == 1 and row["offer_ends_at"], dict(row)
+        ends = db.parse_iso(row["offer_ends_at"])
+        assert timedelta(days=9) < ends - db.now() < timedelta(days=12)
+        day = local.offer_day(ends)
+        mail = mails(new["token"])[-1]
+        assert "$249" in mail and f"$50 off our $299 price until {day}" in mail and "set up for you" in mail, mail
+        assert "no monthly fee" in mail and "$749" not in mail
+        assert len(mail.split("\n\n", 1)[1].split("Reelkix Websites")[0].split()) < 85, mail
+        # the grandfathered business got no new date: it keeps $249 with no end
+        assert db.q1("SELECT offer_ends_at FROM businesses WHERE id=?", (old["id"],))["offer_ends_at"] is None
+
+        # preview: emailed -> $299 struck, $249, the end day; emailed before the offer -> $249, no end; walk-in -> $299
+        pg = c.get(f"/b/{new['token']}?staff=1").text
+        assert "<s>$299</s>" in pg and "$299</s> $249</button>" in pg and f"$50 off from our email, until {day}" in pg
+        assert "web address included" in pg and "Add a new .com" not in pg and "Website + web address" in pg
+        pg = c.get(f"/b/{old['token']}?staff=1").text
+        assert "$299</s> $249</button>" in pg and "$50 off from our email</span>" in pg
+        pg = c.get(f"/b/{walkin['token']}?staff=1").text
+        assert "Get my website · $299" in pg and "off from our email" not in pg and "<s>" not in pg
+
+        # a later email whose end day is under 2 days away moves it 3 days out (every date we write is honoured)
+        soon = dict(row, offer_ends_at=db.iso(db.now() + timedelta(hours=5)))
+        moved = local._offer_for_email(soon, False)["ends"]
+        assert timedelta(days=3) < moved - db.now() < timedelta(days=4, hours=12)
+        d = local.live_details(row)
+        close = local._business_email(soon, d, local.preview_context(row, d), 2, local._offer_for_email(soon, False))[2]
+        assert f"Your $249 price ends {local.offer_day(moved)}" in close and "last email" in close
+        # gone by: the preview shows the full price again
+        db.ex("UPDATE businesses SET offer_ends_at=? WHERE id=?", (db.iso(db.now() - timedelta(hours=1)), new["id"]))
+        assert "Get my website · $299" in c.get(f"/b/{new['token']}?staff=1").text
+        assert local.email_offer(db.q1("SELECT * FROM businesses WHERE id=?", (new["id"],))) is None
+        db.ex("UPDATE businesses SET offer_ends_at=? WHERE id=?", (row["offer_ends_at"], new["id"]))
+
+        # Stripe: $299 line + a "$50 off from our email" coupon (made once); if Stripe refuses it, the line is $249
+        import stripe
+        made = []
+        with mock.patch.object(config, "DEV_CHECKOUT", False), mock.patch.object(config, "STRIPE_SECRET_KEY", "sk_x"), \
+                mock.patch.object(stripe.Coupon, "retrieve", side_effect=Exception("no such coupon")), \
+                mock.patch.object(stripe.Coupon, "create", side_effect=lambda **kw: made.append(kw)), \
+                mock.patch.object(stripe.checkout.Session, "create",
+                                  side_effect=lambda **kw: made.append(kw) or type("S", (), {"url": "https://pay"})()):
+            r = c.post("/checkout", data={"tier": "website", "ref": new["token"]}, follow_redirects=False)
+            assert r.status_code == 303 and r.headers["location"] == "https://pay"
+            coupon, sess = made[0], made[1]
+            assert coupon["amount_off"] == 5000 and coupon["id"] == "reelkix_email_off_5000"
+            assert sess["discounts"] == [{"coupon": "reelkix_email_off_5000"}] and sess["metadata"]["off"] == "5000"
+            assert sess["line_items"][0]["price_data"]["unit_amount"] == 29900
+            assert "web address" in sess["line_items"][0]["price_data"]["product_data"]["description"]
+            with mock.patch.object(stripe.Coupon, "create", side_effect=Exception("key can't write coupons")):
+                c.post("/checkout", data={"tier": "website", "ref": new["token"]}, follow_redirects=False)
+            assert "discounts" not in made[-1] and made[-1]["line_items"][0]["price_data"]["unit_amount"] == 24900
+            made.clear()
+            c.post("/checkout", data={"tier": "website", "ref": walkin["token"]}, follow_redirects=False)
+            assert "discounts" not in made[-1] and made[-1]["metadata"]["off"] == "0"
+            assert made[-1]["line_items"][0]["price_data"]["unit_amount"] == 29900
+        assert app_mod._off({"off": "5000"}) == 5000 and app_mod._off({"off": "90000"}) == 0
+        assert app_mod._off({"off": "x"}) == 0 and app_mod._off({}) == 0
+
+        # buy from the email: $249 recorded, no add-on; the setup form offers a new .com or their own
+        r = c.post("/checkout", data={"tier": "website", "ref": new["token"], "email": "buyer@offer.test",
+                                      "addon": "domain"}, follow_redirects=False)
+        assert r.status_code == 303 and "opened the $249 checkout" in alert_text(-2) and "email offer" in alert_text(-2)
+        assert "Order" in alert_text() and "$249, $50 email offer" in alert_text() and "they pick a new .com" in alert_text().lower()
+        order = db.q1("SELECT * FROM orders WHERE business_id=?", (new["id"],))
+        assert order["price_cents"] == 24900 and not order["addon"]
+        setup = c.get(r.headers["location"]).text
+        assert 'name="dkind" value="new"' in setup and 'name="dkind" value="own"' in setup and "included" in setup
+        form = {k: v for k, v in _re_pairs(setup)}
+        form.update({"owner_email": "buyer@offer.test", "dkind": "new", "domain": ""})
+        assert c.post(r.headers["location"], data=form).status_code == 400  # a new one needs an address
+        form["domain"] = "Fresh-Offer-Shop.com"
+        done = c.post(r.headers["location"], data=form, follow_redirects=False)
+        assert done.status_code == 303 and done.headers["location"].startswith("/s/")
+        order = db.q1("SELECT * FROM orders WHERE id=?", (order["id"],))
+        site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
+        assert order["addon"] == "domain" and site["domain"] == "fresh-offer-shop.com" and site["domain_status"] == "manual"
+        assert "BY HAND" in alert_text() and "in the price" in alert_text()
+        assert "being set up for you" in mails("fresh-offer-shop.com", "delivery")[-1]
+        assert "fresh-offer-shop.com" in c.get("/admin/local", auth=AUTH).text
+
+        # the grandfathered business buys at $249 and keeps its own address
+        r = c.post("/checkout", data={"tier": "website", "ref": old["token"], "email": "old@offer.test"},
+                   follow_redirects=False)
+        order = db.q1("SELECT * FROM orders WHERE business_id=?", (old["id"],))
+        assert order["price_cents"] == 24900
+        form = {k: v for k, v in _re_pairs(c.get(r.headers["location"]).text)}
+        form.update({"owner_email": "old@offer.test", "dkind": "own", "domain": "old-offer-shop.com"})
+        assert c.post(r.headers["location"], data=form, follow_redirects=False).status_code == 303
+        order = db.q1("SELECT * FROM orders WHERE id=?", (order["id"],))
+        site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
+        assert not order["addon"] and site["domain"] == "old-offer-shop.com" and site["domain_status"] == "manual"
+        assert "Reply with the company's name" in mails("old-offer-shop.com", "delivery")[-1]
+    finally:
+        for p in patches:
+            p.stop()
+
+
+def _re_pairs(html: str) -> list[tuple[str, str]]:
+    """The setup form's filled-in fields (inputs + textareas, radios skipped)."""
+    import re as _re
+    out = [(k, v) for k, v in _re.findall(r'<input id="\w+" name="(\w+)"[^>]*value="([^"]*)"', html)]
+    return out + _re.findall(r'<textarea[^>]*name="(\w+)"[^>]*>([^<]*)</textarea>', html)
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -712,4 +866,5 @@ if __name__ == "__main__":
     test_contact_finding()
     test_engine_fixes_2026_12_08()
     test_sales_and_phone_alerts_2026_12_08()
+    test_price_with_web_address_2026_12_08()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
