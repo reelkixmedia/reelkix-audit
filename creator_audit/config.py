@@ -302,3 +302,14 @@ SELF_SERVE_PER_DAY = _i("SELF_SERVE_PER_DAY", 15)  # all visitors together; keep
 API_DATA_RETENTION_DAYS = _i("API_DATA_RETENTION_DAYS", 30)  # confirm vs YouTube Developer Policies
 SCANNER_HOUR = _i("SCANNER_HOUR", 6)
 WEEKLY_SUMMARY_WEEKDAY = _i("WEEKLY_SUMMARY_WEEKDAY", 0)  # Monday
+# Comment-to-DM bot (igbot.py): keyword comment on our IG/FB posts -> one DM with the free mockup link.
+# Nikko 2026-12-09: build our own, free. Stays a dry run (records matches, sends nothing) until IGBOT_ENABLED=true.
+META_PAGE_TOKEN = _s("META_PAGE_TOKEN", "")  # long-lived Page token (Meta developer app, Nikko's login)
+FB_PAGE_ID = _s("FB_PAGE_ID", "")
+IG_USER_ID = _s("IG_USER_ID", "")  # Instagram business account id linked to the Page
+IG_USERNAME = _s("IG_USERNAME", "reelkixmedia")
+IGBOT_ENABLED = _b("IGBOT_ENABLED", False)
+IGBOT_KEYWORDS = _s("IGBOT_KEYWORDS", "MOCKUP,WEBSITE,AUDIT")
+IGBOT_DM_TEXT = _s("IGBOT_DM_TEXT", "Hey! Here's your free website mockup: {link} Type your business name and city, "
+                   "and it builds a preview of your new site in about a minute. Questions? Just reply here.")
+IGBOT_PUBLIC_REPLY = _s("IGBOT_PUBLIC_REPLY", "Sent! Check your DMs")

@@ -1,0 +1,28 @@
+name: igbot
+# Comment-to-DM bot: keyword comments on our Instagram/Facebook posts get one DM with the free mockup link.
+# Public log: counts only. Does nothing until the META_PAGE_TOKEN + FB_PAGE_ID secrets exist; dry run until IGBOT_ENABLED=true.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: igbot
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m creator_audit igbot
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BASE_URL: https://reelkix.com
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IGBOT_ENABLED: ${{ vars.IGBOT_ENABLED || 'false' }}

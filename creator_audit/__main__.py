@@ -73,6 +73,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "local-send":
         from .local import send_due as local_send
         print(local_send(ignore_hours=True))
+    elif cmd == "igbot":
+        from .igbot import run as igbot_run
+        print(igbot_run())
     elif cmd == "check":
         from .golive import run
         sys.exit(run())
