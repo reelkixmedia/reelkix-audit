@@ -134,6 +134,8 @@ def _mark(name: str) -> None:
 
 TASKS = [
     ("daily_scan", timedelta(days=1), config.SCANNER_HOUR, None, outreach.daily_scan),
+    # websites first (Nikko 2026-12-09): local pitches take the shared daily email cap before creator pitches
+    ("local_send", timedelta(minutes=15), None, None, local.send_due),
     ("outreach_send", timedelta(minutes=15), None, None, outreach.send_due),
     ("creator_contact_backfill", timedelta(hours=1), None, None, outreach.creator_contact_backfill),
     ("followups", timedelta(hours=1), None, None, send_followups),
@@ -141,7 +143,6 @@ TASKS = [
     ("purge_api_data", timedelta(days=1), 3, None, outreach.purge_stale_api_data),
     ("weekly_summary", timedelta(days=6), 8, config.WEEKLY_SUMMARY_WEEKDAY, weekly_summary),
     ("local_scan", timedelta(days=1), config.LOCAL_SCAN_HOUR, None, local.daily_scan),
-    ("local_send", timedelta(minutes=15), None, None, local.send_due),
     ("local_recheck_held", timedelta(hours=6), None, None, local.recheck_held),  # auto-fixes may clear wording holds
     ("contact_backfill", timedelta(hours=2), None, None, local.contact_backfill),  # old previews with no email
     ("local_expire", timedelta(days=1), 3, None, local.expire_and_purge),

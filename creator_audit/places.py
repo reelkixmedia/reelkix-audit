@@ -20,6 +20,13 @@ BASE = "https://places.googleapis.com/v1"
 FIELDS = ["id", "displayName", "formattedAddress", "postalAddress", "nationalPhoneNumber", "websiteUri",
           "rating", "userRatingCount", "regularOpeningHours", "photos", "googleMapsUri", "primaryType",
           "primaryTypeDisplayName", "businessStatus"]
+# 2026-12-09: the name-level fields only (Place Details Pro SKU: 5,000 free calls a month, vs ~1,000 for the full
+# Enterprise set above). Emails and admin lists need the name, not the phone, hours or rating; this keeps emails
+# going all month instead of stopping when the full calls run out (December's were gone by the 8th).
+FIELDS_LITE = ["id", "displayName", "formattedAddress", "postalAddress", "googleMapsUri", "primaryType",
+               "primaryTypeDisplayName", "businessStatus"]
+_CAPS = {"search": "PLACES_MONTHLY_CAP_SEARCH", "details": "PLACES_MONTHLY_CAP_DETAILS",
+         "details_lite": "PLACES_MONTHLY_CAP_DETAILS_LITE"}
 
 
 class PlacesError(RuntimeError):
@@ -33,7 +40,7 @@ class PlacesCapReached(PlacesError):
 def _count_call(sku: str) -> None:
     """Count one call against this month's free allowance; refuse once the cap is reached."""
     from . import db
-    cap = config.PLACES_MONTHLY_CAP_SEARCH if sku == "search" else config.PLACES_MONTHLY_CAP_DETAILS
+    cap = getattr(config, _CAPS[sku])
     month = db.now().strftime("%Y-%m")
     row = db.q1("SELECT n FROM api_calls WHERE month=? AND sku=?", (month, "places_" + sku))
     if row and row["n"] >= cap:
@@ -106,6 +113,20 @@ class Places:
         self._cache[place_id] = (time.time(), d)
         return d
 
+    def details_lite(self, place_id: str) -> dict | None:
+        """Name, address and type only (Pro SKU). Phone, website, rating, reviews and hours come back empty."""
+        hit = self._cache.get(place_id)
+        if hit and time.time() - hit[0] < config.DETAILS_CACHE_SECONDS:
+            return hit[1]
+        _count_call("details_lite")
+        self.calls += 1
+        r = requests.get(f"{BASE}/places/{place_id}", headers=self._headers(",".join(FIELDS_LITE)), timeout=20)
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise PlacesError(f"details {r.status_code}: {r.text[:300]}")
+        return _norm(r.json())  # not cached: a later full call for this place must not get the lite copy
+
 
 class FakePlaces(Places):
     NAMES = {"nail salon": ["Polished", "Glam Nails", "Luxe Nail Bar", "Pink Tips", "Nail Studio"],
@@ -154,6 +175,12 @@ class FakePlaces(Places):
             FAKE_INDEX[place_id] = (row["category"], row["city"]) if row else ("nail salon", "Tampa FL")
         cat, city = FAKE_INDEX[place_id]
         return self._make(place_id, cat, city)
+
+    def details_lite(self, place_id: str) -> dict | None:
+        self.lite_calls = getattr(self, "lite_calls", 0) + 1
+        d = self.details(place_id)
+        self.calls -= 1
+        return d and {**d, "phone": None, "website": None, "rating": None, "reviews": 0, "hours": None, "photos": 0}
 
 
 FAKE_INDEX: dict[str, tuple[str, str]] = {}

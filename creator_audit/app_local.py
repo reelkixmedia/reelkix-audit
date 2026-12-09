@@ -478,9 +478,10 @@ def needs_you() -> dict:
     held = db.q(f"SELECT * {held_q} ORDER BY updated_at DESC LIMIT 10")
     consult_cut = db.iso(db.now() - timedelta(days=30))
     return {
-        "held": [{"b": b, "d": local.live_details(b)} for b in held],
+        # admin lists use the name-level Google call (Pro SKU); full calls are kept for preview visits
+        "held": [{"b": b, "d": local.lite_details(b)} for b in held],
         "held_n": db.q1(f"SELECT COUNT(*) n {held_q}")["n"],
-        "consults": [{"b": b, "d": local.live_details(b)} for b in db.q(
+        "consults": [{"b": b, "d": local.lite_details(b)} for b in db.q(
             "SELECT * FROM businesses WHERE stage='consult' AND consult_clicked_at>=? ORDER BY consult_clicked_at DESC LIMIT 10",
             (consult_cut,))],
         "setup": db.q("SELECT * FROM sites WHERE status='setup' ORDER BY id DESC LIMIT 20"),
@@ -519,7 +520,7 @@ def sales(limit: int = 30) -> list[dict]:
         name = c.get("name")
         if not name and r["business_id"] and r["site_status"] != "live":
             b = db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
-            name = (local.live_details(b) or {}).get("name") if b else None
+            name = (local.lite_details(b) or {}).get("name") if b else None
         want = r["domain"] or c.get("requested_domain")
         what = {"website": "Website", "website_pro": "Done-for-you website"}.get(r["tier"], f"Audit ({r['tier']})")
         out.append({**r, "name": name or (f"{r['category']} in {r['city']}" if r["category"] else "Order " + str(r["id"])),
@@ -532,7 +533,7 @@ def signups(days: int = 14, limit: int = 15) -> list[dict]:
     """Businesses that built their own free preview or opened ours, newest first."""
     since = db.iso(db.now() - timedelta(days=days))
     rows = db.q("SELECT * FROM businesses WHERE first_visit_at>=? ORDER BY first_visit_at DESC LIMIT ?", (since, limit))
-    return [{"b": b, "d": local.live_details(b)} for b in rows]
+    return [{"b": b, "d": local.lite_details(b)} for b in rows]
 
 
 @app.get("/admin/local", response_class=HTMLResponse, dependencies=[Depends(admin)])
@@ -540,7 +541,7 @@ def admin_local(stage: str = "new", page_no: int = 0):
     where = STAGES.get(stage, STAGES["new"])
     rows = db.q(f"SELECT * FROM businesses WHERE stage IN {where} ORDER BY updated_at DESC LIMIT 26 OFFSET ?",
                 (page_no * 25,))
-    items = [{"b": b, "d": local.live_details(b)} for b in rows[:25]]
+    items = [{"b": b, "d": local.lite_details(b)} for b in rows[:25]]
     counts = {k: db.q1(f"SELECT COUNT(*) n FROM businesses WHERE stage IN {v}")["n"] for k, v in STAGES.items()}
     sold = sales()
     total = db.q1("SELECT COUNT(*) n, COALESCE(SUM(price_cents),0) c FROM orders WHERE status='paid'")

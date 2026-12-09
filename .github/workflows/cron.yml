@@ -7,6 +7,9 @@ name: audit-cron
 on:
   schedule:
     - cron: "17 */3 * * *"   # every 3 hours at :17 UTC (~8 runs/day, well inside the free minutes)
+    # 2026-12-09 (Nikko: more website emails): hourly on weekdays through the 7-11 a.m. send window in every US
+    # time zone (12-19 UTC). Before this only 1-2 passes landed in the window, so ~10-20 pitches went out a day.
+    - cron: "47 12-19 * * 1-5"
   workflow_dispatch: {}       # "Run workflow" button for a manual run
 concurrency:
   group: audit-cron
@@ -62,7 +65,7 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           MAIL_FROM: Reelkix Audits <audits@notify.reelkix.com>
           OUTREACH_FROM: Reelkix <hello@notify.reelkix.com>
-          OUTREACH_DAILY_SEND_LIMIT: "30"
+          OUTREACH_DAILY_SEND_LIMIT: "50"  # websites take it first (tasks.py); Resend free plan allows 100/day in all
           PITCH_PAUSE_MIN_S: "45"
           PITCH_PAUSE_MAX_S: "120"
           PITCH_MAX_PER_PASS: "10"

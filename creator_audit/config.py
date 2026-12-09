@@ -202,36 +202,50 @@ CLIP_OFFER = _s("CLIP_OFFER", "15 clips a month for $350, or you can try one wee
 
 # ---------- local business scanner ----------
 GOOGLE_PLACES_API_KEY = _s("GOOGLE_PLACES_API_KEY")  # "fake" = synthetic offline businesses
-LOCAL_CATEGORIES = _list("LOCAL_CATEGORIES", "nail salon,barber shop,hair salon,auto repair,restaurant,bakery,plumber,electrician,roofing contractor,painter,locksmith,landscaping,cleaning service,hvac contractor,car wash,food truck")
+# 2026-12-09 (Nikko: "expand who receives websites"): + higher-ticket home services, where one new job pays for
+# the site many times over. Each has its own copy pack (copywriter.SUBTRADES). Medical stays out (parked by Nikko).
+LOCAL_CATEGORIES = _list("LOCAL_CATEGORIES", "nail salon,barber shop,hair salon,auto repair,restaurant,bakery,plumber,"
+                         "electrician,roofing contractor,painter,locksmith,landscaping,cleaning service,hvac contractor,"
+                         "car wash,food truck,pest control,garage door repair,tree service,fence contractor,"
+                         "concrete contractor,flooring contractor,remodeling contractor,pool service,moving company,"
+                         "pressure washing service,junk removal,appliance repair,handyman,carpet cleaning")
 # "US" = every larger city in all 50 states + DC (creator_audit/us_cities.py); or a comma list like "Tampa FL,Miami FL"
 _cities = _s("LOCAL_CITIES", "US")
 if _cities.strip().upper() == "US":
     from .us_cities import US as LOCAL_CITIES
 else:
     LOCAL_CITIES = [x.strip() for x in _cities.split(",") if x.strip()]
-LOCAL_SEARCHES_PER_DAY = _i("LOCAL_SEARCHES_PER_DAY", 15)  # scan budget; self-serve lookups share the monthly cap below
+# 25 searches x ~19 businesses = ~475 looked at a day (was 15). Text Search is the Enterprise SKU: ~1,000 free a month.
+LOCAL_SEARCHES_PER_DAY = _i("LOCAL_SEARCHES_PER_DAY", 25)  # scan budget; self-serve lookups share the monthly cap below
 # Hard monthly caps per Places SKU (Google's free allowance is ~1,000/month each for Text Search and Place
 # Details Enterprise). Calls past the cap are refused, so the bill stays $0.
 PLACES_MONTHLY_CAP_SEARCH = _i("PLACES_MONTHLY_CAP_SEARCH", 900)
 PLACES_MONTHLY_CAP_DETAILS = _i("PLACES_MONTHLY_CAP_DETAILS", 900)
+PLACES_MONTHLY_CAP_DETAILS_LITE = _i("PLACES_MONTHLY_CAP_DETAILS_LITE", 4500)  # name-level calls (Pro SKU, 5,000 free)
+DETAILS_VISIT_RESERVE = _i("DETAILS_VISIT_RESERVE", 150)  # full calls kept for preview visits; emails use lite below it
+# Established businesses only: a listing with this many Google reviews has real customers and money coming in
+LOCAL_MIN_REVIEWS = _i("LOCAL_MIN_REVIEWS", 8)
 LOCAL_TARGET = _s("LOCAL_TARGET", "no_website")  # no_website | no_website_or_weak
 # Redesigns: businesses that HAVE a website get it read (sitecheck.py); weak ones get a redesigned preview,
 # and the email they publish on their own site is used automatically (Nikko, 2026-11-23: "fully automatic").
 REDESIGN_ENABLED = _b("REDESIGN_ENABLED", True)
 REDESIGN_MAX_SCORE = _i("REDESIGN_MAX_SCORE", 85)  # below this = at least two real, fixable problems to point at
-SITECHECKS_PER_SCAN = _i("SITECHECKS_PER_SCAN", 60)  # their own sites, read politely; free
-SITECHECK_BUDGET_S = _i("SITECHECK_BUDGET_S", 420)  # stop reading sites after 7 minutes per scan (Actions minutes)
+# 2026-12-09: every website a scan finds is read (was 60 of ~200: the rest were dropped unread), 8 at a time.
+# The repo is public, so Actions minutes are free; the job's 60-minute limit is the real ceiling.
+SITECHECKS_PER_SCAN = _i("SITECHECKS_PER_SCAN", 400)  # their own sites, read politely; free
+SITECHECK_BUDGET_S = _i("SITECHECK_BUDGET_S", 1200)  # stop reading sites after 20 minutes per scan
+SITECHECK_THREADS = _i("SITECHECK_THREADS", 8)  # sites read at once (each site is still read one page at a time)
 REDESIGN_AUTO_SEND = _b("REDESIGN_AUTO_SEND", True)  # email found on their own site is approved for sending
 # Contact finding (contactfind.py): a business is only built when a public email is found for it
 # (their own site read deeper, then a free web search that must match their phone number). Nikko, 2026-12-02.
 TAVILY_API_KEY = _s("TAVILY_API_KEY", "")  # free plan: 1,000 searches/month, no card
 WEB_SEARCH_MONTHLY_CAP = _i("WEB_SEARCH_MONTHLY_CAP", 950)
-CONTACT_LOOKUPS_PER_SCAN = _i("CONTACT_LOOKUPS_PER_SCAN", 40)
+CONTACT_LOOKUPS_PER_SCAN = _i("CONTACT_LOOKUPS_PER_SCAN", 60)  # web searches inside stop at WEB_SEARCH_MONTHLY_CAP
 CONTACT_REQUIRED = _b("CONTACT_REQUIRED", True)  # false = build previews even with no way to reach them (old behaviour)
 BACKFILL_PER_PASS = _i("BACKFILL_PER_PASS", 25)
 BACKFILL_SEARCH_RESERVE = _i("BACKFILL_SEARCH_RESERVE", 400)  # web searches kept back for new scans each month
 LOCAL_AUTO_SEND = _b("LOCAL_AUTO_SEND", True)  # false = scheduled passes send no local pitches or follow-ups (admin "Send now" still works)
-LOCAL_SCAN_HOUR = _i("LOCAL_SCAN_HOUR", 7)
+LOCAL_SCAN_HOUR = _i("LOCAL_SCAN_HOUR", 2)  # 2 a.m. ET: the long scan runs at night, previews are ready for the morning sends
 LOCAL_GATE = _s("LOCAL_GATE", "paywall")  # paywall ($ site) | consult (book-a-call button)
 CONSULT_URL = _s("CONSULT_URL", "")
 # Nikko 2026-12-08: $299 now includes their web address (a new .com bought for them, first year included, or their

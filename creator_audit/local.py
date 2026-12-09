@@ -167,7 +167,8 @@ _CATEGORY_THEME = [  # scan category / Google type words -> design + copy pack
     (("auto", "car ", "car_", "tire", "mechanic"), "auto"),
     (("dent", "doctor", "chiro", "physio", "clinic", "veterin", "health"), "health"),
     (("plumb", "electric", "roof", "contractor", "painter", "locksmith", "landscap", "lawn", "clean", "hvac",
-      "heating", "moving", "handyman", "pest", "pool"), "trades"),
+      "heating", "moving", "handyman", "pest", "pool", "garage door", "tree", "fence", "fencing", "concrete", "floor",
+      "remodel", "renovat", "junk", "haul", "pressure wash", "power wash", "appliance", "mover"), "trades"),
 ]
 
 
@@ -246,6 +247,8 @@ def recheck_held(limit: int = 10) -> dict:
                 "ORDER BY updated_at LIMIT ?", (ver, limit))
     res = {"checked": 0, "released": 0, "still_held": 0}
     for b in rows:
+        if details_left() <= config.DETAILS_VISIT_RESERVE:
+            break  # full calls are kept for preview visits now: try again next month
         d = live_details(b)
         if not d:
             break  # no Places calls left right now: try again next run
@@ -356,21 +359,34 @@ def daily_scan(max_searches: int | None = None) -> dict:
             break
         found = len(results)
         no_site = kept = 0
+        cands = []
         for d in results:
             if d["status"] != "OPERATIONAL":
                 continue
             if db.q1("SELECT 1 FROM businesses WHERE place_id=?", (d["place_id"],)) or _is_dnc_place(d["place_id"]):
                 continue
+            if (d.get("reviews") or 0) < config.LOCAL_MIN_REVIEWS:  # brand new or barely trading: can't pay yet
+                stats["few_reviews"] = stats.get("few_reviews", 0) + 1
+                continue
+            if d["website"] and _chain_site(d["website"]):
+                stats["chains"] = stats.get("chains", 0) + 1
+                continue  # a branch of a chain can't buy a redesign of the chain's website
+            cands.append(d)
+        # their own websites, read several at a time (2026-12-09: every one, not the first 60 a day)
+        room = config.SITECHECKS_PER_SCAN - stats["sites_read"]
+        if not config.REDESIGN_ENABLED or time.monotonic() - t_start >= config.SITECHECK_BUDGET_S:
+            room = 0
+        sites = _read_sites([d for d in cands if d["website"]][:max(room, 0)], city)
+        stats["sites_read"] += len(sites)
+        for d in cands:
             site = None
             if not d["website"]:
                 no_site += 1
-            elif _chain_site(d["website"]):
+            elif _chain_site(d["website"]):  # another branch of the same site was just built from this search
                 stats["chains"] = stats.get("chains", 0) + 1
-                continue  # a branch of a chain can't buy a redesign of the chain's website
-            elif (config.REDESIGN_ENABLED and stats["sites_read"] < config.SITECHECKS_PER_SCAN
-                  and time.monotonic() - t_start < config.SITECHECK_BUDGET_S):
-                stats["sites_read"] += 1
-                site = sitecheck.safe_analyze(d["website"], (d.get("postal") or {}).get("city") or city)
+                continue
+            elif d["place_id"] in sites:
+                site = sites[d["place_id"]]
                 if not site:
                     stats["unreadable"] = stats.get("unreadable", 0) + 1
                     continue
@@ -409,6 +425,19 @@ def daily_scan(max_searches: int | None = None) -> dict:
         stats["kept"] += kept
     log.info("local scan: %s", stats)
     return stats
+
+
+def _read_sites(cands: list[dict], city: str) -> dict:
+    """{place_id: sitecheck result or None} for each business's own website, SITECHECK_THREADS at a time.
+    sitecheck only fetches their pages (no database writes), so it is safe to run in threads."""
+    if not cands:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(d):
+        return d["place_id"], sitecheck.safe_analyze(d["website"], (d.get("postal") or {}).get("city") or city)
+    with ThreadPoolExecutor(max_workers=max(1, config.SITECHECK_THREADS)) as ex:
+        return dict(ex.map(one, cands))
 
 
 def _details_reserve() -> int:
@@ -512,6 +541,37 @@ def live_details(b) -> dict | None:
     except places.PlacesError as e:
         log.warning("place details unavailable: %s", e)
         return None
+
+
+def lite_details(b) -> dict | None:
+    """Name, address and type from Google (Pro SKU, 5,000 free a month): enough for an email or an admin row.
+    Phone, website, rating, reviews and hours come back empty."""
+    pc = places.client()
+    if not pc:
+        return None
+    try:
+        return pc.details_lite(b["place_id"])
+    except places.PlacesError as e:
+        log.warning("place details (lite) unavailable: %s", e)
+        return None
+
+
+def details_left() -> int:
+    """Full (Enterprise) details calls left this month."""
+    used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (db.now().strftime("%Y-%m"),))
+    return config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
+
+
+def _email_details(b) -> tuple[dict | None, bool]:
+    """(details, full) for an email. Full details while the month has more than DETAILS_VISIT_RESERVE left for
+    preview visits, then the name-level call, so emails never stop mid-month (2026-12-09: December's full calls
+    were gone by the 8th, which would have stopped every email). The wording check ran on full details when the
+    preview was built, so an email written from the lite call doesn't run it again."""
+    if details_left() > config.DETAILS_VISIT_RESERVE:
+        d = live_details(b)
+        if d:
+            return d, True
+    return lite_details(b), False
 
 
 def preview_context(b, d: dict) -> dict:
@@ -852,11 +912,16 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]) or is_expired(b):
             res["blocked"] += 1
             continue
-        d = live_details(b)
+        d, full = _email_details(b)
         if not d:
             continue
+        if d.get("status", "OPERATIONAL") != "OPERATIONAL":  # closed since the scan: never pitch it
+            db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
+            res["blocked"] += 1
+            continue
         if not b["copy_reviewed"] or sitecheck.bad_email(b["contact_email"]):
-            problems = copy_problems(b, d)
+            # lite details: only the address check (the wording passed on full details when it was built)
+            problems = copy_problems(b, d) if full or sitecheck.bad_email(b["contact_email"]) else []
             if problems:  # wording isn't right for this business: hold for a human, never send
                 hold(b, problems)
                 res["held"] += 1

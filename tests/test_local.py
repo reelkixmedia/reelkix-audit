@@ -21,7 +21,8 @@ os.environ.update({"DATA_DIR": TMP, "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_AP
                    "LOCAL_VISITOR_FOLLOWUP": "false", "DOMAIN_SETUP_ENABLED": "false",  # switched on per test
                    # the older tests use the $249 price and the checkout add-on; test_price_with_web_address switches
                    # on the $299-with-web-address price and the $50 email offer
-                   "PRICE_WEBSITE_CENTS": "24900", "DOMAIN_INCLUDED": "false", "EMAIL_OFFER_CENTS": "0"})
+                   "PRICE_WEBSITE_CENTS": "24900", "DOMAIN_INCLUDED": "false", "EMAIL_OFFER_CENTS": "0",
+                   "LOCAL_MIN_REVIEWS": "0"})  # test_reach_2026_12_09 turns the review floor on
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
@@ -272,7 +273,7 @@ def test_redesign_flow():
     rows = [{"id": i, "city": "Tampa FL", "stage": "approved", "emails_sent": 0, "copy_reviewed": 1, "first_visit_at": None, "contact_email": f"p{i}@x.test",
              "place_id": f"pace{i}", "category": "x"} for i in range(5)]
     naps = []
-    with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
+    with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}), mock.patch.object(local, "details_left", return_value=10_000),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
         paced = local.send_emails()
     assert paced["sent"] == 3 and [c.args[1] for c in snd.call_args_list] == ["p0@x.test", "p2@x.test", "p3@x.test"], (paced, snd.call_args_list)
     assert len(naps) == 3 and all(45 <= x <= 120 for x in naps), naps  # one pause was spent on the opt-out
@@ -850,6 +851,71 @@ def test_price_with_web_address_2026_12_08():
             p.stop()
 
 
+def test_reach_2026_12_09():
+    """Nikko 2026-12-09: more website emails and a wider net. Emails no longer stop when the month's full Google
+    details calls run out (name-level calls instead), admin lists don't spend them either, the scan reads every
+    website it finds (several at once), skips businesses too new to pay, new trades get their own copy, and
+    website pitches take the daily email cap before creator pitches."""
+    from unittest import mock
+    from creator_audit import copywriter, places, sitecheck, tasks
+    c = TestClient(app)
+    pc = places.client()
+
+    # email with the full calls used up: name-level details, no wording re-check, still sent
+    b = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired','skipped') "
+             "AND emails_sent=0 ORDER BY id LIMIT 1")[0]
+    db.ex("UPDATE businesses SET contact_email='lite@reach.test', stage='approved', approved_at=?, hold_reason=NULL, "
+          "copy_reviewed=NULL, first_visit_at=NULL, expires_at=? WHERE id=?",
+          (db.iso(), db.iso(db.now() + __import__("datetime").timedelta(days=20)), b["id"]))
+    checked = []
+    with mock.patch.object(local, "details_left", return_value=0),             mock.patch.object(local, "copy_problems", side_effect=lambda *a: checked.append(1) or []),             mock.patch.object(config, "LOCAL_SEND_HOURS", (0, 24)),             mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10_000):
+        lite_before, full_before = getattr(pc, "lite_calls", 0), pc.calls
+        local.send_emails()
+        assert getattr(pc, "lite_calls", 0) > lite_before
+    row = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    assert row["emails_sent"] == 1 and not checked, (dict(row), checked)
+    # a business that closed since the scan is never pitched
+    b2 = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND id<>? ORDER BY id DESC LIMIT 1", (b["id"],))[0]
+    db.ex("UPDATE businesses SET contact_email='closed@reach.test', stage='approved', approved_at=?, hold_reason=NULL, "
+          "copy_reviewed=1, emails_sent=0, first_visit_at=NULL, expires_at=? WHERE id=?",
+          (db.iso(), db.iso(db.now() + __import__("datetime").timedelta(days=20)), b2["id"]))
+    with mock.patch.object(local, "details_left", return_value=0),             mock.patch.object(local, "lite_details", return_value={"name": "Gone Co", "status": "CLOSED_PERMANENTLY"}),             mock.patch.object(config, "LOCAL_SEND_HOURS", (0, 24)),             mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10_000):
+        local.send_emails()
+    row = db.q1("SELECT * FROM businesses WHERE id=?", (b2["id"],))
+    assert row["stage"] == "skipped" and row["emails_sent"] == 0
+
+    # admin lists: name-level calls only, the full ones are kept for preview visits
+    full_before, lite_before = pc.calls, getattr(pc, "lite_calls", 0)
+    assert c.get("/admin/local", auth=AUTH).status_code == 200
+    assert pc.calls == full_before and getattr(pc, "lite_calls", 0) > lite_before
+
+    # scan: too few reviews = skipped; websites read several at a time
+    with mock.patch.object(config, "LOCAL_CATEGORIES", ["pest control"]),             mock.patch.object(config, "LOCAL_CITIES", ["Boise ID"]), mock.patch.object(config, "LOCAL_MIN_REVIEWS", 10_000),             mock.patch.object(local, "_searches_today", return_value=0):
+        st = local.daily_scan(max_searches=1)
+    assert st["searches"] == 1 and st["kept"] == 0 and st.get("few_reviews", 0) > 0, st
+    read = []
+    with mock.patch.object(sitecheck, "safe_analyze", side_effect=lambda url, city="": read.append(url) or {"score": 50}):
+        got = local._read_sites([{"place_id": f"p{i}", "website": f"https://s{i}.test"} for i in range(12)], "Tampa FL")
+    assert len(got) == 12 and len(read) == 12 and all(v == {"score": 50} for v in got.values())
+
+    # new trades: their own copy, the trades design
+    for cat, want in (("pest control", "General pests"), ("moving company", "Local moves"),
+                      ("pool service", "Pool cleaning"), ("pressure washing service", "House washing"),
+                      ("garage door repair", "Garage door repair"), ("junk removal", "Furniture removal"),
+                      ("carpet cleaning", "Carpet cleaning"), ("tree service", "Tree trimming")):
+        key = local.theme_for("", cat)["key"]
+        assert key in ("trades",), (cat, key)
+        names = [x["name"] for x in copywriter.build(name="Test Co", theme_key=key, category=cat)["services"]]
+        assert want in names, (cat, names)
+    src = Path(config.__file__).read_text(encoding="utf-8")  # the test env sets its own short list
+    for cat in ("pest control", "tree service", "moving company", "handyman"):
+        assert cat in src.split("LOCAL_CATEGORIES = ")[1][:900]
+
+    # websites take the shared daily email cap first
+    order = [t[0] for t in tasks.TASKS]
+    assert order.index("local_send") < order.index("outreach_send")
+
+
 def _re_pairs(html: str) -> list[tuple[str, str]]:
     """The setup form's filled-in fields (inputs + textareas, radios skipped)."""
     import re as _re
@@ -867,4 +933,5 @@ if __name__ == "__main__":
     test_engine_fixes_2026_12_08()
     test_sales_and_phone_alerts_2026_12_08()
     test_price_with_web_address_2026_12_08()
+    test_reach_2026_12_09()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
