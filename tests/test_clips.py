@@ -251,6 +251,10 @@ def test_gaming_wording():
     assert "my own gaming channel" in clips.followup_body(g, 1)
     church = {**g, "show": "Grace Church", "episode_title": "Sunday live stream", "niche": "Religion"}
     assert "show link" in clips.draft(church)[1] and clips.SHORTS_PROOF in clips.followup_body(church, 1)
+    tw = {**g, "feed_url": "https://www.twitch.tv/kryogta", "episode_title": "GTA 6 Ch. 4"}
+    assert 'Your stream "GTA 6 Ch. 4" had some strong moments' in clips.draft(tw)[1]
+    assert 'clips from your stream "GTA 6 Ch. 4"' in clips.followup_body(tw, 1)
+    assert "Your stream" not in clips.draft(g)[1]
     print("gaming wording OK")
 
 

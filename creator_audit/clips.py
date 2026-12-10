@@ -156,6 +156,12 @@ def is_gaming(lead) -> bool:
     return bool(GAMING.search(f"{lead.get('show') or ''} {lead.get('episode_title') or ''}"))
 
 
+def is_stream(lead) -> bool:
+    """Twitch/Kick streamer (GTA lane, 2026-12-10): the sample comes from a past broadcast, not an episode."""
+    f = (dict(lead).get("feed_url") or "").lower()
+    return "twitch.tv/" in f or "kick.com/" in f
+
+
 def _greet(lead) -> str:
     g = (lead.get("greeting") or "").strip()
     return f"Hey {g}," if g else "Hey there,"
@@ -172,8 +178,11 @@ def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
     # reports/Cold email reply tactics.md: show name in a short subject, open with THEIR episode (never "I..."),
     # one link, one question, signed by a person, no tracking pixel or click redirect.
     subject = f"{len(clips)} clips for {_short(lead.get('show'), 40)}"
+    opener = (f"Your stream \"{lead.get('episode_title')}\" had some strong moments" if is_stream(lead) and
+              lead.get("episode_title") else
+              f"\"{lead.get('episode_title') or 'Your latest episode'}\" had some strong moments")
     lines = [_greet(lead), "",
-             f"\"{lead.get('episode_title') or 'Your latest episode'}\" had some strong moments, so I cut "
+             f"{opener}, so I cut "
              f"{len(clips)} short vertical clips from it. They're yours to post, free:", "", lead["page_url"], "",
              titles, ""]
     if note:
@@ -189,7 +198,8 @@ def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
 def followup_body(lead, n: int) -> str:
     if n == 1:
         return "\n".join([_greet(dict(lead)), "",
-                          f"Quick bump in case this got buried. The clips from \"{lead['episode_title']}\" are still here:",
+                          f"Quick bump in case this got buried. The clips from "
+                          f"{'your stream ' if is_stream(lead) else ''}\"{lead['episode_title']}\" are still here:",
                           "", lead["page_url"], "",
                           SHORTS_PROOF_GAMING if is_gaming(lead) else SHORTS_PROOF, "",
                           "If you want to test it first, the page has a one-week trial: 4 clips for $50.",
