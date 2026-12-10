@@ -31,6 +31,8 @@ PROMISES = re.compile(r"same[- ]day|24/7|24[- ]hours?|\bfree\b|guarantee|warrant
                       r"since (?:19|20)\d\d|emergency|best|cheapest|lowest price", re.I)
 LEFTOVER = re.compile(r"[{}]|\bNone\b|\bnan\b|\bundefined\b|\bnull\b|TODO|\s{2,}|\s[,.]|\.\.(?!\.)|,\.")
 DANGLING = re.compile(r"\b(the|and|or|of|with|a|an|our|your)[.?]$", re.I)  # "you can depend on." is fine
+# copywriter.build swaps a broken quoted About for our own line (2026-12-10), so this only shows up on old holds
+ABOUT_JUNK = "The About section quoted menu, form or cookie text from their site instead of a description"
 SHOUT = re.compile(r"\b[A-Z]{3,}\b(?:\W+\b[A-Z]{3,}\b){2,}")
 
 
@@ -101,7 +103,7 @@ def check(c: dict) -> list[str]:
         if text and not re.match(r"[A-Z0-9\"“'$]", text):
             probs.append(f"{SPOT[where]} doesn't start with a capital letter: \"{text[:50]}\"")
     if not c["about"].startswith(name) and not copywriter.usable_own(c["about"]):
-        probs.append("The About section quoted menu, form or cookie text from their site instead of a description")
+        probs.append(ABOUT_JUNK)
     if re.search(r"\d", c.get("city") or "") or re.search(r"\b\d{5}\b|\b[A-Z]{2}$", c["eyebrow"]):
         probs.append(f"The town name looks wrong: \"{c.get('city') or c['eyebrow']}\"")
     if c.get("subtrade"):

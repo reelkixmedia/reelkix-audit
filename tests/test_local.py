@@ -1114,6 +1114,64 @@ def test_sales_qa_2026_12_09():
     print("sales Q&A OK")
 
 
+def test_held_about_and_queue_2026_12_10():
+    """A broken About quote (form/cookie text) no longer holds a preview: build() swaps in our own About line, and old
+    holds for only that reason are released without a Google call. Visitors and follow-ups go before first emails."""
+    from datetime import timedelta
+    from unittest import mock
+    from creator_audit import copycheck, copywriter
+    bs = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('paid','optout') ORDER BY id LIMIT 3")
+    assert len(bs) == 3
+    b = bs[0]
+    d = local.live_details(b)
+    orig = copywriter.tidy_content
+
+    def junky(c):
+        c = orig(c)
+        c["about"] = "Please fill out the form below and accept our cookies to continue"
+        return c
+    with mock.patch.object(copywriter, "tidy_content", junky):
+        c = local.site_content(b, d)
+    assert c["about"].startswith(d["name"]) and "cookies" not in c["about"], c["about"]
+    assert copycheck.ABOUT_JUNK not in copycheck.check(c)
+    clean = local.site_content(b, d)["about"]  # a good About (ours or their own words) is left as it was
+    assert clean and copycheck.ABOUT_JUNK not in copycheck.check(local.site_content(b, d))
+
+    # old holds for only that reason: released even with no Google details calls left this month
+    future = db.iso(db.now() + timedelta(days=20))
+    for x, reason in ((bs[1], copycheck.ABOUT_JUNK), (bs[2], "The headline is in ALL CAPS")):
+        db.ex("UPDATE businesses SET stage='contact_found', hold_reason=?, contact_email=?, emails_sent=0, approved_at=NULL, "
+              "first_visit_at=NULL, expires_at=? WHERE id=?", (reason, f"held{x['id']}@shop.test", future, x["id"]))
+    saved_auto = config.LOCAL_AUTO_SEND
+    config.LOCAL_AUTO_SEND = True
+    try:
+        with mock.patch.object(local, "details_left", return_value=0),                 mock.patch.object(local, "live_details", side_effect=AssertionError("no Google call")):
+            res = local.recheck_held()
+    finally:
+        config.LOCAL_AUTO_SEND = saved_auto
+    assert res["released"] == 1 and res["checked"] == 0, res
+    r1 = db.q1("SELECT * FROM businesses WHERE id=?", (bs[1]["id"],))
+    r2 = db.q1("SELECT * FROM businesses WHERE id=?", (bs[2]["id"],))
+    assert r1["hold_reason"] is None and r1["stage"] == "approved" and r1["approved_at"]
+    assert r2["hold_reason"] == "The headline is in ALL CAPS"  # anything else still waits for a person
+
+    # queue: a due visitor note goes out before the waiting first email (one email allowed this pass)
+    db.ex("UPDATE businesses SET stage='visited', contact_email='visitq@shop.test', emails_sent=1, first_visit_at=?, "
+          "visit_followup_at=NULL, hold_reason=NULL, copy_reviewed=1, last_emailed_at=?, expires_at=? WHERE id=?",
+          (db.iso(db.now() - timedelta(days=2)), db.iso(db.now() - timedelta(days=3)), future, b["id"]))
+    saved = (config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT, config.PITCH_MAX_PER_PASS, config.LOCAL_VISITOR_FOLLOWUP)
+    config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT, config.PITCH_MAX_PER_PASS = (0, 24), 10_000, 1
+    config.LOCAL_VISITOR_FOLLOWUP = True
+    try:
+        res = local.send_emails()
+    finally:
+        (config.LOCAL_SEND_HOURS, config.OUTREACH_DAILY_SEND_LIMIT, config.PITCH_MAX_PER_PASS,
+         config.LOCAL_VISITOR_FOLLOWUP) = saved
+    assert res["visitor"] == 1 and res["sent"] == 0, res
+    assert db.q1("SELECT emails_sent FROM businesses WHERE id=?", (bs[1]["id"],))["emails_sent"] == 0
+    print("held About + queue OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1127,4 +1185,5 @@ if __name__ == "__main__":
     test_reach_2026_12_09()
     test_website_assistant_2026_12_09()
     test_sales_qa_2026_12_09()
+    test_held_about_and_queue_2026_12_10()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

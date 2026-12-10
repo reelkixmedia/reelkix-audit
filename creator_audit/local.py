@@ -241,11 +241,18 @@ def rules_version() -> str:
 def recheck_held(limit: int = 10) -> dict:
     """Re-run the wording check on held, never-emailed previews (the auto-fixes may have cleared them).
     Clean ones are released (approved again when auto-send is on); the rest get the current, plain-English reason."""
+    from .copycheck import ABOUT_JUNK
     ver = rules_version()
+    res = {"checked": 0, "released": 0, "still_held": 0}
+    # Held only for a broken About quote: the preview now shows our own About line instead (copywriter.build),
+    # so there is nothing left to review and no Google call is needed (Nikko 2026-12-10: don't let them sit).
+    for b in db.q("SELECT * FROM businesses WHERE hold_reason=? AND contact_email IS NOT NULL AND emails_sent=0 "
+                  "AND stage IN ('built','contact_found')", (ABOUT_JUNK,)):
+        _release(b)
+        res["released"] += 1
     rows = db.q("SELECT * FROM businesses WHERE hold_reason IS NOT NULL AND contact_email IS NOT NULL AND emails_sent=0 "
                 "AND stage IN ('built','contact_found') AND (hold_rules IS NULL OR hold_rules<>?) "
                 "ORDER BY updated_at LIMIT ?", (ver, limit))
-    res = {"checked": 0, "released": 0, "still_held": 0}
     for b in rows:
         if details_left() <= config.DETAILS_VISIT_RESERVE:
             break  # full calls are kept for preview visits now: try again next month
@@ -259,12 +266,17 @@ def recheck_held(limit: int = 10) -> dict:
                                               "updated_at": db.iso()})
             res["still_held"] += 1
             continue
-        upd = {"hold_reason": None, "updated_at": db.iso()}
-        if config.LOCAL_AUTO_SEND:
-            upd.update({"stage": "approved", "approved_at": db.iso()})
-        db.update("businesses", b["id"], upd)
+        _release(b)
         res["released"] += 1
     return res
+
+
+def _release(b) -> None:
+    """A held preview passed: clear the hold (approved again when auto-send is on)."""
+    upd = {"hold_reason": None, "updated_at": db.iso()}
+    if config.LOCAL_AUTO_SEND:
+        upd.update({"stage": "approved", "approved_at": db.iso()})
+    db.update("businesses", b["id"], upd)
 
 
 # ------------------------------------------------------------------ scanning
@@ -904,7 +916,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
                     (db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)),)) \
         if config.LOCAL_VISITOR_FOLLOWUP else []
     res["visitor"] = 0
-    queue = [(b, "first") for b in first] + [(b, "follow") for b in follow] + [(b, "visitor") for b in visitors]
+    # Warmest first (2026-12-10): with 100+ first emails waiting, a first-emails-first queue filled every pass, so no
+    # follow-up went out after Dec 4 and no preview visitor ever got their note.
+    queue = [(b, "visitor") for b in visitors] + [(b, "follow") for b in follow] + [(b, "first") for b in first]
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:

@@ -643,11 +643,11 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     primary_label = pack["primary"][0] if phone else "Get directions"
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
+    rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
+    our_about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
     about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
                                         for a in [_sentence(p, 180, whole=True)] if a and usable_own(a)), "")  # short quote; check what is SHOWN
-    if not about:
-        rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
-        about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
+    about = about or our_about
     faqs = [{"q": q, "a": a} for q, a in pack["faqs"]]
     if hours:
         faqs.append({"q": "When are you open?", "a": "Our regular hours are listed below. Call ahead on holidays."})
@@ -655,7 +655,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     desc = _sentence(f"{name}: {sub}", 155)
     pal = PALETTES[pack["key"]]
     accent, accent_ink = readable_accent(owner.get("color") or site.get("color") or pal[0], pal[0])
-    return tidy_content({
+    c = tidy_content({
         "name": name, "eyebrow": eyebrow, "headline": _sentence(headline, 80), "sub": sub, "proof": proof,
         "city": where, "state": state, "phone": phone, "phone_href": _phone_href(phone), "email": email,
         "address": address, "maps_uri": maps_uri, "hours": hours or [], "rating": rating, "reviews": reviews,
@@ -676,6 +676,11 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "seo": {"title": title[:65], "description": desc, "type": "LocalBusiness"},
         "theme": pack["key"], "subtrade": sub_key, "source_text": source,
     })
+    # A line quoted from their site that the clean-up left broken (form, cookie or menu text, cut off mid-sentence)
+    # is swapped for our own About line instead of holding the whole preview (Nikko 2026-12-10: don't skip them).
+    if not owner.get("about") and c["about"] != tidy(our_about) and not (usable_own(c["about"]) and re.search(r"[.?]$", c["about"])):
+        c["about"] = tidy(our_about)
+    return c
 
 
 DANGLING_END = re.compile(r"\s+(?:the|and|or|of|with|a|an|our|your|to|for|in|at|on|by|from|that|which)\s*[.?]$", re.I)
