@@ -316,6 +316,9 @@ IG_USER_ID = _s("IG_USER_ID", "")  # Instagram business account id linked to the
 IG_USERNAME = _s("IG_USERNAME", "reelkixmedia")
 IGBOT_ENABLED = _b("IGBOT_ENABLED", False)
 IGBOT_KEYWORDS = _s("IGBOT_KEYWORDS", "MOCKUP,WEBSITE,AUDIT")
-IGBOT_DM_TEXT = _s("IGBOT_DM_TEXT", "Hey! Here's your free website mockup: {link} Type your business name and city, "
-                   "and it builds a preview of your new site in about a minute. Questions? Just reply here.")
+# Wording (Nikko 2026-12-09): personal, like we made it for them; no instructions, no mention of automation.
+IGBOT_PREVIEW_TEXT = _s("IGBOT_PREVIEW_TEXT", "Hey! We put together a preview of a new website for {business}: {link}\n\n"
+                        "If you like it, it's yours. If not, no big deal, it comes down on its own in {days} days.")
+IGBOT_ASK_TEXT = _s("IGBOT_ASK_TEXT", "Hey! Happy to put one together for you. What's the name of your business, "
+                    "and what city are you in?")
 IGBOT_PUBLIC_REPLY = _s("IGBOT_PUBLIC_REPLY", "Sent! Check your DMs")

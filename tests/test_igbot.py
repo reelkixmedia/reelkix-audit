@@ -12,14 +12,15 @@ from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="igbot_test_")
 os.environ.update({"DATA_DIR": TMP, "BASE_URL": "http://testserver", "META_PAGE_TOKEN": "tok", "FB_PAGE_ID": "PAGE",
-                   "IG_USER_ID": "IGU", "IG_USERNAME": "reelkixmedia", "IGBOT_ENABLED": "false"})
+                   "IG_USER_ID": "IGU", "IG_USERNAME": "reelkixmedia", "IGBOT_ENABLED": "false", "NTFY_TOPIC": ""})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from creator_audit import config, db, igbot  # noqa: E402
+from creator_audit import config, db, igbot, local  # noqa: E402
 
 now = datetime.now(timezone.utc)
-fresh = now.strftime("%Y-%m-%dT%H:%M:%S+0000")
-old = (now - timedelta(days=9)).strftime("%Y-%m-%dT%H:%M:%S+0000")
+fmt = "%Y-%m-%dT%H:%M:%S+0000"
+fresh = now.strftime(fmt)
+old = (now - timedelta(days=9)).strftime(fmt)
 GETS = {
     "IGU/media": {"data": [{"id": "M1"}]},
     "M1/comments": {"data": [
@@ -31,33 +32,77 @@ GETS = {
     ]},
     "PAGE/posts": {"data": [{"id": "P1"}]},
     "P1/comments": {"data": [{"id": "f1", "message": "website?", "from": {"id": "u9"}, "created_time": fresh}]},
+    "PAGE/conversations": {"data": []},
 }
 posts: list[tuple[str, dict | None, dict]] = []
-igbot._get = lambda path, **p: GETS[path]
-igbot._post = lambda path, json_body=None, **p: posts.append((path, json_body, p)) or {}
 
+
+def fake_post(path, json_body=None, **p):
+    posts.append((path, json_body, p))
+    rid = (json_body or {}).get("recipient", {}).get("comment_id")
+    return {"recipient_id": f"R-{rid}"} if rid else {}
+
+
+igbot._get = lambda path, **p: GETS[path]
+igbot._post = fake_post
 db.init()
-# dry run: matches recorded, nothing sent
+db.conn().executescript(igbot.SCHEMA)
+
+# 1) dry run: matches recorded, nothing sent
 s = igbot.run()
-assert s["checked"] == 4 and s["matched"] == 2 and s["dry_run"] == 2 and s["sent"] == 0, s
+assert s["checked"] == 4 and s["matched"] == 2 and s["dry_run"] == 2, s
 assert posts == []
-# enabling later does not message the dry-run matches (they were recorded); new comments do get sent
+
 config.IGBOT_ENABLED = True
-GETS["M1/comments"]["data"].append({"id": "c6", "text": "AUDIT", "username": "new_biz", "timestamp": fresh})
+# 2) a business we already have (its Instagram is on file) gets its finished preview straight away
+db.ex("INSERT INTO businesses (place_id, token, stage, instagram_url, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+      ("pl1", "tokBAY", "built", "https://www.instagram.com/BayPlumbingTampa/", db.iso(), db.iso()))
+local.lite_details = lambda b: {"name": "Bay Plumbing"} if b["place_id"] == "pl1" else None
+GETS["M1/comments"]["data"].append({"id": "c6", "text": "AUDIT", "username": "bayplumbingtampa", "timestamp": fresh})
+# 3) someone we don't know gets one friendly question
+GETS["M1/comments"]["data"].append({"id": "c7", "text": "website pls", "username": "unknown_biz", "timestamp": fresh})
 s = igbot.run()
-assert s["sent"] == 1 and s["checked"] == 1, s
-dm = [p for p in posts if p[0] == "PAGE/messages"]
-assert len(dm) == 1 and dm[0][1]["recipient"] == {"comment_id": "c6"}
-assert "http://testserver/website-preview" in dm[0][1]["message"]["text"]
+assert s["preview_sent"] == 1 and s["asked"] == 1 and s["checked"] == 2, s
+dms = {p[1]["recipient"]["comment_id"]: p[1]["message"]["text"] for p in posts if p[0] == "PAGE/messages"}
+assert "Bay Plumbing" in dms["c6"] and "http://testserver/b/tokBAY" in dms["c6"] and "30 days" in dms["c6"]
+assert "name of your business" in dms["c7"]
+for t in dms.values():  # reads like a person: no instructions, no automation talk
+    low = t.lower()
+    assert "type" not in low and " ai" not in low and "automat" not in low and "bot" not in low, t
 assert ("c6/replies", None, {"message": "Sent! Check your DMs"}) in posts
-# second run: nobody is messaged twice
+assert igbot.run()["checked"] == 0  # nobody is messaged twice
+
+# 4) they answer with their business: we find it, build the preview and send it as a plain message
+later = (now + timedelta(minutes=5)).strftime(fmt)
+GETS["PAGE/conversations"] = {"data": [{"messages": {"data": [
+    {"message": "Sunrise Bakery in Orlando", "from": {"id": "R-c7"}, "created_time": later}]}}]}
+local.self_serve_search = lambda name, city, ip: [
+    {"place_id": "pl9", "name": "Sunrise Bakery", "address": "1 Main St, Orlando, FL"},
+    {"place_id": "pl8", "name": "Sunrise Bakery", "address": "9 Bay St, Tampa, FL"}]
+local.self_serve_build = lambda place_id, ip: f"tok-{place_id}"
+posts.clear()
 s = igbot.run()
-assert s["sent"] == 0 and s["checked"] == 0, s
-# a failed DM is recorded, not retried
-igbot._post = lambda path, json_body=None, **p: (_ for _ in ()).throw(RuntimeError("400: blocked"))
+assert s["preview_sent"] == 1, s
+dm = [p for p in posts if p[0] == "PAGE/messages"][0][1]
+assert dm["recipient"] == {"id": "R-c7"} and "Sunrise Bakery" in dm["message"]["text"]
+assert "http://testserver/b/tok-pl9" in dm["message"]["text"]  # the Orlando one they named
+
+# 5) an unclear answer goes to Nikko, nobody gets a guessed preview
 GETS["P1/comments"]["data"].append({"id": "f2", "message": "Website", "from": {"id": "u8"}, "created_time": fresh})
+igbot.run()
+GETS["PAGE/conversations"] = {"data": [{"messages": {"data": [
+    {"message": "lol idk", "from": {"id": "R-f2"}, "created_time": later}]}}]}
+local.self_serve_search = lambda name, city, ip: [{"place_id": "a", "name": "Ace Roofing", "address": "Tampa"},
+                                                  {"place_id": "b", "name": "Best Pools", "address": "Tampa"}]
+posts.clear()
+s = igbot.run()
+assert s["needs_nikko"] == 1 and not [p for p in posts if p[0] == "PAGE/messages"], s
+
+# 6) a failed DM is recorded, not retried
+igbot._post = lambda path, json_body=None, **p: (_ for _ in ()).throw(RuntimeError("400: blocked"))
+GETS["P1/comments"]["data"].append({"id": "f3", "message": "Website", "from": {"id": "u7"}, "created_time": fresh})
 s = igbot.run()
 assert s["failed"] == 1, s
-assert db.q1("SELECT status FROM social_comments WHERE comment_id='f2'")["status"] == "failed"
+assert db.q1("SELECT status FROM social_comments WHERE comment_id='f3'")["status"] == "failed"
 assert igbot.run()["checked"] == 0
 print("igbot ok")
