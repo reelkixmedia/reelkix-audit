@@ -321,4 +321,6 @@ IGBOT_PREVIEW_TEXT = _s("IGBOT_PREVIEW_TEXT", "Hey! We put together a preview of
                         "If you like it, it's yours. If not, no big deal, it comes down on its own in {days} days.")
 IGBOT_ASK_TEXT = _s("IGBOT_ASK_TEXT", "Hey! Happy to put one together for you. What's the name of your business, "
                     "and what city are you in?")
+# A DM (no comment) that asks for one, besides the keywords: "can you do one for me", "free preview", "new website"
+IGBOT_DM_ASK_PATTERN = _s("IGBOT_DM_ASK_PATTERN", r"\b(preview|mock ?up|new (web)?site|do one for (me|us)|make (me|us) one)\b")
 IGBOT_PUBLIC_REPLY = _s("IGBOT_PUBLIC_REPLY", "Sent! Check your DMs")

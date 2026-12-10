@@ -61,6 +61,15 @@ def match(text: str | None) -> str | None:
     return None
 
 
+def match_dm(text: str | None) -> str | None:
+    """A DM asking for one: the comment keywords, or plain asks ("can you do a preview for me?")."""
+    k = match(text)
+    if k:
+        return k
+    low = (text or "").lower()
+    return "ASK" if re.search(config.IGBOT_DM_ASK_PATTERN, low) else None
+
+
 def preview_text(business_name: str, token: str) -> str:
     return (config.IGBOT_PREVIEW_TEXT.replace("{business}", business_name or "your business")
             .replace("{link}", config.link(f"/b/{token}")).replace("{days}", str(config.MOCK_EXPIRY_DAYS)))
@@ -227,6 +236,49 @@ def _handle_new(c: dict, stats: dict) -> None:
         stats["failed"] += 1
 
 
+def _new_dm_requests() -> list[dict]:
+    """People who messaged us first asking for one (no comment): newest message per conversation, last 23 h."""
+    out = []
+    ours = {str(config.FB_PAGE_ID), str(config.IG_USER_ID)}
+    since = db.now() - ANSWER_WINDOW
+    for platform, api in (("ig", "instagram"), ("fb", "messenger")):
+        if platform == "ig" and not config.IG_USER_ID:
+            continue
+        convs = _get(f"{config.FB_PAGE_ID}/conversations", platform=api,
+                     fields="messages.limit(3){id,message,from,created_time}", limit=25).get("data", [])
+        for conv in convs:
+            for msg in (conv.get("messages") or {}).get("data", []):  # newest first
+                frm = msg.get("from") or {}
+                if str(frm.get("id")) in ours:
+                    break  # we spoke last: nothing new from them
+                t = _ts(msg.get("created_time"))
+                if t and t >= since:
+                    out.append({"id": f"dm:{msg.get('id')}", "platform": platform, "sender": str(frm.get("id")),
+                                "username": frm.get("username") or "", "text": msg.get("message") or ""})
+                break
+    return out
+
+
+def _handle_dm(m: dict, stats: dict) -> None:
+    """Same as a comment, but answered as a normal DM (they messaged us, so we may reply within 24 h)."""
+    b = _known_business(m["username"]) if m["platform"] == "ig" else None
+    try:
+        if b:
+            from . import local
+            name = ((local.lite_details(b) or {}).get("name") or "")
+            _dm(m["sender"], preview_text(name, b["token"]))
+            _set(m["id"], status="preview_sent", recipient_id=m["sender"], business_token=b["token"])
+            stats["preview_sent"] += 1
+            _alert("DM lead: preview sent", f"{name or 'A business we emailed'} messaged us and got their preview.")
+        else:
+            _dm(m["sender"], config.IGBOT_ASK_TEXT)
+            _set(m["id"], status="asked", recipient_id=m["sender"])
+            stats["asked"] += 1
+    except Exception as e:  # noqa: BLE001
+        _set(m["id"], status="failed", error=str(e)[:300])
+        stats["failed"] += 1
+
+
 def _follow_up_answers(stats: dict) -> None:
     """People we asked: when they answer with their business, build + send their preview."""
     for r in db.q("SELECT * FROM social_comments WHERE status='asked' AND recipient_id IS NOT NULL AND recipient_id<>''"):
@@ -289,5 +341,22 @@ def run(max_sends: int = 50) -> dict:
         sends += 1
         _handle_new(c, stats)
     if config.IGBOT_ENABLED:
-        _follow_up_answers(stats)
+        _follow_up_answers(stats)  # before new DMs, so a fresh "MOCKUP" DM isn't read as someone's answer
+        try:
+            dms = _new_dm_requests()
+        except Exception as e:  # noqa: BLE001
+            log.warning("reading DMs failed: %s", str(e)[:120])
+            dms = []
+        for m in dms:
+            if sends >= max_sends or not match_dm(m["text"]):
+                continue
+            if db.q1("SELECT 1 x FROM social_comments WHERE comment_id=? OR recipient_id=?", (m["id"], m["sender"])):
+                continue  # already in a conversation with them (from a comment or an earlier DM)
+            db.ex("INSERT INTO social_comments (comment_id, platform, keyword, status, recipient_id, created_at, updated_at) "
+                  "VALUES (?,?,?,?,?,?,?)", (m["id"], m["platform"], match_dm(m["text"]), "sending", m["sender"],
+                                             db.iso(), db.iso()))
+            db.conn().commit()
+            stats["dm_requests"] = stats.get("dm_requests", 0) + 1
+            sends += 1
+            _handle_dm(m, stats)
     return stats

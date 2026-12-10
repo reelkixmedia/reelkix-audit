@@ -106,3 +106,25 @@ assert s["failed"] == 1, s
 assert db.q1("SELECT status FROM social_comments WHERE comment_id='f3'")["status"] == "failed"
 assert igbot.run()["checked"] == 0
 print("igbot ok")
+
+# 7) someone DMs us first (no comment) asking for one: same friendly question, then the same preview flow
+igbot._post = fake_post
+posts.clear()
+GETS["PAGE/conversations"] = {"data": [{"messages": {"data": [
+    {"id": "m1", "message": "hey can you do one for me?", "from": {"id": "S1", "username": "newshop"}, "created_time": fresh}]}},
+    {"messages": {"data": [{"id": "m2", "message": "love your videos", "from": {"id": "S2"}, "created_time": later}]}}]}
+s = igbot.run()
+assert s.get("dm_requests") == 1 and s["asked"] == 1, s
+dm = [p for p in posts if p[0] == "PAGE/messages"]
+assert len(dm) == 1 and dm[0][1]["recipient"] == {"id": "S1"} and "name of your business" in dm[0][1]["message"]["text"]
+posts.clear()
+assert igbot.run().get("dm_requests") is None  # not asked twice
+# their answer builds + sends the preview
+GETS["PAGE/conversations"] = {"data": [{"messages": {"data": [
+    {"id": "m3", "message": "Sunrise Bakery Orlando", "from": {"id": "S1"},
+     "created_time": (now + timedelta(minutes=30)).strftime(fmt)}]}}]}
+local.self_serve_search = lambda name, city, ip: [{"place_id": "pl9", "name": "Sunrise Bakery", "address": "Orlando, FL"}]
+s = igbot.run()
+assert s["preview_sent"] == 1, s
+assert igbot.match_dm("MOCKUP") == "MOCKUP" and igbot.match_dm("free preview?") == "ASK" and not igbot.match_dm("thanks!")
+print("igbot DM ok")
