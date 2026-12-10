@@ -149,36 +149,6 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 .reveal.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}.reveal{opacity:1;transform:none}}
 :focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 55%,#fff);outline-offset:3px;border-radius:8px}
-{% if assist %}/* website assistant (assistant.py): fixed answers from this page, messages to the owner */
-.rka{position:fixed;right:18px;bottom:max(18px,env(safe-area-inset-bottom));z-index:60;font:15px/1.5 var(--body)}
-.rka-launch{display:inline-flex;align-items:center;gap:9px;height:54px;padding:0 22px 0 18px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:600 15px/1 var(--body);cursor:pointer;box-shadow:var(--shadow-lg);transition:transform .2s ease}
-.rka-launch:hover{transform:translateY(-2px)}.rka-launch svg,.rka-in svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.rka-panel{position:absolute;right:0;bottom:68px;width:min(370px,calc(100vw - 24px));height:min(540px,calc(100vh - 100px));display:flex;flex-direction:column;background:#fff;border-radius:20px;box-shadow:var(--shadow-lg);overflow:hidden;border:1px solid var(--line)}
-.rka-panel[hidden],.rka-tease[hidden]{display:none}
-.rka-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 12px 14px 18px;background:var(--deep);color:#fff}
-.rka-head b{display:block;font-size:16px;line-height:1.3}.rka-head span{font-size:13px;opacity:.75}
-.rka-close{background:none;border:0;color:#fff;font-size:28px;line-height:1;cursor:pointer;padding:2px 8px;border-radius:8px}
-.rka-log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--soft)}
-.rka-msg{max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere}
-.rka-msg p{margin:0}
-.rka-msg.bot{background:#fff;color:var(--ink);border:1px solid var(--line);border-bottom-left-radius:6px;align-self:flex-start}
-.rka-msg.me{background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px;align-self:flex-end}
-.rka-link{display:inline-block;margin:8px 8px 0 0;padding:6px 12px;border-radius:999px;border:1.5px solid var(--accent);color:var(--accent);background:#fff;font:600 14px/1.2 var(--body);text-decoration:none;cursor:pointer}
-.rka-chips{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 0;background:#fff;border-top:1px solid var(--line);scrollbar-width:none}
-.rka-chips button{flex:none;padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink-2);font:500 14px/1 var(--body);cursor:pointer}
-.rka-chips button:hover{border-color:var(--accent);color:var(--accent)}
-.rka-in{display:flex;gap:8px;padding:10px 12px 12px;background:#fff}
-.rka-in input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:999px;padding:0 16px;font:16px var(--body);color:var(--ink)}
-.rka-in button{width:44px;height:44px;flex:none;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer}
-.rka-form{width:100%;max-width:100%;display:grid;gap:8px;white-space:normal}
-.rka-form input,.rka-form textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:16px var(--body);color:var(--ink);resize:vertical}
-.rka-form .btn{min-height:44px}.rka-hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
-.rka-err{color:#b42318;font-size:14px}.rka-err:empty{display:none}.rka-fine{font-size:12px;color:var(--ink-3);line-height:1.4}
-.rka-tease{position:absolute;right:0;bottom:68px;width:max-content;max-width:min(260px,calc(100vw - 40px));background:#fff;border-radius:14px;box-shadow:var(--shadow-lg);padding:12px 34px 12px 14px;color:var(--ink);font-size:14px;cursor:pointer}
-.rka-x{position:absolute;top:4px;right:6px;background:none;border:0;font-size:20px;line-height:1;color:var(--ink-3);cursor:pointer;padding:4px}
-@media(max-width:860px){.rka{right:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 78px)}.rka-launch{height:50px;padding:0 18px 0 15px}}
-@media(max-width:520px){.rka-panel{position:fixed;left:8px;right:8px;bottom:8px;width:auto;height:min(80vh,600px)}.rka.on .rka-launch{display:none}}
-{% endif %}
 </style>
 </head>
 <body>
@@ -288,76 +258,6 @@ var d=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n
 var row=document.querySelector('.hours [data-day="'+d+'"]');if(row){row.classList.add('today');var lab=document.querySelector('[data-open-label]'),hr=document.querySelector('[data-open-hours]');
 var h=row.children[1].textContent.trim();if(lab){if(/closed/i.test(h)){lab.textContent='Closed today';document.querySelector('[data-open]').classList.add('closed');var rows=[].slice.call(document.querySelectorAll('.hours [data-day]')),i=rows.indexOf(row);for(var k=1;k<8;k++){var n=rows[(i+k)%rows.length];if(n&&!/closed/i.test(n.children[1].textContent)){hr.textContent='Opens '+n.children[0].textContent+' '+n.children[1].textContent.split(/[–-]/)[0].trim();break}}}else{lab.textContent='Open today';hr.textContent=h}}}})();
 </script>
-{% if assist %}
-<div class="rka" id="rka">
-  <div class="rka-tease" id="rka-tease" hidden><span></span><button type="button" class="rka-x" aria-label="Dismiss">×</button></div>
-  <section class="rka-panel" id="rka-panel" role="dialog" aria-label="Ask {{ c.name }}" hidden>
-    <header class="rka-head"><div><b>{{ c.name }}</b><span>{{ 'Ask a quick question' if assist.mode == 'live' else 'Website assistant · preview' }}</span></div><button type="button" class="rka-close" aria-label="Close">×</button></header>
-    <div class="rka-log" id="rka-log" aria-live="polite"></div>
-    <div class="rka-chips" id="rka-chips"></div>
-    <div class="rka-in"><input id="rka-q" type="text" maxlength="300" placeholder="Type a question…" aria-label="Your question" autocomplete="off" enterkeyhint="send"><button type="button" id="rka-send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-  </section>
-  <button type="button" class="rka-launch" id="rka-launch" aria-expanded="false" aria-controls="rka-panel"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg><span>Ask us</span></button>
-</div>
-<script type="application/json" id="rka-data">{{ assist|tojson }}</script>
-<script>
-(function(){
-var D=JSON.parse(document.getElementById('rka-data').textContent);
-var $=function(id){return document.getElementById(id)};
-var root=$('rka'),panel=$('rka-panel'),log=$('rka-log'),chips=$('rka-chips'),q=$('rka-q'),launch=$('rka-launch'),tease=$('rka-tease');
-var started=false,tried=false,lastQ='';
-// the same rule as assistant.norm() on the server: lowercase words, simple plurals dropped
-function norm(t){return (t||'').toLowerCase().replace(/'/g,'').replace(/[^a-z0-9\/ ]+/g,' ').split(/\s+/).filter(Boolean).map(function(w){return w.length>4&&/ies$/.test(w)?w.slice(0,-3)+'y':w.length>3&&/s$/.test(w)&&!/ss$/.test(w)?w.slice(0,-1):w}).join(' ')}
-function best(text){var n=norm(text),pad=' '+n+' ',set={},top=null,score=0;n.split(' ').forEach(function(w){set[w]=1});
-  D.topics.forEach(function(t){var s=0;t.kw.forEach(function(k){if(k.indexOf(' ')>-1){if(pad.indexOf(' '+k+' ')>-1)s+=2}else if(set[k])s+=1});if(s>score){score=s;top=t}});return top}
-function topic(id){for(var i=0;i<D.topics.length;i++)if(D.topics[i].id===id)return D.topics[i];return null}
-function hoursText(){var days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],d=days[new Date().getDay()],today='';
-  D.hours.forEach(function(h){if(h.indexOf(d+':')===0)today=h.slice(d.length+1).trim()});
-  return (today?(/closed/i.test(today)?'We’re closed today.':'Today ('+d+'): '+today+'.')+'\n\n':'')+D.hours.join('\n')}
-function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
-function bubble(who,text,link,lead){var b=el('div','rka-msg '+who);b.appendChild(el('p','',text));
-  if(link&&link[1]){var a=el('a','rka-link',link[0]);a.href=link[1];if(!/^tel:/.test(link[1])){a.target='_blank';a.rel='noopener'}b.appendChild(a)}
-  if(lead){var x=el('button','rka-link','Leave a message');x.type='button';x.onclick=form;b.appendChild(x)}
-  log.appendChild(b);log.scrollTop=log.scrollHeight;return b}
-function answer(t){if(!t){bubble('bot',D.fallback,null,true);return}
-  if(t.form){form();return}
-  bubble('bot',t.id==='hours'&&D.hours.length?hoursText():t.a,t.link,t.lead)}
-// previews only: tell Reelkix once that someone tried it (nothing they type is sent)
-function note(kind){if(tried||D.mode!=='preview'||!D.post)return;tried=true;try{fetch(D.post,{method:'POST',body:new URLSearchParams({kind:kind})}).catch(function(){})}catch(e){}}
-function ask(text){text=(text||'').trim();if(!text)return;bubble('me',text);lastQ=text;q.value='';note('q');setTimeout(function(){answer(best(text))},320)}
-function form(){var old=log.querySelector('.rka-form');if(old){old.querySelector('input').focus();return}
-  var w=el('div','rka-msg bot rka-form');w.appendChild(el('p','','Leave your name, the best number or email, and what you need.'));
-  function field(tag,ph,max,ac){var e=el(tag);e.placeholder=ph;e.maxLength=max;e.setAttribute('aria-label',ph);if(ac)e.autocomplete=ac;if(tag==='textarea')e.rows=3;else e.type='text';w.appendChild(e);return e}
-  var n=field('input','Your name',80,'name'),c=field('input','Phone or email',120,'tel'),m=field('textarea','What do you need?',1000);
-  if(lastQ)m.value=lastQ;
-  var hp=el('input','rka-hp');hp.name='website';hp.tabIndex=-1;hp.autocomplete='off';hp.setAttribute('aria-hidden','true');w.appendChild(hp);
-  var err=el('p','rka-err'),btn=el('button','btn btn-primary','Send');btn.type='button';w.appendChild(err);w.appendChild(btn);w.appendChild(el('p','rka-fine',D.consent));
-  log.appendChild(w);log.scrollTop=log.scrollHeight;n.focus();
-  btn.onclick=function(){var nv=n.value.trim(),cv=c.value.trim(),dg=cv.replace(/\D/g,'');
-    if(nv.length<2){err.textContent='Please add your name.';n.focus();return}
-    if(!(/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(cv)||(dg.length>=7&&dg.length<=15))){err.textContent='Please add a phone number or email.';c.focus();return}
-    err.textContent='';btn.disabled=true;btn.textContent='Sending…';
-    var done=function(){w.parentNode.removeChild(w);bubble('me','Sent: '+nv+', '+cv);bubble('bot',D.done.replace('{first}',nv.split(/\s+/)[0]))};
-    if(D.mode!=='live'){note('lead');setTimeout(done,450);return}
-    var ctl=window.AbortController?new AbortController():null,tm=ctl?setTimeout(function(){ctl.abort()},75000):0;
-    fetch(D.post,{method:'POST',body:new URLSearchParams({name:nv,contact:cv,message:m.value.trim(),website:hp.value}),signal:ctl?ctl.signal:undefined})
-      .then(function(r){return r.json().catch(function(){return {ok:false}}).then(function(j){if(!r.ok||!j.ok)throw j;return j})})
-      .then(function(){clearTimeout(tm);done()})
-      .catch(function(j){clearTimeout(tm);btn.disabled=false;btn.textContent='Send';err.textContent=(j&&j.error)||D.fail})}}
-function open(){panel.hidden=false;root.classList.add('on');launch.setAttribute('aria-expanded','true');tease.hidden=true;
-  if(!started){started=true;bubble('bot',D.greet);D.chips.forEach(function(ch){var b=el('button','',ch[1]);b.type='button';
-    b.onclick=function(){bubble('me',ch[1]);note('q');setTimeout(function(){answer(topic(ch[0]))},280)};chips.appendChild(b)})}
-  if(window.matchMedia&&matchMedia('(pointer:fine)').matches)setTimeout(function(){q.focus()},60)}
-function close(){panel.hidden=true;root.classList.remove('on');launch.setAttribute('aria-expanded','false');launch.focus()}
-launch.onclick=function(){panel.hidden?open():close()};
-panel.querySelector('.rka-close').onclick=close;
-$('rka-send').onclick=function(){ask(q.value)};
-q.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ask(q.value)}});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!panel.hidden)close()});
-tease.querySelector('span').onclick=open;tease.querySelector('.rka-x').onclick=function(){tease.hidden=true};
-try{if(!sessionStorage.getItem('rka-tease')){setTimeout(function(){if(panel.hidden){tease.querySelector('span').textContent=D.tease;tease.hidden=false;sessionStorage.setItem('rka-tease','1')}},D.mode==='live'?6000:2500)}}catch(e){}
-})();
-</script>
-{% endif %}
+{% if assist %}{% include "_assist.html" %}{% endif %}
 </body>
 </html>

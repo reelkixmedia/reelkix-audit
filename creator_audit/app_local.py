@@ -103,10 +103,17 @@ def business_preview(token: str, staff: str = ""):
                                    ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
     offer = local.email_offer(b)  # $50 off for businesses we emailed (Nikko 2026-12-08)
+    price = PRICES["website"] - (offer["cents"] if offer else 0)
+    offer_until = local.offer_day(offer["ends"]) if offer and offer["ends"] else None
+    pro_price = PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None
+    # the Q&A that answers the owner on the spot: price, what's included, changes, web address (2026-12-09)
+    assist = (assistant.sales_knowledge(b, name=d["name"], price=price, full_price=PRICES["website"],
+                                        offer_until=offer_until, pro_price=pro_price, expires=local._take_down(b),
+                                        redesign=bool(ctx.get("site")), staff=staff == "1")
+              if config.ASSISTANT_ENABLED and config.LOCAL_GATE != "consult" else None)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, staff=staff == "1",
-                         price=PRICES["website"] - (offer["cents"] if offer else 0), full_price=PRICES["website"],
-                         offer=offer, offer_until=local.offer_day(offer["ends"]) if offer and offer["ends"] else None,
-                         pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None,
+                         price=price, full_price=PRICES["website"], assist=assist,
+                         offer=offer, offer_until=offer_until, pro_price=pro_price,
                          domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED
                          and not config.DOMAIN_INCLUDED else None))
 
@@ -140,6 +147,13 @@ def mock_site(token: str, staff: str = ""):
               if config.ASSISTANT_ENABLED else None)
     html = env.get_template("site2.html").render(c=c, mock=True, preview_link=f"/b/{token}", assist=assist)
     return _noindex(HTMLResponse(html))
+
+
+@app.post("/b/{token}/ask")
+def business_ask(token: str, email: str = Form(""), message: str = Form(""), website: str = Form("")):
+    """A question for a person from the Q&A on the offer page: emailed to Nikko (Reply-To = the asker) + a push."""
+    body, status = assistant.take_question(local.get(token), email, message, website)
+    return JSONResponse(body, status_code=status)
 
 
 @app.post("/m/{token}/assistant")

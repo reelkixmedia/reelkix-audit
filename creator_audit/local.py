@@ -792,6 +792,16 @@ def _compose(paras: list[str], link: str) -> tuple[str, str]:
     return html.replace("'", '"'), "\n\n".join(paras)
 
 
+def _ask_line(short: bool = False) -> list[str]:
+    """2026-12-09 (Nikko): the offer page has a Q&A that answers price / what's included / changes / web address on
+    the spot (assistant.sales_knowledge), so the emails point at it. An email can't run a chat itself."""
+    if not config.ASSISTANT_ENABLED or config.LOCAL_GATE == "consult":
+        return []
+    return (["Questions? That page answers them."] if short else
+            ["Questions about the price, changes or your web address? Ask on that page and you get an answer "
+             "right away."])
+
+
 def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None) -> tuple[str, list[str]]:
     """2026-12-08 (Nikko): the price includes their web address + our setup (DOMAIN_INCLUDED), and the emails carry
     the $50-off email offer with its real end day: $299 list, $249 from our email."""
@@ -815,10 +825,11 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None) -> tuple
              "It's private:", link,
              (f"It's ${price} to put it live on {domain}, set up for you, no monthly fee{tail}. Worth a look?" if web else
               f"${price} one time to put it live, no monthly fee, or ${pro} and we do all of it for you. Worth a look?"),
-             SIGN],
+             *_ask_line(short=True), SIGN],
             ["Hi again,",
              f"Quick add: the new version can go live on {domain}, your current address, so customers and Google find "
-             f"it in the same place.{' We set that up for you.' + runs if web else ''} Still here:", link, SIGN],
+             f"it in the same place.{' We set that up for you.' + runs if web else ''} Still here:", link,
+             *_ask_line(), SIGN],
         ]
     else:  # no website on their Google listing
         r, n = d.get("rating"), d.get("reviews") or 0
@@ -831,12 +842,13 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None) -> tuple
             [f"Hi {name} team,", fact,
              "So I made you one with your name, hours and phone number. It's private:", link,
              (f"It's ${price} to put it live with your own .com, bought and set up for you, no monthly fee{tail}. "
-              "Worth a look?" if web else f"${price} one time to put it live, no monthly fee. Worth a look?"), SIGN],
+              "Worth a look?" if web else f"${price} one time to put it live, no monthly fee. Worth a look?"),
+             *_ask_line(short=True), SIGN],
             ["Hi again,",
              (f"Quick add: the ${price} includes your own web address, bought and set up for you, and there's "
               f"nothing to pay each month.{runs.replace(f'The ${price} price', 'That price')} Still here:" if web else
               f"Quick add: the site for {name} can go on your own web address, and after the ${price} there's nothing "
-              f"to pay each month. Still here:"), link, SIGN],
+              f"to pay each month. Still here:"), link, *_ask_line(), SIGN],
         ]
     steps.append(["Hi,", (f"Your ${price} price ends {offer_day(ends)}, and I'm taking the {name} preview down "
                           f"{_take_down(b)}. Want it live before then?" if ends else
@@ -867,7 +879,7 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None) -> tuple[st
     paras = [f"Hi {name} team,",
              f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
              f"check your details, and it's live in minutes.{edit}", link,
-             f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?", SIGN]
+             f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?", *_ask_line(short=True), SIGN]
     html, text = _compose(paras, link)
     return f"Re: {_pitch(b, d, ctx, 0)[0]}", html, text
 

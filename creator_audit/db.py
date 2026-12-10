@@ -274,6 +274,15 @@ CREATE TABLE IF NOT EXISTS site_leads (
     created_at TEXT NOT NULL
 );
 
+-- Questions owners ask a person through the Q&A on their preview's offer page (assistant.take_question); 90 days
+CREATE TABLE IF NOT EXISTS preview_questions (
+    id INTEGER PRIMARY KEY,
+    business_id INTEGER NOT NULL,
+    email TEXT,
+    message TEXT,
+    created_at TEXT NOT NULL
+);
+
 -- Businesses we looked for and found no public email: not built, not re-checked for a while
 CREATE TABLE IF NOT EXISTS no_contact (
     id INTEGER PRIMARY KEY,

@@ -1038,6 +1038,78 @@ def _re_pairs(html: str) -> list[tuple[str, str]]:
     return out + _re.findall(r'<textarea[^>]*name="(\w+)"[^>]*>([^<]*)</textarea>', html)
 
 
+def test_sales_qa_2026_12_09():
+    """Nikko 2026-12-09: "can the assistant be put in the emails? for potential clients to answer right then and
+    there? ... how much the website cost, what comes with it, can they make changes". An email can't run a chat, so
+    the offer page every email links to has a Q&A that answers on the spot from the real settings, the emails point
+    at it, and anything it can't answer goes to a person (Nikko) by email."""
+    from datetime import timedelta
+    from creator_audit import app as app_mod, assistant
+    db.init()
+    c = TestClient(app)
+    b = db.q1("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired') ORDER BY id DESC LIMIT 1")
+    db.ex("UPDATE businesses SET expires_at=? WHERE id=?", (db.iso(db.now() + timedelta(days=20)), b["id"]))
+    page_ = c.get(f"/b/{b['token']}")
+    data = _assist_data(page_.text)
+    assert page_.status_code == 200 and data["mode"] == "sales" and data["post"] == f"/b/{b['token']}/ask"
+    assert data["inline"] and data["send"] and 'id="ask"' in page_.text and 'href="#ask"' in page_.text
+    assert 'id="buy"' in page_.text and 'id="rka-launch"' not in page_.text  # inline on this page, no floating button
+    price = assistant._money(app_mod.PRICES["website"] - (local.email_offer(b) or {"cents": 0})["cents"])
+    ans = {t["id"]: t["a"] for t in data["topics"]}
+    assert price in ans["price"] and "no monthly fee" in ans["price"] and "Stripe" in ans["buy"]
+    assert ("free round of changes" in ans["changes"]) == bool(config.FREE_EDITS)
+    assert "website assistant" in ans["included"] and "PDF" in ans["included"]
+    for q, want in (("How much does the website cost?", "price"), ("what comes with it", "included"),
+                    ("what's included", "included"), ("can I make changes after it goes live", "changes"),
+                    ("can I use my own domain", "domain"), ("is there a monthly fee", "monthly"),
+                    ("how long does it take", "fast"), ("do I own it", "own"), ("can I get a refund", "refund"),
+                    ("what about renewal next year", "renew"), ("not interested", "stop"),
+                    ("can you add my logo and photos", "pro"), ("will this help me rank on google", "seo"),
+                    ("can customers book appointments online", "online"), ("how do I pay", "buy"),
+                    ("will it work on phones", "mobile"), ("can I talk to a real person", "person"),
+                    ("is this a scam", "who"), ("zxqv blorp", None)):
+        assert _assist_pick(data, q) == want, (q, _assist_pick(data, q))
+    for t in data["topics"]:  # nothing we haven't settled: refunds, renewals and ownership go to a person
+        if t["id"] in ("refund", "renew", "own"):
+            assert t["lead"] and "a person will email you back" in t["a"], t
+    staff = _assist_data(c.get(f"/b/{b['token']}?staff=1").text)
+    assert staff["mode"] == "staff" and staff["post"] == "" and not staff["send"]
+
+    # a question for a person: emailed to Nikko with Reply-To set to the owner, pushed, kept 90 days
+    assert c.post(f"/b/{b['token']}/ask", data={"email": "nope", "message": "hi"}).status_code == 400
+    assert c.post("/b/nope/ask", data={"email": "a@b.test", "message": "hi"}).status_code == 404
+    saved = config.ADMIN_EMAIL
+    config.ADMIN_EMAIL = "nikko@admin.test"
+    try:
+        r = c.post(f"/b/{b['token']}/ask", data={"email": "owner@shop.test", "message": "Can you add a menu page?",
+                                                 "website": ""})
+        assert r.status_code == 200 and r.json() == {"ok": True}
+        mail = sorted(config.OUTBOX_DIR.glob("*alert*"))[-1].read_text()
+        assert "To: nikko@admin.test" in mail and "Reply-To: owner@shop.test" in mail and "add a menu page" in mail
+        n = db.q1("SELECT COUNT(*) AS n FROM preview_questions WHERE business_id=?", (b["id"],))["n"]
+        assert n == 1
+        assert c.post(f"/b/{b['token']}/ask", data={"email": "bot@x.test", "message": "spam",
+                                                    "website": "http://spam"}).json() == {"ok": True}
+        for i in range(4):
+            assert c.post(f"/b/{b['token']}/ask", data={"email": "o@shop.test", "message": f"q {i}"}).status_code == 200
+        assert c.post(f"/b/{b['token']}/ask", data={"email": "o@shop.test", "message": "q 9"}).status_code == 429
+        assert db.q1("SELECT COUNT(*) AS n FROM preview_questions WHERE business_id=?", (b["id"],))["n"] == 5
+    finally:
+        config.ADMIN_EMAIL = saved
+    db.ex("UPDATE preview_questions SET created_at=? WHERE business_id=?",
+          (db.iso(db.now() - timedelta(days=config.ASSISTANT_KEEP_DAYS + 1)), b["id"]))
+    assistant.remind_owners()
+    assert db.q1("SELECT COUNT(*) AS n FROM preview_questions")["n"] == 0
+
+    # the emails point at it (an email can't run a chat itself)
+    d = local.live_details(b)
+    first = local._pitch(b, d, local.preview_context(b, d), 0)[1]
+    second = local._pitch(b, d, local.preview_context(b, d), 1)[1]
+    assert "Questions? That page answers them." in first
+    assert any(p.startswith("Questions about the price, changes or your web address?") for p in second)
+    print("sales Q&A OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1050,4 +1122,5 @@ if __name__ == "__main__":
     test_price_with_web_address_2026_12_08()
     test_reach_2026_12_09()
     test_website_assistant_2026_12_09()
+    test_sales_qa_2026_12_09()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

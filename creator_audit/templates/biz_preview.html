@@ -16,6 +16,7 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 .frame{border:1px solid var(--line);border-radius:14px;overflow:hidden;height:560px;background:#fff}
 .frame iframe{width:100%;height:100%;border:0}
 .buy{position:sticky;bottom:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
+#ask .rka-panel{max-width:640px}
 .offer{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:10px;background:rgba(22,163,74,.15);color:#16a34a;font-size:13px;font-weight:700}
 @media (max-width:600px){.buy{padding:12px 14px;bottom:8px}.buy .muted{display:none}.buy form,.buy .btn{width:100%}.buy .offer{margin-top:4px;font-size:12px;padding:2px 8px}}
 </style>
@@ -63,10 +64,10 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
   <p style="margin:6px 0 0">Tap <b>Ask us</b> in the corner of your site above and try it. It answers questions about your hours, services and location, day and night. When a customer leaves their name and number, it lands in your inbox right away, with a reminder if nobody has replied a few hours later.</p></div>
 </div>{% endif %}
 
-<div class="card buy">
+<div class="card buy" id="buy">
   <div><b>Make this site yours</b><br><span class="muted" style="font-size:14px">
   {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }} one-time, no monthly fee{% if cfg.DOMAIN_INCLUDED %}, with your web address included and set up for you{% endif %}{% if cfg.ASSISTANT_ENABLED %}, plus the 24/7 website assistant{% endif %}. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span>
-  {% if offer and gate != 'consult' %}<br><span class="offer">{{ offer.cents|money }} off from our email{% if offer_until %}, until {{ offer_until }}{% endif %}</span>{% endif %}</div>
+  {% if offer and gate != 'consult' %}<br><span class="offer">{{ offer.cents|money }} off from our email{% if offer_until %}, until {{ offer_until }}{% endif %}</span>{% endif %}{% if assist %}<br><a href="#ask" style="font-size:14px">Questions? Get answers here</a>{% endif %}</div>
   {% if gate == 'consult' %}<a class="btn" href="/b/{{ b.token }}/consult">Book a call</a>
   {% else %}<form method="post" action="/checkout"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
   {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
@@ -83,6 +84,11 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
     <button class="btn ghost">Do it for me · {{ pro_price|money }}</button></form></div>{% endif %}
 </div>
 {% endif %}
+{% if assist %}<section id="ask" style="margin-top:30px;scroll-margin-top:16px">
+<h2>Questions? Get answers right away</h2>
+<p class="muted">Ask about the price, what's included, changes or your web address. Anything it can't answer goes to a person, who emails you back.</p>
+{% include "_assist.html" %}
+</section>{% endif %}
 <p class="muted" style="font-size:13px">Concept by {{ cfg.BRAND }}, not affiliated with {{ d.name }}. This preview expires on {{ (b.expires_at or '')[:10] }}.
 <a href="/optout/{{ b.token }}">Don't contact me again</a>.</p>
 {% endblock %}

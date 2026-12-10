@@ -153,8 +153,15 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
     topics.sort(key=lambda t: ORDER.index(re.sub(r"\d+$", "", t["id"])))
     live = mode == "live"
     return {
-        "mode": mode, "post": post if mode != "staff" else "", "name": name, "phone": phone, "tel": tel,
-        "hours": hours, "topics": topics,
+        "mode": mode, "post": post if mode != "staff" else "", "send": live, "inline": False, "style": None,
+        "title": name, "sub": "Ask a quick question" if live else "Website assistant \u00b7 preview",
+        "name": name, "phone": phone, "tel": tel, "hours": hours, "topics": topics,
+        "form": {"intro": "Leave your name, the best number or email, and what you need.", "send": "Send",
+                 "button_label": "Leave a message",
+                 "fields": [{"k": "name", "ph": "Your name", "max": 80, "ac": "name", "check": "name"},
+                            {"k": "contact", "ph": "Phone or email", "max": 120, "ac": "tel", "check": "contact"},
+                            {"k": "message", "ph": "What do you need?", "max": 1000, "area": True}],
+                 "err_name": "Please add your name.", "err_contact": "Please add a phone number or email."},
         "greet": f"Hi! I can answer quick questions about {name}, or pass a message to the team.",
         "tease": f"Questions? Ask {name}.",
         "chips": [x for x in [["hours", "Hours"], ["services", "Services"] if services else None,
@@ -167,6 +174,171 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
                  "customer's name and number. This is a preview, so nothing was sent."),
         "fail": "Sorry, that didn't send." + (f" Please call {phone}." if phone else " Please try again in a minute."),
     }
+
+
+def _money(cents: int) -> str:
+    return f"${cents // 100:,}" if cents % 100 == 0 else f"${cents / 100:,.2f}"
+
+
+def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: str | None, pro_price: int | None,
+                    expires: str | None, redesign: bool, staff: bool) -> dict:
+    """The Q&A on the offer page (/b/<token>), for the owner deciding whether to buy (Nikko 2026-12-09: "answer
+    right then and there ... how much the website costs, what comes with it, can they make changes").
+    Every answer comes from the real settings (config + this page). Questions we have no settled answer for
+    (refunds, renewal after year one, who owns it) go to a person: the owner leaves an email, Nikko gets it."""
+    p, full, sup = _money(price), _money(full_price), config.SUPPORT_EMAIL
+    off = full_price - price
+    deal = f"{p} one time" + (f" ({_money(off)} off our {full} price, from our email" +
+                              (f", until {offer_until})" if offer_until else ")") if off > 0 else "")
+    pro = _money(pro_price) if pro_price else None
+    person = f"Leave your email and question here and a person will email you back, or write to {sup}."
+    ask = f"That's a good one for a person. {person}"
+    no_monthly = "There's no monthly fee: you pay once and hosting is included."
+    web = ("Your web address is included and set up for you: we buy a new .com for you and connect it (the first "
+           "year is included), or we put the site on the address you already have." if config.DOMAIN_INCLUDED else
+           f"It can go on the web address you already have, or add a new .com at checkout "
+           f"(+{_money(config.PRICE_DOMAIN_SETUP)}) and we buy and connect it for you." if config.DOMAIN_SETUP_ENABLED
+           else "It can go on the web address you already have.")
+    inc = ["the site you see here with your details, live in minutes once you confirm them"]
+    if config.DOMAIN_INCLUDED:
+        inc.append("your web address, bought or connected for you (a new .com's first year is included)")
+    if config.FREE_EDITS:
+        inc.append("one free round of changes after launch, done online")
+    if config.ASSISTANT_ENABLED:
+        inc.append("the 24/7 website assistant, which answers your customers and emails you their messages")
+    inc.append("your check-up and a 30-day plan as a PDF")
+    included = "It comes with " + "; ".join(inc) + ". " + no_monthly
+    changes = ("Yes. Before it goes live you check every detail and change anything you like. "
+               + ("After launch you get one free round of changes: a link in your confirmation email lets you change "
+                  "the text, services or hours yourself, and the site updates right away. " if config.FREE_EDITS else "")
+               + f"For more changes after that, email {sup}.")
+    fast = ("It's live in minutes: tap \"Get my website\", pay, check your details and publish."
+            + (" A new .com is bought and connected for you after that; your site works on its own reelkix.com link "
+               "in the meantime." if config.DOMAIN_INCLUDED else "")
+            + (f" Done-for-you ({pro}) is ready within {config.WEBSITE_PRO_DAYS} business days." if pro else ""))
+    topics: list[dict] = []
+
+    def add(tid, kw, answer, *, lead=False, link=None, form=False):
+        topics.append({"id": tid, "kw": _kw(*kw), "a": answer, "lead": lead, "link": link, "form": form})
+
+    add("stop", ["not interested", "no thanks", "unsubscribe", "stop emailing", "dont email", "remove me", "leave me"],
+        "No problem. Tap \"Don't contact me again\" at the bottom of this page and we won't email you again.",
+        link=["Don't contact me again", f"/optout/{b['token']}"])
+    add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied"],
+        f"You see the whole site before you pay, and you can change any detail before it goes live. For refunds, "
+        f"{person[0].lower() + person[1:]}", lead=True)
+    add("renew", ["renew", "renewal", "second year", "next year", "after the first year", "after a year", "yearly",
+                  "annual", "every year"], ask, lead=True)
+    add("domain", ["domain", "web address", "url", "dot com", "com", "already have", "godaddy", "my own address"], web)
+    add("own", ["ownership", "who own", "do i own", "belong", "transfer", "if i leave", "move it"], ask, lead=True)
+    add("monthly", ["monthly", "month", "subscription", "recurring", "contract", "hosting", "host", "ongoing",
+                    "hidden", "extra fee", "catch", "cancel"], no_monthly + " No contract, nothing to cancel.")
+    add("price", ["price", "pricing", "cost", "how much", "charge", "fee", "pay", "expensive", "cheap", "discount",
+                  "deal", "offer", "coupon", "total", "dollar"],
+        f"The website is {deal}, with {('your web address and setup included' if config.DOMAIN_INCLUDED else 'setup included')}. "
+        + no_monthly + (f" Or {pro} and we do all of it for you." if pro else ""))
+    photos = ("On this site we use the logo and photos from your current website." if redesign else
+              "This site doesn't use photos of your business yet.")
+    if pro:
+        add("pro", ["done for you", "do it for me", "you do it", "pro", "write it", "photo", "logo", "picture",
+                    "image", "google profile", "google business"],
+            f"{photos} With done-for-you ({pro}) we write the words and set up your logo and photos, connect your web "
+            f"address and fix your Google profile (hours, photos, review link and QR code), ready within "
+            f"{config.WEBSITE_PRO_DAYS} business days.")
+    add("changes", ["change", "edit", "update", "revision", "modify", "different", "wrong", "add", "remove", "tweak",
+                    "customize", "color", "colour"], changes)
+    add("included", ["include", "included", "come with", "comes with", "what do i get", "what do you get", "whats in",
+                     "package", "feature", "everything"], included)
+    add("fast", ["how long", "how fast", "how soon", "quick", "ready", "live", "launch", "turnaround", "today",
+                 "wait"], fast)
+    add("buy", ["buy", "purchase", "order", "sign up", "get started", "start", "next step", "checkout", "card",
+                "how do i get", "how do i pay", "proceed", "go ahead"],
+        "Tap \"Get my website\" on this page and pay by card through Stripe's secure checkout. Then you check your "
+        "details and publish.", link=["Go to Get my website", "#buy"])
+    add("content", ["who wrote", "where did", "information", "detail", "correct", "accurate", "info", "wording",
+                    "words", "text"],
+        f"We built it from your Google listing{' and your current website' if redesign else ''}. You check every "
+        "detail and change anything before it goes live.")
+    add("seo", ["google", "seo", "rank", "ranking", "search", "first page", "traffic", "more customer", "more call",
+                "lead", "found"],
+        "We can't promise a ranking (nobody honest can), but the site covers the basics Google and customers look "
+        "for: your name, services, hours, reviews, a tap-to-call button and directions. Put its link on your Google "
+        "Business Profile so customers find it.")
+    add("mobile", ["mobile", "iphone", "android", "on my phone", "on phone", "responsive", "tablet", "cell"],
+        "It's built for phones first, with a tap-to-call button on every screen.")
+    add("online", ["book online", "booking", "appointment", "online order", "ordering", "shop", "store", "sell",
+                   "ecommerce", "e commerce", "cart", "take payment", "accept payment"],
+        "This site is built to bring you calls and visits: tap-to-call, hours, directions and your services. It "
+        f"doesn't take online bookings or payments. If you need that, {person[0].lower() + person[1:]}", lead=True)
+    add("bizemail", ["business email", "email address", "inbox", "gmail", "outlook", "email account"], ask, lead=True)
+    if config.ASSISTANT_ENABLED:
+        add("assistant", ["assistant", "chat", "bot", "chatbot", "ai", "ask us"],
+            "Every site comes with the 24/7 website assistant: it answers customers' questions about your hours, "
+            "services and location, and emails you their name, number and message right away. You can try it on "
+            "the preview above (tap \"Ask us\").")
+    add("who", ["who are you", "reelkix", "legit", "scam", "real", "trust", "company", "why me", "how did you find"],
+        "Reelkix builds websites for local businesses. We found your business on Google Maps. This preview is free "
+        "and private, and nothing is charged unless you choose to buy.")
+    add("preview", ["expire", "take down", "deadline", "still be here", "how long is", "keep the preview"],
+        (f"This preview comes down {expires}." if expires else "This preview stays up for a few weeks.")
+        + (f" The {p} price runs until {offer_until}." if off > 0 and offer_until else ""))
+    add("person", ["talk", "person", "human", "someone", "call", "call me", "speak", "contact", "reach", "email you",
+                   "phone number"], "", form=True)
+    add("hello", ["hi", "hello", "hey", "good morning", "good afternoon", "yo"],
+        "Hi! Ask me about the price, what's included, changes or your web address.")
+    add("thanks", ["thank", "thanks", "thx", "ok", "okay", "great", "cool", "perfect", "bye"],
+        "You're welcome! Anything else?")
+    return {
+        "mode": "staff" if staff else "sales", "post": "" if staff else f"/b/{b['token']}/ask", "send": not staff,
+        "inline": True, "title": "Questions? Ask here", "sub": "Answers right away \u00b7 a person for the rest",
+        "style": ("--accent:#7C5CFF;--accent-ink:#fff;--deep:#151a2e;--soft:#f4f3fb;--ink:#15171c;--ink-2:#454b57;"
+                  "--ink-3:#6b7280;--line:#e5e7eb;--body:system-ui,-apple-system,'Segoe UI',sans-serif;"
+                  "--shadow-lg:0 24px 48px -12px rgba(0,0,0,.4)"),
+        "name": name, "hours": [], "topics": topics,
+        "greet": f"Hi! Ask me anything about getting this website for {name}: the price, what's included, changes "
+                 "or your web address.",
+        "tease": "", "chips": [["price", "Price"], ["included", "What's included"], ["changes", "Changes"],
+                               ["domain", "Web address"], ["fast", "How fast"], ["person", "Ask a person"]],
+        "fallback": f"I don't have that answer here. {person}",
+        "consent": "We only use your email to answer you.",
+        "form": {"intro": "Leave your email and your question. A person will email you back.", "send": "Send",
+                 "button_label": "Ask a person",
+                 "fields": [{"k": "email", "ph": "Your email", "max": 120, "ac": "email", "check": "email"},
+                            {"k": "message", "ph": "Your question", "max": 1000, "area": True, "check": "text"}],
+                 "err_email": "Please add your email so we can answer.", "err_text": "Please add your question."},
+        "done": ("Staff view: nothing was sent." if staff else
+                 "Thanks! Your question is with us, and we'll email you back as soon as we can."),
+        "fail": f"Sorry, that didn't send. Please email {sup}.",
+    }
+
+
+def take_question(b, email: str, message: str, honeypot: str) -> tuple[dict, int]:
+    """A question from the offer page: emailed to Nikko (Reply-To = their email) and pushed to his phone."""
+    if not b:
+        return {"ok": False, "error": "not found"}, 404
+    email, message = email.strip()[:120], message.strip()[:1000]
+    if honeypot.strip():
+        return {"ok": True}, 200
+    if not EMAIL_RE.match(email) or len(message) < 2:
+        return {"ok": False, "error": "Please add your email and your question."}, 400
+    day_ago = db.iso(db.now() - timedelta(days=1))
+    if db.q1("SELECT COUNT(*) AS n FROM preview_questions WHERE business_id=? AND created_at>=?",
+             (b["id"], day_ago))["n"] >= 5:
+        return {"ok": False, "error": f"Too many questions today. Please email {config.SUPPORT_EMAIL}."}, 429
+    db.insert("preview_questions", {"business_id": b["id"], "email": email, "message": message, "created_at": db.iso()})
+    staff_link = config.link(f"/b/{b['token']}?staff=1")
+    text = (f"Someone asked on the website preview for a {b['category']} in {b['city']}:\n\n{message}\n\n"
+            f"Their email: {email} (reply to this email to answer them).\nPreview: {staff_link}")
+    if config.ADMIN_EMAIL:
+        try:
+            emailer.send("alert", config.ADMIN_EMAIL, f"[{config.PRODUCT_NAME}] Question: {b['category']} in {b['city']}",
+                         f"<pre>{escape(text)}</pre>", text, reply_to=email)
+        except Exception:  # noqa: BLE001
+            pass
+    emailer.notify(f"Question: {b['category']} in {b['city']}",
+                   f"A {b['category']} in {b['city']} asked a question on their preview. Answer by email.",
+                   click=staff_link, priority="high", tags="question", actions=[("See their preview", staff_link)])
+    return {"ok": True}, 200
 
 
 # ------------------------------------------------------------------ previews: note that the owner tried it
@@ -289,6 +461,7 @@ def remind_owners() -> dict:
         if site and site["status"] == "live" and _email_owner(site, lead, reminder=True):
             sent += 1
         db.ex("UPDATE site_leads SET reminded_at=? WHERE id=?", (db.iso(), lead["id"]))
-    purged = db.ex("DELETE FROM site_leads WHERE created_at<?",
-                   (db.iso(db.now() - timedelta(days=config.ASSISTANT_KEEP_DAYS)),))
+    old = db.iso(db.now() - timedelta(days=config.ASSISTANT_KEEP_DAYS))
+    purged = db.ex("DELETE FROM site_leads WHERE created_at<?", (old,))
+    purged += db.ex("DELETE FROM preview_questions WHERE created_at<?", (old,))
     return {"reminded": sent, "purged": purged}
