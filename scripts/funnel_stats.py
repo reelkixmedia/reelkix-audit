@@ -42,3 +42,36 @@ show("Creator prospects: audit age and email search", "SELECT CASE WHEN api_data
      "WHEN api_data_fetched_at >= ? THEN 'fresh (<14 d)' ELSE 'older' END age, COALESCE(contact_checked,'not yet') checked, "
      "stage, COUNT(*) n FROM prospects GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
      (db.iso(db.now() - __import__('datetime').timedelta(days=14)),))
+
+# 2026-12-10: why previews don't sell (totals only; quoted text in hold reasons is removed)
+show("Visits by day (first visit)", "SELECT substr(first_visit_at,1,10) d, COUNT(*) n, SUM(visits) visits, "
+     "SUM(assistant_tried_at IS NOT NULL) chat_tried FROM businesses WHERE first_visit_at IS NOT NULL "
+     "GROUP BY substr(first_visit_at,1,10) ORDER BY d")
+src: dict = {}
+for r in db.q("SELECT contact_source, first_visit_at FROM businesses WHERE emails_sent>0"):
+    r = dict(r)
+    k = re.sub(r"\(.*|https?://\S+|\S+@\S+|\S+\.\w{2,}\S*", "", r["contact_source"] or "?").strip()
+    k = " ".join(k.split()[:4]) or "?"
+    a = src.setdefault(k, [0, 0])
+    a[0] += 1
+    a[1] += r["first_visit_at"] is not None
+print("\n== Emailed businesses by contact source (no links)")
+for k, (n, v) in sorted(src.items(), key=lambda x: -x[1][0]):
+    print(f"  src={k} | n={n} | visited={v}")
+show("Emailed businesses by inbox type", "SELECT CASE WHEN contact_email LIKE '%@gmail.com' OR contact_email LIKE '%@yahoo.com' "
+     "OR contact_email LIKE '%@hotmail.com' OR contact_email LIKE '%@aol.com' OR contact_email LIKE '%@outlook.com' "
+     "THEN 'free webmail' ELSE 'own domain' END inbox, COUNT(*) n, SUM(first_visit_at IS NOT NULL) visited "
+     "FROM businesses WHERE emails_sent>0 GROUP BY 1")
+show("Visit follow-ups and offer-page questions", "SELECT (SELECT COUNT(*) FROM businesses WHERE visit_followup_at IS NOT NULL) "
+     "visit_followups, (SELECT COUNT(*) FROM preview_questions) questions, (SELECT COUNT(*) FROM businesses "
+     "WHERE assistant_tried_at IS NOT NULL) chat_tried")
+held = db.q("SELECT hold_reason FROM businesses WHERE hold_reason IS NOT NULL AND contact_email IS NOT NULL "
+            "AND emails_sent=0 AND stage IN ('built','contact_found','approved')")
+print(f"\n== Held for wording: {len(held)}")
+reasons: dict = {}
+for r in held:
+    for p in (dict(r)["hold_reason"] or "").split("; "):
+        p = re.sub(r"\"[^\"]*\"?", '"..."', re.sub(r"\S+@\S+", "<email>", p))
+        reasons[p] = reasons.get(p, 0) + 1
+for p, n in sorted(reasons.items(), key=lambda x: -x[1]):
+    print(f"  {n} x {p}")
