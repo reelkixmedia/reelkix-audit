@@ -185,7 +185,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     """The Q&A on the offer page (/b/<token>), for the owner deciding whether to buy (Nikko 2026-12-09: "answer
     right then and there ... how much the website costs, what comes with it, can they make changes").
     Every answer comes from the real settings (config + this page). Questions we have no settled answer for
-    (refunds, renewal after year one, who owns it) go to a person: the owner leaves an email, Nikko gets it."""
+    (renewal after year one, who owns it) go to a person: the owner leaves an email, Nikko gets it.
+    Refunds: none on websites (Nikko 2026-12-09: "there are no refunds, the amount of work ... is astronomical")."""
     p, full, sup = _money(price), _money(full_price), config.SUPPORT_EMAIL
     off = full_price - price
     deal = f"{p} one time" + (f" ({_money(off)} off our {full} price, from our email" +
@@ -224,9 +225,11 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     add("stop", ["not interested", "no thanks", "unsubscribe", "stop emailing", "dont email", "remove me", "leave me"],
         "No problem. Tap \"Don't contact me again\" at the bottom of this page and we won't email you again.",
         link=["Don't contact me again", f"/optout/{b['token']}"])
-    add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied"],
-        f"You see the whole site before you pay, and you can change any detail before it goes live. For refunds, "
-        f"{person[0].lower() + person[1:]}", lead=True)
+    add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied", "final",
+                   "guarantee", "risk"],
+        "All sales are final, because we start building your site as soon as you pay. That's why you see the whole "
+        "site first: check every detail before you buy, and change anything before it goes live"
+        + (", plus one free round of changes after launch." if config.FREE_EDITS else "."))
     add("renew", ["renew", "renewal", "second year", "next year", "after the first year", "after a year", "yearly",
                   "annual", "every year"], ask, lead=True)
     add("domain", ["domain", "web address", "url", "dot com", "com", "already have", "godaddy", "my own address"], web)

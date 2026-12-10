@@ -149,8 +149,10 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         cancel_url=config.link(f"/b/{ref}") if tier in WEBSITE_TIERS else f"{config.BASE_URL}/audit",
         customer_email=email or None,
         metadata={"app": config.STRIPE_APP_TAG, "tier": tier, "ref": ref, "addon": addon, "off": str(off)},
-        custom_text={"submit": {"message": "Email us within 14 days for a refund. Websites and check-ups are advice, "
-                                           "not a guarantee of rankings or sales." if tier in WEBSITE_TIERS else
+        # websites: no refunds (Nikko 2026-12-09), said here right above the pay button
+        custom_text={"submit": {"message": "All sales are final: we start building your site as soon as you pay. "
+                                           "Websites and check-ups are advice, not a guarantee of rankings or sales."
+                                if tier in WEBSITE_TIERS else
                                 "Refunds: if your audit can't be built from your data we refund in full. "
                                 "Otherwise email us within 14 days for a refund. Audits are advice, not a guarantee of growth."}},
         # The Reelkix account has Managed Payments on by default; app.reelkix.com and the site Payment Links turn it

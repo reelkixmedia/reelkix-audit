@@ -1069,9 +1069,13 @@ def test_sales_qa_2026_12_09():
                     ("will it work on phones", "mobile"), ("can I talk to a real person", "person"),
                     ("is this a scam", "who"), ("zxqv blorp", None)):
         assert _assist_pick(data, q) == want, (q, _assist_pick(data, q))
-    for t in data["topics"]:  # nothing we haven't settled: refunds, renewals and ownership go to a person
-        if t["id"] in ("refund", "renew", "own"):
+    for t in data["topics"]:  # nothing we haven't settled: renewals and ownership go to a person
+        if t["id"] in ("renew", "own"):
             assert t["lead"] and "a person will email you back" in t["a"], t
+    # websites: no refunds (Nikko 2026-12-09), said in the Q&A and the terms
+    assert ans["refund"].startswith("All sales are final") and "refund" not in ans["refund"].lower()
+    assert _assist_pick(data, "what if I don't like it") == "refund"
+    assert "All website sales are final" in c.get("/audit/terms").text
     staff = _assist_data(c.get(f"/b/{b['token']}?staff=1").text)
     assert staff["mode"] == "staff" and staff["post"] == "" and not staff["send"]
 
