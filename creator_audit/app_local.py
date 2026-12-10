@@ -8,10 +8,10 @@ import re
 from datetime import timedelta
 
 from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from markupsafe import escape
 
-from . import config, db, domains, emailer, local, outreach, sitepub
+from . import assistant, config, db, domains, emailer, local, outreach, sitepub
 from .app import PRICES, admin, app, env, msg, page
 
 _WEB_ORDER = "SELECT * FROM orders WHERE upload_token=? AND tier IN ('website','website_pro')"
@@ -103,7 +103,7 @@ def business_preview(token: str, staff: str = ""):
                                    ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
     offer = local.email_offer(b)  # $50 off for businesses we emailed (Nikko 2026-12-08)
-    return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE,
+    return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, staff=staff == "1",
                          price=PRICES["website"] - (offer["cents"] if offer else 0), full_price=PRICES["website"],
                          offer=offer, offer_until=local.offer_day(offer["ends"]) if offer and offer["ends"] else None,
                          pro_price=PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None,
@@ -130,12 +130,25 @@ def business_consult(token: str):
 
 
 @app.get("/m/{token}", response_class=HTMLResponse)
-def mock_site(token: str):
+def mock_site(token: str, staff: str = ""):
     b, d, err = _live_business(token)
     if err:
         return err
-    html = env.get_template("site2.html").render(c=local.site_content(b, d), mock=True, preview_link=f"/b/{token}")
+    c = local.site_content(b, d)
+    # the website assistant, working on their preview (staff views never tell us someone tried it)
+    assist = (assistant.knowledge(c, mode="staff" if staff == "1" else "preview", post=f"/m/{token}/assistant")
+              if config.ASSISTANT_ENABLED else None)
+    html = env.get_template("site2.html").render(c=c, mock=True, preview_link=f"/b/{token}", assist=assist)
     return _noindex(HTMLResponse(html))
+
+
+@app.post("/m/{token}/assistant")
+def mock_assistant(token: str, kind: str = Form("q")):
+    """Someone used the chat button on a preview: noted (and pushed to Nikko) the first time. Nothing typed."""
+    b = local.get(token)
+    if not b:
+        raise HTTPException(404)
+    return {"ok": True, "first": assistant.record_try(b, "lead" if kind == "lead" else "q")}
 
 
 @app.get("/optout/{token}", response_class=HTMLResponse)
@@ -406,6 +419,36 @@ def live_site(slug: str):
     if not site:
         return msg("Not found", "No site here.", 404)
     return HTMLResponse(sitepub.site_html(site))
+
+
+@app.post("/s/{slug}/lead")
+def site_lead(slug: str, request: Request, name: str = Form(""), contact: str = Form(""), message: str = Form(""),
+              website: str = Form("")):
+    """A message from the website assistant on a paid site (also from the customer's own domain, hence CORS)."""
+    site = db.q1("SELECT * FROM sites WHERE slug=?", (slug,))
+    res, status = assistant.take_lead(site, name, contact, message, website, client_ip(request))
+    return JSONResponse(res, status_code=status, headers={"Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/s/{slug}/lead/{tok}", response_class=HTMLResponse)
+def site_lead_view(slug: str, tok: str):
+    lead = db.q1("SELECT l.* FROM site_leads l JOIN sites s ON s.id=l.site_id WHERE l.token=? AND s.slug=?", (tok, slug))
+    if not lead:
+        return _noindex(msg("Not found", "This message is no longer here (messages are kept for "
+                                         f"{config.ASSISTANT_KEEP_DAYS} days).", 404))
+    who = f"<p><b>{escape(lead['name'])}</b> · {escape(lead['contact'])}<br>{escape(lead['message'] or '')}</p>"
+    if lead["status"] == "handled":
+        return _noindex(msg("Handled", who + "<p>Marked as handled. No reminder will be sent.</p>"))
+    return _noindex(msg("Website message", who + f'<form method="post"><button class="btn">Mark as handled</button></form>'))
+
+
+@app.post("/s/{slug}/lead/{tok}", response_class=HTMLResponse)
+def site_lead_done(slug: str, tok: str):
+    lead = db.q1("SELECT l.id FROM site_leads l JOIN sites s ON s.id=l.site_id WHERE l.token=? AND s.slug=?", (tok, slug))
+    if not lead:
+        raise HTTPException(404)
+    assistant.mark_handled(tok)
+    return _noindex(msg("Handled", "Marked as handled. No reminder will be sent. Thanks!"))
 
 
 @app.get("/site-host/{host}", response_class=HTMLResponse)
@@ -689,7 +732,8 @@ def admin_site_form(sid: int):
 @app.post("/admin/site/{sid}", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                     services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
-                    city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), domain: str = Form("")):
+                    city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), domain: str = Form(""),
+                    assistant_on: str = Form("", alias="assistant")):
     site = db.q1("SELECT * FROM sites WHERE id=?", (sid,))
     if not site or site["status"] != "live":
         return msg("Not found", "Only live sites can be edited.", 404)
@@ -700,7 +744,7 @@ def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), b
               "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
               "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
     dom = sitepub._clean_domain(domain) or None
-    upd = {"content_json": json.dumps(c), "domain": dom, "live_at": db.iso()}
+    upd = {"content_json": json.dumps(c), "domain": dom, "live_at": db.iso(), "assistant": 1 if assistant_on else 0}
     if dom and dom != site["domain"] and domains.enabled():
         try:
             upd["domain_status"] = domains.connect(dom)

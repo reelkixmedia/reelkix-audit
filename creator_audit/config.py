@@ -271,6 +271,12 @@ CUSTOM_DOMAIN_TARGET = _s("CUSTOM_DOMAIN_TARGET", "reelkix.pages.dev")  # CNAME 
 LOCAL_VISITOR_FOLLOWUP = _b("LOCAL_VISITOR_FOLLOWUP", True)  # one "how it goes live" email after a preview visit (Nikko OK 2026-12-08)
 VISITOR_FOLLOWUP_HOURS = _i("VISITOR_FOLLOWUP_HOURS", 20)  # wait this long after the first visit
 FREE_EDITS = _i("FREE_EDITS", 1)  # rounds of changes a website buyer makes themselves after launch (/site-edit/)
+# Website assistant (assistant.py, Nikko 2026-12-09): chat button with FIXED answers on every preview and paid site,
+# included with the website. Messages go to the owner's inbox. No AI (and no per-message cost) until the first sale.
+ASSISTANT_ENABLED = _b("ASSISTANT_ENABLED", True)
+ASSISTANT_REMIND_HOURS = _i("ASSISTANT_REMIND_HOURS", 4)  # one reminder if a message isn't marked handled by then
+ASSISTANT_KEEP_DAYS = _i("ASSISTANT_KEEP_DAYS", 90)  # messages are deleted after this (the owner has them by email)
+ASSISTANT_MAX_LEADS_PER_DAY = _i("ASSISTANT_MAX_LEADS_PER_DAY", 40)  # per site: a flood guard
 DOMAIN_INCLUDED = _b("DOMAIN_INCLUDED", True)  # the price includes the web address: they pick new .com or their own on the setup form
 EMAIL_OFFER_CENTS = _i("EMAIL_OFFER_CENTS", 5000)  # $50 off the DIY site for businesses we emailed (0 = off)
 EMAIL_OFFER_DAYS = _i("EMAIL_OFFER_DAYS", 10)  # runs this long after the first email; every email states the real end day

@@ -34,8 +34,13 @@ def site_content(site) -> dict:
 
 
 def site_html(site, c: dict | None = None) -> str:
+    from . import assistant
     from .report import env
-    return env.get_template("site2.html").render(c=c or site_content(site), mock=False, preview_link=None)
+    c = c or site_content(site)
+    # the website assistant: messages post to reelkix.com, which works from the customer's own domain too
+    assist = (assistant.knowledge(c, mode="live", post=f"{config.BASE_URL}/s/{site['slug']}/lead")
+              if assistant.enabled_for(site) and site["slug"] else None)
+    return env.get_template("site2.html").render(c=c, mock=False, preview_link=None, assist=assist)
 
 
 def _image(url: str) -> tuple[bytes, str] | None:

@@ -18,6 +18,7 @@ What the research says and how each rule shows up here:
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import re
 
@@ -680,12 +681,35 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
 DANGLING_END = re.compile(r"\s+(?:the|and|or|of|with|a|an|our|your|to|for|in|at|on|by|from|that|which)\s*[.?]$", re.I)
 
 
+@functools.lru_cache(maxsize=1)
+def _pack_text() -> frozenset:
+    """Every sentence we wrote ourselves in the packs. They're correct as written ("Call ahead or stop by."), so the
+    dangling-word fix below (meant for text cut mid-sentence on THEIR site) must leave them alone (2026-12-09:
+    it was turning six of them into "Call ahead or stop." and "Repairs for the problem you're dealing.")."""
+    out: set[str] = set()
+
+    def walk(o):
+        if isinstance(o, str):
+            out.add(re.sub(r"\s+", " ", o).strip())
+        elif isinstance(o, dict):
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v)
+    walk(TRADES)
+    walk(SUBTRADES)
+    return frozenset(out)
+
+
 def tidy(t):
     """Mechanical clean-up of one caption: spacing, stray punctuation, a dangling last word, the first capital.
     Never changes meaning; copycheck.py still holds anything this can't fix."""
     if not isinstance(t, str) or not t:
         return t
     t = re.sub(r"\s+", " ", t).strip()
+    if t in _pack_text():
+        return t
     t = re.sub(r"\s+([,.;:?])", r"\1", t)          # "Service . is" -> "Service. is"
     t = re.sub(r"(\w)\. (is|are|has|was|offers|provides)\b", r"\1 \2", t)  # "Service. is a" -> "Service is a"
     t = t.replace(",.", ".")

@@ -55,12 +55,17 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 
 <h2>{{ 'The redesign we built for you' if site else 'The website we built for you' }}</h2>
 <p class="muted">{% if site %}Your own name, services, logo and photos, rebuilt to load fast, work beautifully on phones and put your reviews and a tap-to-call button in front of every visitor.{% else %}A ready-to-go site with your name, hours, your Google rating, a tap-to-call button and directions. No photos of your business are used — you add your own.{% endif %}</p>
-<div class="frame"><iframe src="/m/{{ b.token }}" title="Website preview for {{ d.name }}" loading="lazy"></iframe></div>
-<p><a href="/m/{{ b.token }}" target="_blank">Open the preview full screen →</a></p>
+<div class="frame"><iframe src="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" title="Website preview for {{ d.name }}" loading="lazy"></iframe></div>
+<p><a href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" target="_blank">Open the preview full screen →</a></p>
+{% if cfg.ASSISTANT_ENABLED %}<div class="card" style="display:flex;gap:16px;align-items:flex-start">
+  <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" style="flex:none;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>
+  <div><b>Included: a website assistant that answers your customers 24/7</b>
+  <p style="margin:6px 0 0">Tap <b>Ask us</b> in the corner of your site above and try it. It answers questions about your hours, services and location, day and night. When a customer leaves their name and number, it lands in your inbox right away, with a reminder if nobody has replied a few hours later.</p></div>
+</div>{% endif %}
 
 <div class="card buy">
   <div><b>Make this site yours</b><br><span class="muted" style="font-size:14px">
-  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }} one-time, no monthly fee{% if cfg.DOMAIN_INCLUDED %}, with your web address included and set up for you{% endif %}. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span>
+  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }} one-time, no monthly fee{% if cfg.DOMAIN_INCLUDED %}, with your web address included and set up for you{% endif %}{% if cfg.ASSISTANT_ENABLED %}, plus the 24/7 website assistant{% endif %}. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span>
   {% if offer and gate != 'consult' %}<br><span class="offer">{{ offer.cents|money }} off from our email{% if offer_until %}, until {{ offer_until }}{% endif %}</span>{% endif %}</div>
   {% if gate == 'consult' %}<a class="btn" href="/b/{{ b.token }}/consult">Book a call</a>
   {% else %}<form method="post" action="/checkout"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
@@ -71,9 +76,9 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 {% if gate != 'consult' %}
 <div class="grid2" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:14px">
   <div class="card"><b>{{ 'Website + web address' if cfg.DOMAIN_INCLUDED else 'Do it yourself' }} · {% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if cfg.DOMAIN_INCLUDED %}Your web address set up for you: a new .com (first year included) or yours{% elif domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
+    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}{% if cfg.ASSISTANT_ENABLED %}<li>The 24/7 website assistant: answers customers and sends their messages to your inbox</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if cfg.DOMAIN_INCLUDED %}Your web address set up for you: a new .com (first year included) or yours{% elif domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
   {% if pro_price %}<div class="card"><b>Done for you · {{ pro_price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>{{ 'Your web address set up: a new .com or yours' if cfg.DOMAIN_INCLUDED else 'We connect your domain' }}</li><li>We fix your Google profile: hours, photos, review link and QR code</li><li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
+    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>{{ 'Your web address set up: a new .com or yours' if cfg.DOMAIN_INCLUDED else 'We connect your domain' }}</li><li>We fix your Google profile: hours, photos, review link and QR code</li>{% if cfg.ASSISTANT_ENABLED %}<li>The 24/7 website assistant, set up for you</li>{% endif %}<li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
     <form method="post" action="/checkout" style="margin-top:12px"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">
     <button class="btn ghost">Do it for me · {{ pro_price|money }}</button></form></div>{% endif %}
 </div>

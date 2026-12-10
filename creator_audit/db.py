@@ -259,6 +259,21 @@ CREATE TABLE IF NOT EXISTS api_calls (
     PRIMARY KEY (month, sku)
 );
 
+-- Messages visitors leave through the website assistant on a paid site (assistant.py); deleted after 90 days
+CREATE TABLE IF NOT EXISTS site_leads (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL,
+    token TEXT UNIQUE NOT NULL,            -- the owner's "mark as handled" link
+    name TEXT,
+    contact TEXT,                          -- phone or email the visitor gave
+    message TEXT,
+    ip_hash TEXT,                          -- salted hash, only for the flood guard
+    status TEXT NOT NULL DEFAULT 'new',    -- new | handled
+    handled_at TEXT,
+    reminded_at TEXT,
+    created_at TEXT NOT NULL
+);
+
 -- Businesses we looked for and found no public email: not built, not re-checked for a while
 CREATE TABLE IF NOT EXISTS no_contact (
     id INTEGER PRIMARY KEY,
@@ -486,6 +501,9 @@ MIGRATIONS = [
     "ALTER TABLE orders ADD COLUMN addon TEXT",  # domain = a new .com bought and connected for them
     # NULL with emails sent = emailed before the $50 email offer existed: their emails said $249, so that holds
     "ALTER TABLE businesses ADD COLUMN offer_ends_at TEXT",  # end of the $50-off email offer (stated in every email)
+    # 2026-12-09 website assistant
+    "ALTER TABLE businesses ADD COLUMN assistant_tried_at TEXT",  # first use of the chat button on their preview
+    "ALTER TABLE sites ADD COLUMN assistant INTEGER",  # NULL/1 = chat button on, 0 = switched off by the admin
 ]
 
 

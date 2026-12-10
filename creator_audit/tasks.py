@@ -7,7 +7,7 @@ import statistics
 import time
 from datetime import timedelta
 
-from . import clips, config, db, domains, emailer, local, outreach, video, youtube, sitepub
+from . import assistant, clips, config, db, domains, emailer, local, outreach, video, youtube, sitepub
 
 log = logging.getLogger("scheduler")
 
@@ -151,6 +151,7 @@ TASKS = [
     ("domains_pending", timedelta(minutes=15), None, None, domains.finish_pending),  # bought .coms still registering
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
     ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert
+    ("assistant_reminders", timedelta(minutes=30), None, None, assistant.remind_owners),  # unanswered website messages
 ]
 
 

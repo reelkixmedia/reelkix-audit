@@ -916,6 +916,121 @@ def test_reach_2026_12_09():
     assert order.index("local_send") < order.index("outreach_send")
 
 
+def _assist_data(html: str) -> dict:
+    import re as _re
+    m = _re.search(r'<script type="application/json" id="rka-data">(.*?)</script>', html, _re.S)
+    return json.loads(m.group(1)) if m else {}
+
+
+def _assist_pick(data: dict, text: str):
+    """The page script's matcher (site2.html best()), in Python."""
+    from creator_audit import assistant
+    n = assistant.norm(text)
+    pad, words, top, score = f" {n} ", set(n.split()), None, 0
+    for t in data["topics"]:
+        s = sum(((2 if f" {k} " in pad else 0) if " " in k else (1 if k in words else 0)) for k in t["kw"])
+        if s > score:
+            top, score = t, s
+    return top["id"] if top else None
+
+
+def test_website_assistant_2026_12_09():
+    """Nikko 2026-12-09: "build it, fixed answers until first sale". A chat button on every preview and paid site
+    answers from what the page already says; on a paid site a visitor's message goes to the owner's inbox (one
+    reminder if not handled); on a preview nothing typed is sent, only a note (and push) that it was tried."""
+    from datetime import timedelta as td
+    from creator_audit import assistant
+    db.init()
+    c = TestClient(app)
+    b = db.q1("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired') ORDER BY id LIMIT 1")
+    if not b:
+        local.daily_scan(1)
+        b = db.q1("SELECT * FROM businesses ORDER BY id LIMIT 1")
+    db.ex("UPDATE businesses SET assistant_tried_at=NULL, expires_at=? WHERE id=?",
+          (db.iso(db.now() + td(days=20)), b["id"]))
+
+    # preview: the chat button works, but takes no orders and sends nothing typed
+    m = c.get(f"/m/{b['token']}")
+    data = _assist_data(m.text)
+    assert m.status_code == 200 and data["mode"] == "preview" and data["post"] == f"/m/{b['token']}/assistant"
+    assert "<form" not in m.text and 'id="rka-launch"' in m.text
+    ids = [t["id"] for t in data["topics"]]
+    assert {"hours", "price", "where", "person", "services"} <= set(ids)
+    assert ids.index("urgent") < ids.index("services")  # ties go to the more specific answer
+    for q, want in (("Are you open on Sundays?", "hours"), ("how much would it cost", "price"),
+                    ("where are you located", "where"), ("Do you do emergency service?", "urgent"),
+                    ("can I talk to a real person", "person"), ("what services do you offer", "services"),
+                    ("are you licensed and insured", "licensed"), ("zxqv blorp", None), ("thanks!", "thanks")):
+        assert _assist_pick(data, q) == want, (q, _assist_pick(data, q))
+    staff = _assist_data(c.get(f"/m/{b['token']}?staff=1").text)
+    assert staff["mode"] == "staff" and staff["post"] == ""
+    pv = c.get(f"/b/{b['token']}?staff=1").text
+    assert "Included: a website assistant" in pv and f"/m/{b['token']}?staff=1" in pv and "24/7 website assistant" in pv
+    # someone tries it on their preview: noted once, alert (and push) once, nothing typed is stored
+    alerts = len(list(config.OUTBOX_DIR.glob("*alert*")))
+    assert c.post(f"/m/{b['token']}/assistant", data={"kind": "q"}).json() == {"ok": True, "first": True}
+    assert c.post(f"/m/{b['token']}/assistant", data={"kind": "lead"}).json() == {"ok": True, "first": False}
+    assert len(list(config.OUTBOX_DIR.glob("*alert*"))) == alerts + 1
+    assert "Assistant tried" in sorted(config.OUTBOX_DIR.glob("*alert*"))[-1].read_text()
+    assert db.q1("SELECT assistant_tried_at FROM businesses WHERE id=?", (b["id"],))["assistant_tried_at"]
+    assert c.post("/m/nope/assistant", data={"kind": "q"}).status_code == 404
+
+    # paid site: the button is on, messages go to the owner
+    oid = db.insert("orders", {"tier": "website", "price_cents": 29900, "email": "owner@assist.test", "status": "paid",
+                               "upload_token": db.token(), "created_at": db.iso()})
+    sid = db.insert("sites", {"order_id": oid, "slug": "assist-plumbing", "category": "plumber", "status": "live",
+                              "created_at": db.iso(), "live_at": db.iso(), "content_json": json.dumps({
+                                  "name": "Assist Plumbing", "tagline": "Fast fixes.", "blurb": "Local plumbers.",
+                                  "services": ["Drain cleaning", "Water heaters"], "phone": "(813) 555-0100",
+                                  "address": "2 Main St, Tampa, FL 33602", "city": "Tampa", "state": "FL",
+                                  "maps_uri": "https://maps.google.com/?cid=2", "type": "plumber",
+                                  "hours": ["Monday: 8 AM \u2013 5 PM", "Sunday: Closed"]})})
+    live = c.get("/s/assist-plumbing")
+    d2 = _assist_data(live.text)
+    assert d2["mode"] == "live" and d2["post"] == f"{config.BASE_URL}/s/assist-plumbing/lead"
+    assert "Drain cleaning" in json.dumps(d2) and d2["hours"][0].startswith("Monday:")
+    assert _assist_pick(d2, "do you fix water heaters") == "svc1"
+    bad = c.post("/s/assist-plumbing/lead", data={"name": "Sam", "contact": "call me", "message": "hi"})
+    assert bad.status_code == 400 and "phone number or email" in bad.json()["error"]
+    r = c.post("/s/assist-plumbing/lead", data={"name": "Sam Lee", "contact": "sam@home.test",
+                                                 "message": "Water heater is leaking", "website": ""})
+    assert r.status_code == 200 and r.json() == {"ok": True} and r.headers["access-control-allow-origin"] == "*"
+    lead = db.q1("SELECT * FROM site_leads WHERE site_id=? ORDER BY id DESC LIMIT 1", (sid,))
+    assert lead["name"] == "Sam Lee" and lead["status"] == "new" and lead["ip_hash"] and "." not in lead["ip_hash"]
+    mail = sorted(config.OUTBOX_DIR.glob("*site_lead*"))[-1].read_text()
+    assert "To: owner@assist.test" in mail and "Reply-To: sam@home.test" in mail and "Water heater is leaking" in mail
+    assert "New message from your website: Sam Lee" in mail and f"/s/assist-plumbing/lead/{lead['token']}" in mail
+    # honeypot: looks fine to the bot, nothing kept
+    n = db.q1("SELECT COUNT(*) AS n FROM site_leads")["n"]
+    assert c.post("/s/assist-plumbing/lead", data={"name": "Bot", "contact": "555-123-4567",
+                                                    "website": "http://spam"}).json() == {"ok": True}
+    assert db.q1("SELECT COUNT(*) AS n FROM site_leads")["n"] == n
+    # flood guard: 5 an hour from one visitor
+    for i in range(4):
+        assert c.post("/s/assist-plumbing/lead", data={"name": f"Pat {i}", "contact": "(813) 555-0199"}).status_code == 200
+    assert c.post("/s/assist-plumbing/lead", data={"name": "Pat 9", "contact": "(813) 555-0199"}).status_code == 429
+    # one reminder for a message nobody marked handled; none for a handled one
+    db.ex("UPDATE site_leads SET created_at=? WHERE site_id=?", (db.iso(db.now() - td(hours=5)), sid))
+    assert "Mark as handled" in c.get(f"/s/assist-plumbing/lead/{lead['token']}").text
+    assert "Marked as handled" in c.post(f"/s/assist-plumbing/lead/{lead['token']}").text
+    assert c.get(f"/s/other-site/lead/{lead['token']}").status_code == 404
+    res = assistant.remind_owners()
+    assert res["reminded"] == 4, res  # the four phone messages, not Sam's (handled)
+    assert "Still waiting: Pat" in sorted(config.OUTBOX_DIR.glob("*site_lead*"))[-1].read_text()
+    assert assistant.remind_owners()["reminded"] == 0
+    # admin can switch it off for a site
+    r = c.post(f"/admin/site/{sid}", auth=AUTH, data={"name": "Assist Plumbing", "tagline": "Fast fixes.",
+                                                        "blurb": "Local plumbers.", "services": "Drain cleaning"})
+    assert r.status_code == 200 and 'id="rka-data"' not in c.get("/s/assist-plumbing").text
+    assert c.post("/s/assist-plumbing/lead", data={"name": "Sam Lee", "contact": "sam@home.test"}).status_code == 404
+    db.ex("UPDATE sites SET assistant=1 WHERE id=?", (sid,))
+    assert 'id="rka-data"' in c.get("/s/assist-plumbing").text
+    # messages are deleted after ASSISTANT_KEEP_DAYS
+    db.ex("UPDATE site_leads SET created_at=? WHERE site_id=?", (db.iso(db.now() - td(days=91)), sid))
+    assert assistant.remind_owners()["purged"] >= 5
+    assert "assistant_reminders" in [t[0] for t in __import__("creator_audit.tasks", fromlist=["TASKS"]).TASKS]
+
+
 def _re_pairs(html: str) -> list[tuple[str, str]]:
     """The setup form's filled-in fields (inputs + textareas, radios skipped)."""
     import re as _re
@@ -934,4 +1049,5 @@ if __name__ == "__main__":
     test_sales_and_phone_alerts_2026_12_08()
     test_price_with_web_address_2026_12_08()
     test_reach_2026_12_09()
+    test_website_assistant_2026_12_09()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
