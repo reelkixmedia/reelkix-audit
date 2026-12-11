@@ -1,0 +1,388 @@
+"""Offline test of the spec product ad engine (adspec.py + app_ads.py): finding stores, reading a store from its own
+public JSON, the ad plan, the render slot (with a stand-in video maker), hosting, the private ad page, the change
+box, checkout gating, the gated emails and reply routing. No network.
+
+    python tests/test_ads.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+TMP = tempfile.mkdtemp(prefix="ads_test_")
+os.environ.update({"DATA_DIR": TMP, "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+                   "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
+                   "ADMIN_EMAIL": "o@example.com", "ADS_FETCH_GAP_S": "0", "ADS_SEND": "false",
+                   "ADS_PRICE_CENTS": "0", "ZOHO_APP_PASSWORD": ""})
+if os.environ.get("TEST_DATABASE_URL"):
+    os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from creator_audit import adspec, config, db, emailer, emailshots, local, replies, sitecheck  # noqa: E402
+from creator_audit.app import app  # noqa: E402
+
+AUTH = ("admin", "pw")
+
+DESC = ("<p>Our best-selling mask, loved by thousands.</p><ul><li>Melts into skin in minutes</li>"
+        "<li>Vegan and cruelty-free</li><li>Free shipping on orders over $50</li><li>Clinically proven to heal acne</li>"
+        "<li>Size: 50 ml</li><li>Glow you can see</li></ul><p>Visit https://x.com for more.</p>")
+
+
+def _product(i: int, handle: str, price: str = "29.99", compare: str | None = None, images: int = 3,
+             title: str | None = None, ptype: str = "Skincare") -> dict:
+    return {"id": i, "title": title or f"BioCollagen Melt Mask - {handle}", "handle": handle, "body_html": DESC,
+            "product_type": ptype, "updated_at": "2026-12-01T10:00:00-05:00",
+            "variants": [{"price": price, "compare_at_price": compare, "available": True}],
+            "images": [{"src": f"https://example.com/{handle}_{n}.jpg", "width": 1200, "height": 1200}
+                       for n in range(images)]}
+
+
+PRODUCTS = {"products": [_product(1, "gift-card", title="Gift Card"), _product(2, "lip-balm", "12.00", images=1),
+                         _product(3, "melt-mask", "29.99", "39.99", images=4), _product(4, "serum", "0.00")]}
+HOME = ('<html><head><title>Glow Co</title><meta name="theme-color" content="#7a3cff">'
+        '<meta property="og:description" content="Skincare that melts in."></head><body>'
+        '<img src="/logo.png" alt="Glow Co logo"><a href="/collections/all/products/melt-mask">Melt mask</a>'
+        '<a href="/products/lip-balm">Lip balm</a><a href="https://instagram.com/glowco">IG</a>'
+        '<footer>Questions? <a href="mailto:hello@glowco.example">hello@glowco.example</a></footer>'
+        '<p>' + "Real words about the store for the page reader. " * 12 + '</p></body></html>')
+
+
+def fake_web(pages: dict):
+    """_Reader._raw replacement: (final_url, text, status, x-wp-total) from a dict of url -> text|(status, text)."""
+    def raw(self, url, accept, max_bytes=3_000_000):
+        self.requests += 1
+        hit = pages.get(url)
+        if hit is None:
+            return url, "", 404, ""
+        status, text = hit if isinstance(hit, tuple) else (200, hit)
+        return url, text if isinstance(text, str) else json.dumps(text), status, ""
+    return raw
+
+
+def store_pages(host="glowco.myshopify.com", domain="glowco.example", country="US", province="Florida", count=12,
+                home=HOME):
+    return {f"https://{host}/meta.json": {"name": "Glow Co", "domain": domain, "country": country,
+                                          "province": province, "currency": "USD",
+                                          "published_products_count": count, "myshopify_domain": host,
+                                          "description": "Skincare that melts in."},
+            f"https://{domain}/products.json?limit=100": PRODUCTS,
+            f"https://{domain}/": home}
+
+
+def test_words_and_plan():
+    db.init()
+    w = adspec.words_from(DESC, "BioCollagen Melt Mask")
+    assert w == ["Melts into skin in minutes", "Vegan and cruelty-free", "Glow you can see"], w
+    assert adspec.short_title("BioCollagen Melt Mask - 50ml | Glow Co") == "BioCollagen Melt Mask"
+    assert adspec.short_title("Sardines - Freeze-Dried Treats for Dogs & Cats") == "Sardines - Freeze-Dried Treats"
+    assert adspec.words_from("<ul><li>Key Features</li><li>Impression Guide</li><li>Want the whole story?</li>"
+                             "<li>Loved by dogs and cats</li></ul>") == ["Loved by dogs and cats"], "no headings"
+    assert adspec.shopify_product(_product(9, "denture", title="Flexible Partial Denture"), "d.example", "USD") is None
+    assert adspec.shopify_product(_product(9, "serum", title="Vitamin C Glow Serum"), "d.example", "USD")
+    assert adspec.money(29.99) == "$29.99" and adspec.money(30.0) == "$30" and adspec.money(5, "EUR") == "€5"
+    prods = [x for x in (adspec.shopify_product(p, "glowco.example", "USD") for p in PRODUCTS["products"]) if x]
+    assert [p["handle"] for p in prods] == ["lip-balm", "melt-mask"], "gift card + $0 product dropped"
+    mask = prods[1]
+    assert mask["compare_at"] == 39.99 and mask["price"] == 29.99 and len(mask["images"]) == 4
+    order = adspec.home_order([("/collections/all/products/melt-mask", ""), ("/products/lip-balm", "")],
+                              "https://glowco.example/")
+    assert adspec.pick_hero(prods, order)["handle"] == "melt-mask"
+    assert adspec.pick_hero(prods, [])["handle"] == "melt-mask", "no homepage order: most photos"
+    store = {"name": "Glow Co", "domain": "glowco.example", "logo": "https://example.com/logo.png", "color": "#7a3cff",
+             "socials": {}}
+    plan = adspec.make_plan(store, mask)
+    assert plan["style"] == "offer" and plan["seconds"] == 15 and plan["music"]["mood"] == "soft"
+    texts = [s["text"] for s in plan["scenes"]]
+    assert texts == ["BioCollagen Melt Mask", "Melts into skin in minutes", "Vegan and cruelty-free", "$29.99", "Glow Co"]
+    assert plan["scenes"][3]["was"] == "$39.99" and plan["scenes"][-1]["sub"] == "glowco.example"
+    assert plan["scenes"][-1]["t1"] == 15.0 and plan["sizes"][0]["required"]
+    # scene times scale with ADS_SECONDS
+    config.ADS_SECONDS = 20
+    assert adspec.make_plan(store, mask)["scenes"][-1]["t1"] == 20.0
+    config.ADS_SECONDS = 15
+    print("words + plan OK")
+
+
+def test_discovery():
+    db.init()
+    lines = "\n".join(json.dumps(x) for x in [
+        {"url": "https://a1b2c3.myshopify.com/", "status": "301", "redirect": "https://glowshop.com/"},
+        {"url": "https://a1b2c3.myshopify.com/products/x", "status": "301", "redirect": "https://glowshop.com/products/x"},
+        {"url": "https://dd44.myshopify.com/", "status": "301", "redirect": "https://laden.de/"},
+        {"url": "https://ee55.myshopify.com/", "status": "301", "redirect": "https://admin.shopify.com/store/ee55"},
+        {"url": "https://ff66.myshopify.com/", "status": "200"},
+        {"url": "https://gg77.myshopify.com/", "status": "301", "redirect": "https://brand.co/"},
+    ]) + "\n{broken"
+    assert adspec.cc_hosts(lines) == ["a1b2c3.myshopify.com", "gg77.myshopify.com"], adspec.cc_hosts(lines)
+    assert adspec.add_candidate("https://www.Shop.Example/path", "import") and not adspec.add_candidate("shop.example", "x")
+    assert adspec.import_hosts("one.example, two.example\nthree.example") == 3
+    # the website scan: a decent site that's also a shop becomes a candidate (no extra request)
+    html = '<script src="https://cdn.shopify.com/s/x.js"></script>'
+    assert sitecheck.platform(html) == "shopify"
+    assert sitecheck.platform('<body class="woocommerce-page">') == "woocommerce"
+    assert sitecheck.platform("<p>plain</p>") is None
+    assert adspec.from_scan({"platform": "shopify", "domain": "scanshop.example"})
+    assert not adspec.from_scan({"platform": None, "domain": "plain.example"})
+    print("discovery OK")
+
+
+def test_read_store():
+    db.init()
+    orig = adspec._Reader._raw
+    try:
+        adspec._Reader._raw = fake_web(store_pages())
+        bid = adspec.read_store("glowco.myshopify.com", "commoncrawl")
+        b = db.q1("SELECT * FROM ad_brands WHERE id=?", (bid,))
+        assert b["domain"] == "glowco.example" and b["region"] == "FL" and b["stage"] == "planned"
+        assert b["contact_email"] == "hello@glowco.example" and b["products_count"] == 12
+        p, store = json.loads(b["product_json"]), json.loads(b["store_json"])
+        assert p["handle"] == "melt-mask" and store["color"] == "#7a3cff" and store["logo"].endswith("/logo.png")
+        assert store["socials"].get("instagram")
+        # skips
+        for kw, why in ((dict(country="CA", host="c.myshopify.com", domain="c.example"), "country"),
+                        (dict(count=1, host="s.myshopify.com", domain="s.example"), "size"),
+                        (dict(host="n.myshopify.com", domain="n.example", home=HOME.replace("mailto:", "x:")
+                              .replace("hello@glowco.example", "")), "no_email"),
+                        (dict(), "duplicate")):
+            adspec._Reader._raw = fake_web(store_pages(**kw))
+            try:
+                adspec.read_store(kw.get("host", "glowco.myshopify.com"), "commoncrawl")
+                raise AssertionError(f"expected skip {why}")
+            except adspec.Skip as e:
+                assert e.why == why, (e.why, why)
+        # a store the website lane already pitches is left alone
+        now = db.iso()
+        db.insert("businesses", {"place_id": "p_ads_1", "token": db.token(), "site_url": "https://webshop.example/",
+                                 "created_at": now, "updated_at": now})
+        adspec._Reader._raw = fake_web(store_pages(host="w.myshopify.com", domain="webshop.example"))
+        try:
+            adspec.read_store("w.myshopify.com")
+            raise AssertionError("website lane store read")
+        except adspec.Skip as e:
+            assert e.why == "website_lane"
+        # 429 twice = stop the pass, the store stays queued
+        adspec._Reader._raw = fake_web({"https://rl.myshopify.com/robots.txt": "", "https://rl.myshopify.com/meta.json":
+                                        (429, "slow down")})
+        adspec.add_candidate("rl.myshopify.com", "commoncrawl")
+        orig_sleep = adspec.time.sleep
+        adspec.time.sleep = lambda s: None
+        try:
+            def raw429(self, url, accept, max_bytes=3_000_000):
+                raise adspec.RateLimited()
+            adspec._Reader._raw = raw429
+            st = adspec.read_candidates(limit=50, budget_s=60)
+        finally:
+            adspec.time.sleep = orig_sleep
+        assert st.get("rate_limited") == 1
+        assert db.q1("SELECT status FROM ad_candidates WHERE host='rl.myshopify.com'")["status"] == "new"
+    finally:
+        adspec._Reader._raw = orig
+    print("read store OK")
+
+
+def test_find_task_public_logs():
+    db.init()
+    orig_raw, orig_cc = adspec._Reader._raw, adspec.discover_cc
+    try:
+        adspec.discover_cc = lambda pages=None: {"cc_pages": 0, "cc_added": 0}
+        adspec.add_candidate("logtest.myshopify.com", "commoncrawl")
+        adspec._Reader._raw = fake_web(store_pages(host="logtest.myshopify.com", domain="logtest.example"))
+        db.ex("UPDATE ad_candidates SET status='done' WHERE host!='logtest.myshopify.com'")
+        res = adspec.find()
+        assert res["planned"] == 1, res
+        text = json.dumps(res) + json.dumps(adspec.summary(), default=str)
+        assert "logtest" not in text and "@" not in text, "task results and logs carry counts only"
+        config.ADS_FIND = False
+        assert "skipped" in adspec.find()
+        config.ADS_FIND = True
+    finally:
+        adspec._Reader._raw, adspec.discover_cc = orig_raw, orig_cc
+    print("find task OK")
+
+
+MAKER = r'''
+import json, subprocess, sys, pathlib
+job = pathlib.Path(sys.argv[1])
+plan = json.loads((job / "plan.json").read_text())
+assert plan["images"][0]["file"] == "images/0.jpg" and (job / "images/0.jpg").exists()
+if plan["brand"]["name"] == "FAIL":
+    sys.exit(3)
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=15", "-f", "lavfi",
+                "-i", "sine=frequency=440", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                str(job / "out" / "ad.mp4")], check=True)
+'''
+
+
+def _planned(name: str, domain: str) -> dict:
+    store = {"name": name, "domain": domain, "logo": "https://example.com/logo.png", "color": "#7a3cff", "socials": {}}
+    hero = adspec.shopify_product(PRODUCTS["products"][2], domain, "USD")
+    bid = adspec._save(store | {"platform": "shopify"}, hero, f"hi@{domain}", "site", "commoncrawl", "US", "FL", 12)
+    return db.q1("SELECT * FROM ad_brands WHERE id=?", (bid,))
+
+
+def test_render_slot():
+    db.init()
+    db.ex("UPDATE ad_brands SET stage='skipped'")
+    assert "skipped" in adspec.render_pending(), "no video maker yet = nothing happens"
+    if not shutil.which("ffmpeg"):
+        print("render slot: SKIPPED (no ffmpeg here)")
+        return
+    ok = _planned("Render Co", "render.example")
+    bad = _planned("FAIL", "fail.example")
+    maker = Path(TMP) / "maker.py"
+    maker.write_text(MAKER, encoding="utf-8")
+    cmd = f'"{sys.executable}" "{maker}" {{job}}'
+    st = adspec.render_pending(cmd, limit=5, upload=False)
+    assert st == {"rendered": 1, "failed": 1}, st
+    assert "exit 3" in db.q1("SELECT render_error FROM ad_brands WHERE id=?", (bad["id"],))["render_error"]
+    # job folders by hand
+    jobs = adspec.export_jobs(str(Path(TMP) / "jobs"), 5)
+    assert jobs and json.loads((Path(jobs[0]) / "plan.json").read_text())["scenes"][0]["image"] == 0
+    # with hosting: deploy is stubbed (no Cloudflare in tests); the files are recorded and the ad is marked rendered
+    sent = {}
+    orig = emailshots.deploy
+    emailshots.deploy = lambda files: sent.update(files)
+    config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "t", "a"
+    try:
+        db.ex("UPDATE ad_brands SET render_error=NULL, render_attempts=0 WHERE id=?", (bad["id"],))
+        db.ex("UPDATE ad_brands SET stage='skipped' WHERE id=?", (bad["id"],))
+        st = adspec.render_pending(cmd, limit=5)
+    finally:
+        emailshots.deploy = orig
+        config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "", ""
+    assert st["rendered"] == 1, st
+    b = db.q1("SELECT * FROM ad_brands WHERE id=?", (ok["id"],))
+    assert b["stage"] == "rendered" and b["video_key"] and b["render_attempts"] == 1
+    exts = sorted(p.rsplit(".", 1)[1] for p in sent)
+    assert exts == ["gif", "jpg", "mp4"], exts
+    assert len(sent[f"/i/{b['video_key']}.gif"]) <= 1_000_000
+    man = emailshots.live_manifest()
+    assert f"/i/{b['video_key']}.mp4" in man
+    adspec.optout(b, "test")
+    assert f"/i/{b['video_key']}.mp4" not in emailshots.live_manifest(), "deleted ads leave the next deployment"
+    print("render slot OK")
+
+
+def test_ad_page_and_checkout():
+    db.init()
+    c = TestClient(app)
+    b = _planned("Page Co", "page.example")
+    r = c.get(f"/ad/{b['token']}?staff=1")
+    assert r.status_code == 200 and "being made" in r.text and "Get my ad" not in r.text
+    assert r.headers.get("x-robots-tag", "").startswith("noindex")
+    assert db.q1("SELECT visits FROM ad_brands WHERE id=?", (b["id"],))["visits"] == 0, "staff looks don't count"
+    key = emailshots.key_for(b["token"], "ad1")
+    db.update("ad_brands", b["id"], {"video_key": key, "stage": "rendered", "rendered_at": db.iso()})
+    r = c.get(f"/ad/{b['token']}")
+    assert f"/i/{key}.mp4" in r.text and "<video" in r.text and "Get my ad" not in r.text, "no price = no buy button"
+    assert db.q1("SELECT stage, visits FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "visited"
+    assert c.post(f"/ad/{b['token']}/buy").status_code == 400, "checkout closed until a price is set"
+    # change box: saved + Nikko told; the bot field and staff tests save nothing
+    r = c.post(f"/ad/{b['token']}/change", data={"message": "Use the blue one please"},
+               headers={"Accept": "application/json"})
+    assert r.json() == {"ok": True}
+    c.post(f"/ad/{b['token']}/change", data={"message": "spam", "website": "x"}, headers={"Accept": "application/json"})
+    c.post(f"/ad/{b['token']}/change", data={"message": "staff try", "staff": "1"}, headers={"Accept": "application/json"})
+    reqs = db.q("SELECT * FROM ad_requests WHERE brand_id=?", (b["id"],))
+    assert [x["message"] for x in reqs] == ["Use the blue one please"]
+    # ?paid=1 alone unlocks nothing
+    assert "Here are your files" not in c.get(f"/ad/{b['token']}?paid=1&staff=1").text
+    # price set -> dev checkout -> paid -> files on the page, order recorded, success page finds its way back
+    config.ADS_PRICE_CENTS = 9900
+    try:
+        r = c.get(f"/ad/{b['token']}?staff=1")
+        assert "Get my ad · $99" in r.text
+        r = c.post(f"/ad/{b['token']}/buy", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].endswith("?paid=1")
+        assert db.q1("SELECT stage FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "paid"
+        r = c.get(f"/ad/{b['token']}?paid=1&staff=1")
+        assert "Thank you! Here are your files" in r.text and f"/i/{key}.mp4" in r.text
+        order = db.q1("SELECT * FROM orders WHERE tier='product_ad'")
+        from creator_audit.app import _after_payment, fulfill
+        assert _after_payment(order).endswith(f"/ad/{b['token']}?paid=1")
+        assert fulfill(order["stripe_session_id"], "product_ad", None, b["token"]).endswith("?paid=1")
+    finally:
+        config.ADS_PRICE_CENTS = 0
+    # delete
+    d = _planned("Delete Co", "delete.example")
+    r = c.post(f"/ad/{d['token']}/delete")
+    assert r.status_code == 200 and db.q1("SELECT stage FROM ad_brands WHERE id=?", (d["id"],))["stage"] == "optout"
+    assert emailer.is_dnc("hi@delete.example") and emailer.is_dnc(None, "ad:delete.example")
+    assert c.get(f"/ad/{d['token']}").status_code == 410
+    # admin
+    assert c.get("/admin/ads").status_code == 401
+    r = c.get("/admin/ads", auth=AUTH)
+    assert r.status_code == 200 and "Page Co" in r.text and "Use the blue one please" in r.text
+    plan = c.get(f"/admin/ads/{b['id']}/plan.json", auth=AUTH).json()
+    assert plan["scenes"][0]["text"] == "BioCollagen Melt Mask"
+    assert "1 new store" in c.post("/admin/ads/import", data={"hosts": "newshop.example"}, auth=AUTH).text
+    print("ad page + checkout OK")
+
+
+def test_emails_gated_and_replies():
+    db.init()
+    b = _planned("Mail Co", "mail.example")
+    db.update("ad_brands", b["id"], {"video_key": emailshots.key_for(b["token"], "ad1"), "stage": "rendered",
+                                     "rendered_at": db.iso()})
+    assert "skipped" in adspec.send_due(), "emails stay off until the wording is approved"
+    config.ADS_SEND = True
+    orig_hours = local.in_local_send_hours
+    local.in_local_send_hours = lambda city: True
+    try:
+        db.ex("UPDATE ad_brands SET stage='skipped' WHERE id!=?", (b["id"],))
+        res = adspec.send_due()
+        assert res["sent"] == 1, res
+        e = db.q1("SELECT * FROM emails WHERE ad_brand_id=?", (b["id"],))
+        assert e["subject"] == "Mail Co's new ad" and e["message_id"].endswith("@websites.reelkix.com>")
+        row = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
+        assert row["stage"] == "contacted" and row["emails_sent"] == 1 and row["expires_at"]
+        subject, blocks = adspec.ad_email(row, 0)
+        body = json.dumps(blocks)
+        assert "15-second ad for your BioCollagen Melt Mask" in body and "$" not in body, "no price in email 1"
+        assert any(b_[0] == "img" and b_[1].endswith(".gif") for b_ in blocks)
+        # follow-up = a reply in the same thread
+        db.ex("UPDATE ad_brands SET last_emailed_at=? WHERE id=?", (db.iso(db.now() - adspec.timedelta(days=4)), b["id"]))
+        assert adspec.send_due()["followups"] == 1
+        f = db.q("SELECT * FROM emails WHERE ad_brand_id=? ORDER BY id", (b["id"],))[-1]
+        assert f["subject"] == "Re: Mail Co's new ad"
+        # a reply to it becomes a change request and stops the emails
+        from email.message import EmailMessage
+        m = EmailMessage()
+        m["From"], m["Subject"], m["In-Reply-To"] = "hi@mail.example", "Re: Mail Co's new ad", e["message_id"]
+        m["Message-ID"] = "<r1@mail.example>"
+        m.set_content("Love it! Can you use the pink one?\n\nOn Mon someone wrote:\n> old")
+        assert replies.handle(m) == "change"
+        rq = db.q1("SELECT * FROM ad_requests WHERE brand_id=? AND source='reply'", (b["id"],))
+        assert rq["message"] == "Love it! Can you use the pink one?"
+        db.ex("UPDATE ad_brands SET last_emailed_at=? WHERE id=?", (db.iso(db.now() - adspec.timedelta(days=4)), b["id"]))
+        assert adspec.send_due()["followups"] == 0, "a reply stops the sequence"
+        m2 = EmailMessage()
+        m2["From"], m2["Subject"], m2["In-Reply-To"] = "hi@mail.example", "Re: x", e["message_id"]
+        m2.set_content("No thanks")
+        assert replies.handle(m2) == "optout" and emailer.is_dnc("hi@mail.example")
+    finally:
+        config.ADS_SEND = False
+        local.in_local_send_hours = orig_hours
+    # take-down day passes -> expired
+    db.ex("UPDATE ad_brands SET stage='contacted', expires_at=? WHERE id=?", (db.iso(db.now() - adspec.timedelta(days=1)),
+                                                                              b["id"]))
+    assert adspec.expire()["expired"] == 1
+    assert db.q1("SELECT stage FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "expired"
+    print("emails + replies OK")
+
+
+if __name__ == "__main__":
+    test_words_and_plan()
+    test_discovery()
+    test_read_store()
+    test_find_task_public_logs()
+    test_render_slot()
+    test_ad_page_and_checkout()
+    test_emails_gated_and_replies()
+    print("ADS PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

@@ -7,7 +7,8 @@ import statistics
 import time
 from datetime import timedelta
 
-from . import assistant, clips, config, db, domains, emailer, emailshots, local, outreach, replies, video, youtube, sitepub
+from . import (adspec, assistant, clips, config, db, domains, emailer, emailshots, local, outreach, replies, video, youtube,
+               sitepub)
 
 log = logging.getLogger("scheduler")
 
@@ -155,6 +156,11 @@ TASKS = [
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
     ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert
     ("assistant_reminders", timedelta(minutes=30), None, None, assistant.remind_owners),  # unanswered website messages
+    # spec product ads (2026-12-11): find + plan every pass; videos once ADS_RENDER_CMD is set; emails once ADS_SEND
+    ("ads_find", timedelta(minutes=50), None, None, adspec.find),
+    ("ads_render", timedelta(minutes=15), None, None, adspec.render_pending),
+    ("ads_send", timedelta(minutes=15), None, None, adspec.send_due),
+    ("ads_expire", timedelta(days=1), 3, None, adspec.expire),
 ]
 
 

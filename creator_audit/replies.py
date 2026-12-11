@@ -50,20 +50,34 @@ def _text(msg) -> str:
 
 
 def _business_for(refs: str, sender: str):
+    kind, row = _target(refs, sender)
+    return row if kind == "biz" else None
+
+
+def _target(refs: str, sender: str):
+    """("biz", business) | ("ad", ad_brand) | (None, None): which of our pitches this message answers."""
     ids = re.findall(r"<[^>]+>", refs or "")
     ours = [i for i in ids if i.lower().endswith("@" + config.PITCH_MSGID_DOMAIN + ">")]
     if ours:
         marks = ",".join("?" * len(ours))
-        r = db.q1(f"SELECT business_id FROM emails WHERE message_id IN ({marks}) AND business_id IS NOT NULL "
-                  "ORDER BY id LIMIT 1", tuple(ours))
-        if r:
-            return db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
+        r = db.q1(f"SELECT business_id, ad_brand_id FROM emails WHERE message_id IN ({marks}) "
+                  "AND (business_id IS NOT NULL OR ad_brand_id IS NOT NULL) ORDER BY id LIMIT 1", tuple(ours))
+        if r and r["business_id"]:
+            return "biz", db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
+        if r and r["ad_brand_id"]:  # a spec product ad (adspec.py)
+            return "ad", db.q1("SELECT * FROM ad_brands WHERE id=?", (r["ad_brand_id"],))
     if ids and not ours:  # a reply to some other email (the other engine's): not ours to handle
-        return None
+        return None, None
     if sender:
-        return db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0 ORDER BY id DESC LIMIT 1",
-                     (sender,))
-    return None
+        b = db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0 ORDER BY id DESC LIMIT 1",
+                  (sender,))
+        if b:
+            return "biz", b
+        a = db.q1("SELECT * FROM ad_brands WHERE lower(contact_email)=? AND emails_sent>0 ORDER BY id DESC LIMIT 1",
+                  (sender,))
+        if a:
+            return "ad", a
+    return None, None
 
 
 def handle(msg) -> str:
@@ -75,13 +89,14 @@ def handle(msg) -> str:
         body = str(msg)
         hit = 0
         for addr in set(a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", body)):
-            b = db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0", (addr,))
+            b = (db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0", (addr,))
+                 or db.q1("SELECT * FROM ad_brands WHERE lower(contact_email)=? AND emails_sent>0", (addr,)))
             if b and not emailer.is_dnc(addr):
                 db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
                       (addr, None, "hard bounce (Zoho)", db.iso()))
                 hit += 1
         return "bounce" if hit else "other"
-    b = _business_for(refs, sender)
+    kind, b = _target(refs, sender)
     if not b:
         return "other"
     auto = (msg.get("Auto-Submitted", "no").lower() not in ("", "no") or msg.get("X-Autoreply")
@@ -89,6 +104,15 @@ def handle(msg) -> str:
     if auto:
         return "auto"
     text = _text(msg)
+    if kind == "ad":
+        from . import adspec
+        if NO_THANKS.search(text):
+            adspec.optout(b, "replied no thanks")
+            return "optout"
+        db.update("ad_brands", b["id"], {"replied_at": db.iso(), "updated_at": db.iso()})
+        adspec.add_request(b, "reply", text or "(empty reply)", from_email=sender,
+                           msg_id=str(msg.get("Message-ID", ""))[:300] or None)
+        return "change"
     if NO_THANKS.search(text):
         local.optout(b, "replied no thanks")
         return "optout"

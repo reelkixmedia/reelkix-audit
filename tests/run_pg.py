@@ -23,7 +23,7 @@ def main() -> int:
     base = srv.get_uri()
     failed = 0
     try:
-        for i, test in enumerate(("test_e2e.py", "test_local.py", "test_clips.py")):
+        for i, test in enumerate(("test_e2e.py", "test_local.py", "test_clips.py", "test_ads.py")):
             name = f"audit_test_{i}"
             with psycopg.connect(base, autocommit=True) as c:
                 c.execute(f"DROP DATABASE IF EXISTS {name}")

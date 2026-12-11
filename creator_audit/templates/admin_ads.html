@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Spec ads · {{ cfg.PRODUCT_NAME }}{% endblock %}
+{% block nav %}<span><a href="/admin">Dashboard</a> · <a href="/admin/local">Local businesses</a> · <a href="/admin/ads">Spec ads</a></span>{% endblock %}
+{% block body %}
+<h1>Spec product ads</h1>
+<p class="muted">Online stores found and read automatically; each gets a {{ cfg.ADS_SECONDS }}-second ad plan made from its own
+product photos, words and price. Videos: {% if s.render_cmd %}<b>on</b>{% else %}<b>off</b> (waiting for the approved video maker){% endif %} ·
+Emails: {% if s.send %}<b>on</b>{% else %}<b>off</b> (wording not approved yet){% endif %} ·
+Price: {% if s.price %}<b>{{ s.price|money }}</b>{% else %}<b>not set</b>{% endif %}</p>
+
+<div class="card">
+  <b>Ads by stage:</b>
+  {% for k, n in s.stages.items() %}<a href="?stage={{ k }}">{{ k }}</a> {{ n }}{% if not loop.last %} · {% endif %}{% else %}none yet{% endfor %}
+  {% if stage %} · <a href="/admin/ads">active only</a>{% endif %}<br>
+  <b>Store addresses:</b> {{ s.candidates.get('new', 0) }} waiting · {{ s.candidates.get('done', 0) }} planned
+  {% for r in skips %} · {{ r.status[5:] }} {{ r.n }}{% endfor %}<br>
+  <b>Common Crawl:</b> {% if s.cc.crawls %}crawl {{ s.cc.crawls[s.cc.i] if s.cc.i < s.cc.crawls|length else 'all read' }}, page {{ s.cc.page }} of {{ s.cc.pages or '?' }}{% else %}not started{% endif %}<br>
+  <b>Last pass:</b> {% for k, v in s.last.items() if k != 'at' %}{{ k.replace('_', ' ') }} {{ v }}{% if not loop.last %} · {% endif %}{% else %}none yet{% endfor %}{% if s.last.at %} ({{ s.last.at|et }}){% endif %}
+</div>
+
+<div class="card" id="requests">
+  <h2 style="margin-top:0">Change requests ({{ reqs|length }})</h2>
+  {% for r in reqs %}<p style="margin:6px 0"><b>{{ r.name }}</b> · {{ r.created_at[:16].replace('T', ' ') }} · {{ 'from the page' if r.source == 'page' else 'by reply' }}:<br>
+  <span style="white-space:pre-wrap">{{ r.message }}</span><br>
+  <a href="{{ cfg.link('/ad/' ~ r.token ~ '?staff=1') }}" target="_blank">Their ad page</a>
+  <form method="post" action="/admin/ads/requests/{{ r.id }}/done" style="display:inline"><button class="btn small">Done</button></form></p>
+  {% else %}<p class="muted">Nothing waiting.</p>{% endfor %}
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Ads {% if stage %}({{ stage }}){% endif %}</h2>
+  <table>
+    <tr><th>Store</th><th>Product (the ad)</th><th>Words on screen</th><th>Email</th><th>Stage</th><th></th></tr>
+    {% for it in items %}
+    <tr>
+      <td><a href="https://{{ it.b.domain }}" target="_blank" rel="noopener">{{ it.b.name }}</a><br>
+        <span class="muted">{{ it.b.platform }} · {{ it.b.region or it.b.country or '' }} · {{ it.b.products_count }} products</span></td>
+      <td>{% if it.p.images %}<img src="{{ it.p.images[0].src }}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;float:left;margin-right:8px">{% endif %}
+        <a href="{{ it.p.url }}" target="_blank" rel="noopener">{{ it.p.title }}</a><br>{{ it.price }}{% if it.was %} <s>{{ it.was }}</s>{% endif %} · {{ it.p.images|length }} photos</td>
+      <td class="muted" style="font-size:13px">{{ it.p.words|join(' / ') }}</td>
+      <td style="font-size:13px">{{ it.b.contact_email or '' }}</td>
+      <td>{{ it.b.stage }}{% if it.b.render_error %}<br><span class="muted" style="font-size:12px">{{ it.b.render_error }}</span>{% endif %}</td>
+      <td style="white-space:nowrap"><a href="/admin/ads/{{ it.b.id }}/plan.json" target="_blank">Plan</a> ·
+        <a href="{{ cfg.link('/ad/' ~ it.b.token ~ '?staff=1') }}" target="_blank">Page</a>
+        <form method="post" action="/admin/ads/{{ it.b.id }}/skip" style="display:inline"><button class="btn small">Skip</button></form></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">No ads planned yet: the first stores are read on the next pass.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Add stores by hand</h2>
+  <form method="post" action="/admin/ads/import">
+    <textarea name="hosts" rows="4" placeholder="store addresses, one per line (example.com or example.myshopify.com)"></textarea>
+    <button class="btn small">Queue them</button>
+  </form>
+</div>
+{% endblock %}

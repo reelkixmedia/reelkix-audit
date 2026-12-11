@@ -359,6 +359,65 @@ CREATE TABLE IF NOT EXISTS shot_files (
     business_id INTEGER,
     created_at TEXT NOT NULL
 );
+-- Spec product ads (adspec.py): online stores, read from their own public product data. Only what the ad needs:
+-- the store's own name, words, photos (by address) and price, plus the public contact email on its own site.
+CREATE TABLE IF NOT EXISTS ad_brands (
+    id INTEGER PRIMARY KEY,
+    domain TEXT UNIQUE NOT NULL,       -- the store's own domain
+    token TEXT UNIQUE NOT NULL,        -- private ad preview /ad/<token>
+    stage TEXT NOT NULL DEFAULT 'planned',  -- planned | rendered | contacted | visited | paid | skipped | optout | expired
+    skip_reason TEXT,
+    platform TEXT,                     -- shopify | woocommerce
+    source TEXT,                       -- commoncrawl | scan | import
+    name TEXT,
+    country TEXT,
+    region TEXT,                       -- US state code (send hours in their time zone)
+    products_count INTEGER,
+    contact_email TEXT,
+    contact_source TEXT,
+    store_json TEXT,                   -- logo, colour, description, socials (from their own site)
+    product_json TEXT,                 -- the product the ad is about (their title, price, photos, phrases)
+    plan_json TEXT,                    -- the 15-second ad plan the video maker follows
+    video_key TEXT,                    -- /i/<video_key>.mp4 (+ .jpg poster, .gif for the email)
+    rendered_at TEXT,
+    render_attempts INTEGER NOT NULL DEFAULT 0,
+    render_error TEXT,
+    emails_sent INTEGER NOT NULL DEFAULT 0,
+    last_emailed_at TEXT,
+    replied_at TEXT,
+    first_visit_at TEXT,
+    visits INTEGER NOT NULL DEFAULT 0,
+    paid_at TEXT,
+    expires_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ad_brands_stage ON ad_brands(stage);
+-- Store addresses waiting to be read (from Common Crawl, the website scan or an admin import)
+CREATE TABLE IF NOT EXISTS ad_candidates (
+    host TEXT PRIMARY KEY,
+    source TEXT,
+    status TEXT NOT NULL DEFAULT 'new',  -- new | done | skip:<why>
+    created_at TEXT NOT NULL,
+    checked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ad_state (
+    key TEXT PRIMARY KEY,
+    value TEXT,
+    updated_at TEXT
+);
+-- Change requests on an ad (the box on its page, or a reply to our email)
+CREATE TABLE IF NOT EXISTS ad_requests (
+    id INTEGER PRIMARY KEY,
+    brand_id INTEGER NOT NULL,
+    source TEXT NOT NULL,              -- page | reply
+    message TEXT NOT NULL,
+    from_email TEXT,
+    msg_id TEXT,
+    status TEXT NOT NULL DEFAULT 'new',  -- new | done
+    done_at TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -399,7 +458,7 @@ class Row(dict):
 
 _INSERT_TABLE = re.compile(r"^\s*INSERT\s+(?:OR\s+IGNORE\s+)?INTO\s+(\w+)", re.I)
 _SUM = re.compile(r"\bSUM\(([^()]*)\)", re.I)
-NO_ID_TABLES = {"task_runs", "blobs", "api_calls", "inbox_seen", "shot_files"}
+NO_ID_TABLES = {"task_runs", "blobs", "api_calls", "inbox_seen", "shot_files", "ad_candidates", "ad_state"}
 
 
 def pg_sql(sql: str) -> str:
@@ -548,6 +607,9 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN shot_key TEXT",  # their pictures: /i/<shot_key>.jpg (email 1) and .gif (email 2)
     "ALTER TABLE businesses ADD COLUMN shots_at TEXT",  # when the pictures were made (or last tried)
     "ALTER TABLE businesses ADD COLUMN replied_at TEXT",  # they answered one of our emails: the sequence stops
+    # 2026-12-11 spec product ads
+    "ALTER TABLE emails ADD COLUMN ad_brand_id INTEGER",
+    "ALTER TABLE shot_files ADD COLUMN ad_brand_id INTEGER",  # the ad's video, poster and email GIF
 ]
 
 

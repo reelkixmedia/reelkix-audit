@@ -14,6 +14,9 @@
   local-send        send due emails to local businesses now
   zoho-check        pitch mailbox check: Zoho SMTP + IMAP logins, inbox count (sends and reads nothing)
   shots-check       picture host check: deploy the probe file to Cloudflare Pages, see it served (sends nothing)
+  ads-find          spec product ads: one find + read pass (counts only)
+  ads-jobs DIR [N]  write N planned ads as job folders for trying a video maker by hand (uploads nothing)
+  ads-render CMD [N]  run a video maker on N planned ads and host the results ("{job}" = the job folder)
   sample-csv PATH   write a fake YouTube Studio export for testing
   check             go-live check: every connection, OK / FIX per line (sends nothing)
 """
@@ -81,6 +84,15 @@ def main(argv: list[str]) -> None:
     elif cmd == "zoho-check":
         from .replies import check as zoho_check
         print(zoho_check())
+    elif cmd == "ads-find":
+        from .adspec import find
+        print(find())
+    elif cmd == "ads-jobs":
+        from .adspec import export_jobs
+        print(f"{len(export_jobs(argv[1], int(argv[2]) if len(argv) > 2 else 5))} job folder(s) written")
+    elif cmd == "ads-render":
+        from .adspec import render_pending
+        print(render_pending(argv[1], int(argv[2]) if len(argv) > 2 else None))
     elif cmd == "igbot":
         from .igbot import run as igbot_run
         print(igbot_run())

@@ -407,7 +407,11 @@ def daily_scan(max_searches: int | None = None) -> dict:
                 band = f"score_{site['score'] // 10 * 10}s"
                 stats[band] = stats.get(band, 0) + 1
                 if site["score"] >= config.REDESIGN_MAX_SCORE:
-                    continue  # already a decent site: nothing honest to pitch
+                    # already a decent site: nothing honest to pitch. An online shop is a spec-ad prospect instead.
+                    if config.ADS_FIND:
+                        from . import adspec
+                        stats["ad_shops"] = stats.get("ad_shops", 0) + adspec.from_scan(site)
+                    continue
                 stats["redesigns"] += 1
                 stats["emails_found"] += bool(site.get("emails"))
             elif not (config.LOCAL_TARGET == "no_website_or_weak" and run_checks(d, None)[0] < 60):

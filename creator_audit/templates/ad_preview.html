@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ b.name }} · your ad (private preview)</title>
+<link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/favicon.svg" type="image/svg+xml">
+{#- 2026-12-11 spec product ads (adspec.py). DRAFT wording, not approved yet (Product_Ad_Emails_and_Page_DRAFT_v1.html):
+    nobody gets this link until Nikko approves it (ADS_SEND off). Same layout as the approved website preview:
+    their thing first, one buy button, a change box before buying, a delete link. -#}
+<style>
+:root{--ink:#1f2328;--muted:#59636e;--line:#e8ddd2;--accent:#c2541b;--good:#1a7f37;--brand:{{ color }}}
+*{box-sizing:border-box}
+body{margin:0;background:#fbf8f5;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#1a5fb4}
+.pbar{background:#1d1a17;color:#f4ede6;font-size:13.5px;padding:9px 18px;display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
+.pbar b{color:#fff}
+.wrap{max-width:1080px;margin:0 auto}
+.phero{display:grid;grid-template-columns:400px 1fr;gap:38px;padding:32px 28px 18px;align-items:start}
+.phero>div{min-width:0}
+.phone{width:340px;max-width:100%;margin:0 auto;border:12px solid #18181b;border-radius:44px;overflow:hidden;aspect-ratio:9/16;box-shadow:0 24px 50px rgba(60,40,20,.22);background:#111;display:flex;align-items:center;justify-content:center}
+.phone video{width:100%;height:100%;object-fit:cover;display:block;background:#111}
+.phone .wait{color:#ddd;text-align:center;padding:24px;font-size:15px}
+.hint{text-align:center;color:var(--muted);font-size:13.5px;margin-top:10px}
+.kicker{color:var(--accent);font-weight:700;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
+.pside h1{font-family:Georgia,"Times New Roman",serif;font-size:34px;line-height:1.15;margin:4px 0 14px;font-weight:700}
+.pside ul{padding-left:0;list-style:none;margin:0 0 18px}
+.pside li{padding:5px 0 5px 26px;position:relative}
+.pside li:before{content:"✓";position:absolute;left:0;color:var(--good);font-weight:700}
+.price{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 14px}
+.price .big{font-size:32px;font-weight:800}
+.price .small{color:var(--muted);font-size:14px;display:block;margin-top:2px}
+.btn{display:block;width:100%;text-align:center;background:var(--accent);color:#fff;font-family:inherit;font-weight:700;font-size:17px;line-height:1.2;padding:16px 18px;border-radius:12px;border:0;cursor:pointer;text-decoration:none;margin:0 0 12px}
+.btn:hover{filter:brightness(1.07)}
+.files a{display:block;margin:6px 0}
+.chg{background:#fff;border:1.5px dashed #d9cbbd;border-radius:12px;padding:14px 16px;font-size:15px;position:relative}
+.chg textarea,.chg input{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px 10px;font:inherit;font-size:15px;margin:8px 0 0;background:#fff;color:var(--ink)}
+.chg textarea{height:76px;resize:vertical}
+.chg .send{margin-top:10px;background:#1d1a17;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-family:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.chg .done{color:var(--good);font-weight:600;margin:10px 0 0}
+.chg .err{color:#a12d1a;margin:10px 0 0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px}
+.psec{padding:8px 28px 24px}
+.psec h2{font-size:19px;margin:10px 0 12px}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 15px;margin:0 0 8px;font-size:15px}
+summary{font-weight:600;cursor:pointer}
+details p{margin:8px 0 2px}
+.fine{color:var(--muted);font-size:13.5px;padding:6px 28px 40px}
+.fine a,.fine button{color:var(--muted)}
+.del{display:inline-block;margin-top:8px;border:1px solid #d9cbbd;border-radius:8px;padding:7px 12px;color:var(--ink)!important;background:#fff;font:inherit;cursor:pointer}
+@media (max-width:900px){.phero{grid-template-columns:1fr;padding:20px 16px 10px;gap:24px}.psec{padding:6px 16px 20px}.fine{padding:6px 16px 36px}.pside h1{font-size:28px}}
+</style>
+</head>
+<body>
+<div class="pbar"><span>Private preview of an ad for <b>{{ b.name }}</b>, made from your {{ p.short_title }} listing</span><span>Not public · only you have this link</span></div>
+<div class="wrap">
+<div class="phero">
+  <div>
+    <div class="phone">
+      {% if video %}<video src="{{ video }}" poster="{{ poster }}" controls playsinline loop autoplay muted preload="metadata"></video>
+      {% else %}<div class="wait">Your ad is being made.<br>Check back soon.</div>{% endif %}
+    </div>
+    {% if video %}<p class="hint">Sound on: tap the video. {{ seconds }} seconds, made for Reels, TikTok and Shorts.</p>{% endif %}
+  </div>
+  <div class="pside">
+    {% if paid %}
+    <div class="kicker">It's yours</div>
+    <h1>{% if thanks %}Thank you! {% endif %}Here are your files.</h1>
+    <div class="price files">
+      <a href="{{ video }}" download>Vertical ({{ seconds }} s) · Reels, TikTok, Shorts</a>
+      {% for f in extras %}<a href="{{ f.url }}" download>{{ f.label }}</a>{% endfor %}
+      <span class="small">Post them anywhere or run them as ads. Questions? Reply to my email.</span>
+    </div>
+    {% else %}
+    <div class="kicker">Made for {{ b.name }}</div>
+    <h1>Your {{ p.short_title }}, in a {{ seconds }}-second ad.</h1>
+    <ul>
+      <li>Your product, your photos, your words</li>
+      <li>Sized for Reels, TikTok and Shorts</li>
+      <li>Also in square and wide, for feeds and your site</li>
+    </ul>
+    {% if price and video %}
+    <div class="price"><span class="big">{{ price }}</span>
+      <span class="small">One time. You get the video files to post or run as ads. No monthly fee.</span></div>
+    <form method="post" action="/ad/{{ b.token }}/buy"><button class="btn">Get my ad · {{ price }}</button></form>
+    {% endif %}
+    {% endif %}
+    <form class="chg" id="change" method="post" action="/ad/{{ b.token }}/change">
+      <b>Want 1 or 2 changes first?</b> It's free.
+      <textarea name="message" required placeholder="e.g. use the blue one, different words, slower music"></textarea>
+      {% if not b.contact_email %}<input name="email" type="email" placeholder="Your email (so I can send it back)">{% endif %}
+      <input class="hp" name="website" tabindex="-1" autocomplete="off">
+      {% if staff %}<input type="hidden" name="staff" value="1">{% endif %}
+      <button class="send">Send</button>
+      {% if sent %}<p class="done">Got it. I'll make the change and email you when it's ready.</p>{% endif %}
+      <p class="done" hidden id="chg-ok">Got it. I'll make the change and email you when it's ready.</p>
+      <p class="err" hidden id="chg-err">That didn't send. Reply to my email instead.</p>
+    </form>
+  </div>
+</div>
+<div class="psec">
+  <h2>Questions</h2>
+  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Nothing else was added about your product.</p></details>
+  <details><summary>Can I use it anywhere?</summary><p>Once it's yours: Instagram, TikTok, YouTube, Facebook, your site, or as a paid ad.</p></details>
+  <details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>
+</div>
+<div class="fine">
+  This ad is a sample made from {{ b.domain }}'s public product page. Not affiliated with {{ b.name }}. Hidden from search; taken down {{ take_down }}.<br>
+  <form method="post" action="/ad/{{ b.token }}/delete" style="display:inline">{% if staff %}<input type="hidden" name="staff" value="1">{% endif %}<button class="del">Not interested? Delete this preview</button></form>
+</div>
+</div>
+<script>
+(function(){var f=document.getElementById('change');if(!f||!window.fetch)return;
+f.addEventListener('submit',function(e){e.preventDefault();var d=new FormData(f);
+fetch(f.action,{method:'POST',body:d,headers:{'Accept':'application/json'}}).then(function(r){return r.json()}).then(function(j){
+document.getElementById(j.ok?'chg-ok':'chg-err').hidden=false;if(j.ok){f.querySelector('textarea').value=''}}).catch(function(){document.getElementById('chg-err').hidden=false})});})();
+</script>
+</body>
+</html>

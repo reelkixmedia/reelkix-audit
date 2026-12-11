@@ -345,3 +345,28 @@ IGBOT_ASK_TEXT = _s("IGBOT_ASK_TEXT", "Hey! Happy to put one together for you. W
 # A DM (no comment) that asks for one, besides the keywords: "can you do one for me", "free preview", "new website"
 IGBOT_DM_ASK_PATTERN = _s("IGBOT_DM_ASK_PATTERN", r"\b(preview|mock ?up|new (web)?site|do one for (me|us)|make (me|us) one)\b")
 IGBOT_PUBLIC_REPLY = _s("IGBOT_PUBLIC_REPLY", "Sent! Check your DMs")
+
+# ---------- spec product ads (adspec.py) ----------
+# Nikko 2026-12-11: "build the spec ad engine ... but don't do videos as of yet" (the upgraded video maker is being
+# made in another chat). The engine finds small online stores, reads their own public product data and writes a
+# 15-second ad plan per store. Videos only once ADS_RENDER_CMD names the approved video maker; emails only once
+# ADS_SEND is on (wording approved word for word); the buy button only once ADS_PRICE_CENTS is set.
+ADS_FIND = _b("ADS_FIND", True)  # read stores each pass (free: Common Crawl + the stores' own public JSON)
+ADS_COUNTRIES = [c.upper() for c in _list("ADS_COUNTRIES", "US")]  # US first, the world later
+ADS_MIN_PRODUCTS = _i("ADS_MIN_PRODUCTS", 3)  # fewer = not really trading yet
+ADS_MAX_PRODUCTS = _i("ADS_MAX_PRODUCTS", 400)  # more = a big retailer with its own ad team
+ADS_ACTIVE_DAYS = _i("ADS_ACTIVE_DAYS", 365)  # a product changed in this many days = the store is alive
+ADS_STORES_PER_PASS = _i("ADS_STORES_PER_PASS", 25)
+ADS_FIND_BUDGET_S = _i("ADS_FIND_BUDGET_S", 540)
+ADS_FETCH_GAP_S = _f("ADS_FETCH_GAP_S", 4.0)  # Shopify rate-limits by IP across all stores: one request at a time
+ADS_CC_PAGES_PER_PASS = _i("ADS_CC_PAGES_PER_PASS", 2)  # Common Crawl index pages read per pass (~20 live stores each)
+ADS_CANDIDATES_MAX = _i("ADS_CANDIDATES_MAX", 600)  # stop discovering while this many stores wait to be read
+ADS_SECONDS = _i("ADS_SECONDS", 15)
+ADS_RENDER_CMD = _s("ADS_RENDER_CMD", "")  # the video maker, "{job}" = the job folder; blank = no videos yet
+ADS_RENDER_TIMEOUT_S = _i("ADS_RENDER_TIMEOUT_S", 1800)
+ADS_RENDER_PER_PASS = _i("ADS_RENDER_PER_PASS", 3)
+ADS_SEND = _b("ADS_SEND", False)  # stays off until Nikko approves the videos and the email wording
+ADS_PRICE_CENTS = _i("ADS_PRICE_CENTS", 0)  # not set yet (priced after the sample ads): no buy button until it is
+ADS_TAKE_DOWN_DAYS = _i("ADS_TAKE_DOWN_DAYS", 21)
+ADS_FOLLOWUP_DAYS = _i("ADS_FOLLOWUP_DAYS", 3)
+ADS_MAX_FOLLOWUPS = _i("ADS_MAX_FOLLOWUPS", 2)

@@ -226,6 +226,9 @@ def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str 
     existing = db.q1("SELECT * FROM orders WHERE stripe_session_id=?", (session_id,))
     if existing:
         return _after_payment(existing)
+    if tier == "product_ad":
+        from . import app_ads
+        return app_ads.stripe_paid(ref, session_id, email) or "/"
     if tier in WEBSITE_TIERS:
         return _fulfill_website(session_id, email, ref, tier, addon if tier == "website" else "",
                                 off if tier == "website" else 0)
@@ -310,6 +313,8 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
 
 
 def _after_payment(order) -> str:
+    if order["tier"] == "product_ad":  # spec product ads (app_ads.py): upload_token holds the ad page token
+        return config.link(f"/ad/{order['upload_token']}?paid=1")
     if order["tier"] in WEBSITE_TIERS:
         site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
         return f"/s/{site['slug']}" if site and site["status"] == "live" else f"/site-setup/{order['upload_token']}"
@@ -710,3 +715,4 @@ def admin_dnc(email: str = Form(""), channel_id: str = Form(""), reason: str = F
 
 from . import app_local  # noqa: E402,F401  (registers local-business routes)
 from . import app_clips  # noqa: E402,F401  (registers podcast clip outreach routes)
+from . import app_ads  # noqa: E402,F401  (registers spec product ad routes)

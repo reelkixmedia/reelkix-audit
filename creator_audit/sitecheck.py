@@ -499,8 +499,18 @@ def analyze(url: str, city: str = "") -> dict:
         "logo": logo, "photos": _photos(home, logo) + [x for p in pages[1:] for x in _photos(p, logo)][:4],
         "og_image": urljoin(final, home.meta["og:image"]) if home.meta.get("og:image") else None,
         "color": _brand_color(home), "checks": checks, "score": score(checks), "load_s": round(secs, 2),
-        "bytes": size, "pages_read": len(pages), "checked_at": db.iso(),
+        "bytes": size, "pages_read": len(pages), "checked_at": db.iso(), "platform": platform(html, home),
     }
+
+
+def platform(html: str, home: _Page | None = None) -> str | None:
+    """The online-shop software the page runs on (spec product ads read shops through its public product data)."""
+    gen = (home.meta.get("generator", "") if home else "").lower()
+    if "cdn.shopify.com" in html or "Shopify.shop" in html or "shopify" in gen:
+        return "shopify"
+    if "woocommerce" in gen or re.search(r"woocommerce(-page|-cart|_params|/assets)", html):
+        return "woocommerce"
+    return None
 
 
 def safe_analyze(url: str, city: str = "") -> dict | None:

@@ -278,6 +278,16 @@ def _project() -> str:
     return name
 
 
+def live_manifest() -> dict[str, str]:
+    """Every file still in use: website-pitch pictures and spec-ad files whose preview hasn't expired or been deleted
+    (each deployment lists all of them, so anything left out goes offline)."""
+    rows = db.q("SELECT s.path, s.hash FROM shot_files s JOIN businesses b ON b.id=s.business_id "
+                "WHERE b.stage NOT IN ('expired','optout')")
+    rows += db.q("SELECT s.path, s.hash FROM shot_files s JOIN ad_brands a ON a.id=s.ad_brand_id "
+                 "WHERE a.stage NOT IN ('expired','optout')")
+    return {r["path"]: r["hash"] for r in rows}
+
+
 def deploy(new_files: dict[str, bytes]) -> None:
     """Upload new files and publish a deployment listing every live picture (earlier ones by hash)."""
     acct = config.CLOUDFLARE_ACCOUNT_ID
@@ -287,15 +297,20 @@ def deploy(new_files: dict[str, bytes]) -> None:
     hashes = {p: file_hash(body, p.rsplit(".", 1)[-1]) for p, body in new_files.items()}
     missing = set(_cf("POST", "/pages/assets/check-missing", token=jwt, json={"hashes": sorted(set(hashes.values()))})
                   or [])
-    types = {"gif": "image/gif", "jpg": "image/jpeg", "txt": "text/plain"}
+    types = {"gif": "image/gif", "jpg": "image/jpeg", "txt": "text/plain", "mp4": "video/mp4"}
     batch = [{"key": hashes[p], "value": base64.b64encode(body).decode(), "base64": True,
               "metadata": {"contentType": types[p.rsplit(".", 1)[-1]]}}
              for p, body in new_files.items() if hashes[p] in missing]
-    for i in range(0, len(batch), 10):  # a few MB per request at most
-        _cf("POST", "/pages/assets/upload", token=jwt, json=batch[i:i + 10])
-    manifest = {r["path"]: r["hash"] for r in db.q(
-        "SELECT s.path, s.hash FROM shot_files s JOIN businesses b ON b.id=s.business_id "
-        "WHERE b.stage NOT IN ('expired','optout')")}
+    group, size = [], 0
+    for item in batch:  # 10 files or ~20 MB per request at most (an ad video is a few MB)
+        if group and (len(group) >= 10 or size + len(item["value"]) > 20_000_000):
+            _cf("POST", "/pages/assets/upload", token=jwt, json=group)
+            group, size = [], 0
+        group.append(item)
+        size += len(item["value"])
+    if group:
+        _cf("POST", "/pages/assets/upload", token=jwt, json=group)
+    manifest = live_manifest()
     manifest.update(hashes)
     _cf("POST", "/pages/assets/upsert-hashes", token=jwt, json={"hashes": sorted(set(manifest.values()))})
     _cf("POST", f"/accounts/{acct}/pages/projects/{name}/deployments",
