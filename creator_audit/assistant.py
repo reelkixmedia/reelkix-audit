@@ -469,6 +469,10 @@ def remind_owners() -> dict:
             sent += 1
         db.ex("UPDATE site_leads SET reminded_at=? WHERE id=?", (db.iso(), lead["id"]))
     old = db.iso(db.now() - timedelta(days=config.ASSISTANT_KEEP_DAYS))
-    purged = db.ex("DELETE FROM site_leads WHERE created_at<?", (old,))
-    purged += db.ex("DELETE FROM preview_questions WHERE created_at<?", (old,))
+    # db.ex returns lastrowid (None for a DELETE on Postgres), so count first: adding two Nones failed this task on
+    # every pass from 12-09 and the old messages were never deleted
+    purged = sum(db.q1(f"SELECT COUNT(*) AS n FROM {t} WHERE created_at<?", (old,))["n"]
+                 for t in ("site_leads", "preview_questions"))
+    db.ex("DELETE FROM site_leads WHERE created_at<?", (old,))
+    db.ex("DELETE FROM preview_questions WHERE created_at<?", (old,))
     return {"reminded": sent, "purged": purged}
