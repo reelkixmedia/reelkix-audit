@@ -108,7 +108,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
     # the owner picks a new .com or their own on the setup form, so there's nothing to add at checkout.
     addon = "domain" if (addon == "domain" and tier == "website" and config.DOMAIN_SETUP_ENABLED
                          and not config.DOMAIN_INCLUDED) else ""
-    off = 0  # the $50 email offer, worked out here from what we emailed them (never taken from the form)
+    off, offer = 0, None  # the email offer, worked out here from what we emailed them (never taken from the form)
     if tier in WEBSITE_TIERS:
         b = local.get(ref)
         if not b or config.LOCAL_GATE != "paywall" or b["stage"] in ("paid", "optout"):
@@ -132,7 +132,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         return msg("Checkout is not open yet", f"Payments aren't switched on yet. Email {config.SUPPORT_EMAIL} and we'll help.", 503)
     import stripe
     stripe.api_key = config.STRIPE_SECRET_KEY
-    coupon = _email_coupon(stripe) if off else None
+    coupon = _email_coupon(stripe, bool(offer and offer.get("holiday"))) if off else None
     extra = {"discounts": [{"coupon": coupon}]} if coupon else {}
     session = stripe.checkout.Session.create(
         mode="payment",
@@ -163,9 +163,23 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
     return RedirectResponse(session.url, status_code=303)
 
 
-def _email_coupon(stripe) -> str | None:
-    """The Stripe coupon for the $50 email offer, so their checkout shows $299, -$50, $249. Made once, then reused;
-    None if Stripe refuses (the key can't write coupons), and the checkout takes the $50 off the price instead."""
+def _email_coupon(stripe, holiday: bool = False) -> str | None:
+    """The Stripe coupon for the email offer, so their checkout shows $299, -$50, $249 ("Holiday price" through
+    Dec 31, 2026-12-11). Made once, then reused; None if Stripe refuses (the key can't write coupons), and the checkout
+    takes the $50 off the price instead."""
+    if holiday:
+        cid = f"reelkix_holiday_{config.EMAIL_OFFER_CENTS}"
+        try:
+            stripe.Coupon.retrieve(cid)
+            return cid
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            stripe.Coupon.create(id=cid, amount_off=config.EMAIL_OFFER_CENTS, currency="usd", duration="once",
+                                 name="Holiday price")
+            return cid
+        except Exception:  # noqa: BLE001
+            return None
     cid = f"reelkix_email_off_{config.EMAIL_OFFER_CENTS}"
     try:
         stripe.Coupon.retrieve(cid)

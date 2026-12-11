@@ -12,6 +12,7 @@
   videos [N]        render up to N pending Premium video walkthroughs (needs ffmpeg + Kokoro voice)
   local-scan [N]    run the local business scanner once with N Places searches
   local-send        send due emails to local businesses now
+  shots-check       picture host check: deploy the probe file to Cloudflare Pages, see it served (sends nothing)
   sample-csv PATH   write a fake YouTube Studio export for testing
   check             go-live check: every connection, OK / FIX per line (sends nothing)
 """
@@ -73,6 +74,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "local-send":
         from .local import send_due as local_send
         print(local_send(ignore_hours=True))
+    elif cmd == "shots-check":
+        from .emailshots import check
+        print(check())
     elif cmd == "igbot":
         from .igbot import run as igbot_run
         print(igbot_run())

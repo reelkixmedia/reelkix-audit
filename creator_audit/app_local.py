@@ -85,7 +85,7 @@ def self_serve_pick(request: Request, place_id: str = Form(...)):
 
 
 @app.get("/b/{token}", response_class=HTMLResponse)
-def business_preview(token: str, staff: str = ""):
+def business_preview(token: str, staff: str = "", sent: str = ""):
     b, d, err = _live_business(token)
     if err:
         return err
@@ -102,20 +102,84 @@ def business_preview(token: str, staff: str = ""):
                           actions=[("See their preview", staff_link),
                                    ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
-    offer = local.email_offer(b)  # $50 off for businesses we emailed (Nikko 2026-12-08)
+    offer = local.email_offer(b)  # the holiday price for businesses we emailed (Nikko 2026-12-11)
     price = PRICES["website"] - (offer["cents"] if offer else 0)
     offer_until = local.offer_day(offer["ends"]) if offer and offer["ends"] else None
+    offer_short = local.abbr_day(offer["ends"]) if offer and offer["ends"] else None
     pro_price = PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None
     # the Q&A that answers the owner on the spot: price, what's included, changes, web address (2026-12-09)
     assist = (assistant.sales_knowledge(b, name=d["name"], price=price, full_price=PRICES["website"],
                                         offer_until=offer_until, pro_price=pro_price, expires=local._take_down(b),
-                                        redesign=bool(ctx.get("site")), staff=staff == "1")
+                                        redesign=bool(ctx.get("site")), staff=staff == "1",
+                                        holiday=local._short_day(offer["ends"]) if offer and offer["holiday"] else None)
               if config.ASSISTANT_ENABLED and config.LOCAL_GATE != "consult" else None)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, staff=staff == "1",
-                         price=price, full_price=PRICES["website"], assist=assist,
-                         offer=offer, offer_until=offer_until, pro_price=pro_price,
+                         price=price, full_price=PRICES["website"], offer=offer, offer_until=offer_until,
+                         offer_short=offer_short, pro_price=pro_price, assist=assist,
                          domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED
-                         and not config.DOMAIN_INCLUDED else None))
+                         and not config.DOMAIN_INCLUDED else None,
+                         bullets=preview_bullets(d, ctx), whats_new=whats_new(ctx), listing_tips=listing_tips(ctx),
+                         change_hint=local.change_hint(d, b), take_down_day=local._take_down(b) if b["expires_at"] else "",
+                         change_sent=sent == "1"))
+
+
+_NEW_LINES = {"mobile": "Built for phones first", "call": "Calls in one tap", "speed": "Loads fast on phones",
+              "reviews": "Your Google reviews up front", "https": "Secure (https), no \"Not secure\" warning",
+              "cta": "A clear button to call or get directions", "fresh": "Up to date, with this year's details",
+              "headline": "Says what you do and where, in one line", "modern": "Built with modern code"}
+
+
+def preview_bullets(d: dict, ctx: dict) -> list[str]:
+    """What the side panel promises: only what this site really has."""
+    out = []
+    if d.get("phone"):
+        out.append("One-tap Call and Directions on every screen")
+    n = d.get("reviews") or 0
+    if d.get("hours") and n >= 5:
+        out.append(f"Your hours and {n:,} Google reviews up front")
+    elif d.get("hours"):
+        out.append("Your hours up front")
+    elif n >= 5:
+        out.append(f"Your {n:,} Google reviews up front")
+    if config.DOMAIN_INCLUDED:
+        out.append("On your own web address, set up for you")
+    if config.FREE_EDITS:
+        out.append("One free round of changes after it's live")
+    return out
+
+
+def whats_new(ctx: dict) -> list[str]:
+    """Up to three neutral lines on what the new site does that theirs doesn't (no score, no "errors")."""
+    keys = [c["key"] for c in ctx.get("site_fails") or []]
+    return [_NEW_LINES[k] for k in keys if k in _NEW_LINES][:3]
+
+
+def listing_tips(ctx: dict) -> list[str]:
+    """Plain, free tips for their Google listing (folded at the bottom of the page; no score, nothing about ratings)."""
+    keep = ("Opening hours", "Photos", "Reviews", "Phone number")
+    return [i["fix"] for i in ctx.get("insights") or [] if not i["passed"] and i.get("fix") and i["label"] in keep][:3]
+
+
+@app.post("/b/{token}/change")
+def business_change(token: str, request: Request, message: str = Form(""), email: str = Form(""),
+                    website: str = Form(""), staff: str = Form("")):
+    """"Want a change first? It's free." from the preview page: saved for Nikko (admin list + phone push)."""
+    b = local.get(token)
+    wants_json = "application/json" in (request.headers.get("accept") or "")
+    if not b or local.is_expired(b):
+        raise HTTPException(404)
+    text = (message or "").strip()
+    if website or len(text) < 3:  # the hidden field is filled by bots only
+        return JSONResponse({"ok": True}) if wants_json else RedirectResponse(f"/b/{token}#change", 303)
+    if email.strip() and not outreach.EMAIL_RE.match(email.strip()):
+        return JSONResponse({"ok": False, "error": "email"}, status_code=400)
+    recent = db.q1("SELECT COUNT(*) n FROM change_requests WHERE business_id=? AND created_at>=?",
+                   (b["id"], db.iso(db.now() - timedelta(days=1))))["n"]
+    if staff != "1" and recent < 5:  # 5 a day per preview is plenty; more is someone hammering the form
+        local.add_change_request(b, "page", text[:1500], from_email=email.strip() or b["contact_email"])
+    if wants_json:
+        return JSONResponse({"ok": True})
+    return RedirectResponse(f"/b/{token}?sent=1{'&staff=1' if staff == '1' else ''}#change", status_code=303)
 
 
 @app.get("/b/{token}/consult")
@@ -137,7 +201,7 @@ def business_consult(token: str):
 
 
 @app.get("/m/{token}", response_class=HTMLResponse)
-def mock_site(token: str, staff: str = ""):
+def mock_site(token: str, staff: str = "", embed: str = ""):
     b, d, err = _live_business(token)
     if err:
         return err
@@ -145,7 +209,9 @@ def mock_site(token: str, staff: str = ""):
     # the website assistant, working on their preview (staff views never tell us someone tried it)
     assist = (assistant.knowledge(c, mode="staff" if staff == "1" else "preview", post=f"/m/{token}/assistant")
               if config.ASSISTANT_ENABLED else None)
-    html = env.get_template("site2.html").render(c=c, mock=True, preview_link=f"/b/{token}", assist=assist)
+    # embed=1: shown in the phone on their preview page, so no "Make it yours" link back to that same page
+    html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None if embed == "1" else f"/b/{token}",
+                                                 assist=assist)
     return _noindex(HTMLResponse(html))
 
 
@@ -543,6 +609,7 @@ def needs_you() -> dict:
             (consult_cut,))],
         "setup": db.q("SELECT * FROM sites WHERE status='setup' ORDER BY id DESC LIMIT 20"),
         "clips_review": db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage='samples_ready'")["n"],
+        "changes": db.q1("SELECT COUNT(DISTINCT business_id) n FROM change_requests WHERE status='new'")["n"],
         "auto": config.LOCAL_AUTO_SEND,
         "sent_today": outreach._sent_today(),
         "cap": config.OUTREACH_DAILY_SEND_LIMIT,
@@ -591,6 +658,57 @@ def signups(days: int = 14, limit: int = 15) -> list[dict]:
     since = db.iso(db.now() - timedelta(days=days))
     rows = db.q("SELECT * FROM businesses WHERE first_visit_at>=? ORDER BY first_visit_at DESC LIMIT ?", (since, limit))
     return [{"b": b, "d": local.lite_details(b)} for b in rows]
+
+
+@app.get("/admin/local/changes", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_changes(done: str = ""):
+    """Change requests from previews (the box on the page, or a reply to our email): make the change here, then
+    send the "your change is in" note (prefilled, edit it first)."""
+    rows = db.q("SELECT business_id, MAX(created_at) last FROM change_requests WHERE status=? GROUP BY business_id "
+                "ORDER BY last DESC LIMIT 30", ("done" if done else "new",))
+    items = []
+    for r in rows:
+        b = db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
+        if not b:
+            continue
+        d = local.live_details(b) or local.lite_details(b) or {"name": b["place_id"]}
+        reqs = db.q("SELECT * FROM change_requests WHERE business_id=? ORDER BY id", (b["id"],))
+        cur = json.loads(b["preview_json"] or "{}")
+        c = local.site_content(b, d) if d.get("postal") is not None else {}
+        items.append({"b": b, "d": d, "reqs": reqs, "cur": cur, "c": c,
+                      "note": local.change_ready_text(b, d) if b["contact_email"] else ""})
+    return page("admin_changes.html", items=items, done=bool(done))
+
+
+@app.post("/admin/local/changes/{bid}/save", dependencies=[Depends(admin)])
+def admin_change_save(bid: int, tagline: str = Form(""), blurb: str = Form(""), about: str = Form(""),
+                      services: str = Form(""), color: str = Form("")):
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (bid,))
+    if not b:
+        raise HTTPException(404)
+    local.save_preview_changes(b, {"tagline": tagline, "blurb": blurb, "about": about, "services": services,
+                                   "color": color})
+    return RedirectResponse(f"/admin/local/changes#b{bid}", status_code=303)
+
+
+@app.post("/admin/local/changes/{bid}/send", dependencies=[Depends(admin)])
+def admin_change_send(bid: int, text: str = Form(...)):
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (bid,))
+    if not b or not b["contact_email"]:
+        raise HTTPException(404)
+    d = local.lite_details(b) or {"name": ""}
+    try:
+        local.send_change_ready(b, text, d.get("name") or "")
+    except emailer.SendBlocked as e:
+        return msg("Not sent", str(e), 409)
+    return RedirectResponse("/admin/local/changes", status_code=303)
+
+
+@app.post("/admin/local/changes/{bid}/close", dependencies=[Depends(admin)])
+def admin_change_close(bid: int):
+    """Handled another way (Nikko replied himself): off the list, nothing sent."""
+    db.ex("UPDATE change_requests SET status='done', done_at=? WHERE business_id=? AND status='new'", (db.iso(), bid))
+    return RedirectResponse("/admin/local/changes", status_code=303)
 
 
 @app.get("/admin/local", response_class=HTMLResponse, dependencies=[Depends(admin)])

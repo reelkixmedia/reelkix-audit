@@ -3,7 +3,7 @@ name: audit-cron
 # scans, outreach sending inside send hours, follow-ups, outcome checks, expiry, weekly summary), then any
 # queued jobs (teaser audits). It talks straight to the Neon database; the Render web service can sleep.
 # Repo secrets (Settings -> Secrets and variables -> Actions): DATABASE_URL, BUSINESS_ADDRESS, ADMIN_EMAIL,
-# YOUTUBE_API_KEY, GOOGLE_PLACES_API_KEY, SMTP_PASSWORD (the Resend key).
+# YOUTUBE_API_KEY, GOOGLE_PLACES_API_KEY, SMTP_PASSWORD (the Resend key), optional ZOHO_APP_PASSWORD (pitch mailbox).
 on:
   schedule:
     - cron: "17 */3 * * *"   # every 3 hours at :17 UTC (~8 runs/day, well inside the free minutes)
@@ -44,6 +44,22 @@ jobs:
           mkdir -p ~/.cache/kokoro && cd ~/.cache/kokoro
           [ -f kokoro-v1.0.int8.onnx ] || curl -sSL -o kokoro-v1.0.int8.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx
           [ -f voices-v1.0.bin ] || curl -sSL -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+      # 2026-12-11: pictures of their new site inside the pitch emails (emailshots.py). Playwright + Chromium only when
+      # a business this pass will email still needs pictures (public repo: Actions minutes are free)
+      - id: shots
+        run: python -c "from creator_audit import db, emailshots; db.init(); print('due=%d' % len(emailshots.due()))" >> "$GITHUB_OUTPUT"
+        env:
+          TZ: America/New_York
+          PITCH_MAX_PER_PASS: "10"
+      - if: steps.shots.outputs.due != '0'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.64.0-chromium
+      - if: steps.shots.outputs.due != '0'
+        run: |
+          pip install -r requirements-shots.txt
+          python -m playwright install --with-deps chromium
       - run: python -m creator_audit cron 8
         env:
           CRON_VIDEOS: ${{ steps.vids.outputs.pending != '0' }}
@@ -76,3 +92,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}  # phone push for hot leads and sales (blank = email alerts only)
           LOCAL_CITIES: US   # every larger city in all 50 states + DC (creator_audit/us_cities.py)
+          # 2026-12-11 (approved): website pitches come from Nikko. Zoho mailbox nikko@getreelkix.com once the repo secret
+          # ZOHO_APP_PASSWORD exists (at most PITCH_ZOHO_DAILY a day, replies read from its inbox); until then Resend as
+          # "Nikko at Reelkix <nikko@notify.reelkix.com>" with replies to SUPPORT_EMAIL
+          ZOHO_APP_PASSWORD: ${{ secrets.ZOHO_APP_PASSWORD }}
+          PITCH_ZOHO_DAILY: "10"
+          EMAIL_SHOTS: "true"

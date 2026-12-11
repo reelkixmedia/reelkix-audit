@@ -280,6 +280,27 @@ ASSISTANT_MAX_LEADS_PER_DAY = _i("ASSISTANT_MAX_LEADS_PER_DAY", 40)  # per site:
 DOMAIN_INCLUDED = _b("DOMAIN_INCLUDED", True)  # the price includes the web address: they pick new .com or their own on the setup form
 EMAIL_OFFER_CENTS = _i("EMAIL_OFFER_CENTS", 5000)  # $50 off the DIY site for businesses we emailed (0 = off)
 EMAIL_OFFER_DAYS = _i("EMAIL_OFFER_DAYS", 10)  # runs this long after the first email; every email states the real end day
+# 2026-12-11 (Nikko approved the rewrite, reports/Cold email that shows the product.md): one real holiday date for
+# everyone instead of a rolling "$50 off until Friday". $249 through Dec 31 (held until midnight in California),
+# then $299. Businesses already told a later date keep it (an end date only ever moves later, never sooner).
+HOLIDAY_ENDS = _s("HOLIDAY_ENDS", "2027-01-01T07:59:00+00:00")
+# Website pitch sender (Nikko approved 2026-12-11): a person, not a brand. With ZOHO_APP_PASSWORD set, pitches go out
+# from the Zoho mailbox (nikko@getreelkix.com; Resend's rules don't allow cold email) and its replies are read over
+# IMAP for change requests. Zoho is shared with the other outreach engine, so websites take at most PITCH_ZOHO_DAILY.
+# Without it they keep going through Resend as Nikko, with replies to SUPPORT_EMAIL.
+PITCH_FROM_NAME = _s("PITCH_FROM_NAME", f"Nikko at {BRAND}")
+PITCH_RESEND_ADDR = _s("PITCH_RESEND_ADDR", "nikko@notify.reelkix.com")
+ZOHO_APP_PASSWORD = _s("ZOHO_APP_PASSWORD")
+ZOHO_ADDR = _s("ZOHO_ADDR", "nikko@getreelkix.com")
+ZOHO_SMTP_HOST = _s("ZOHO_SMTP_HOST", "smtppro.zoho.com")
+ZOHO_IMAP_HOST = _s("ZOHO_IMAP_HOST", "imappro.zoho.com")
+PITCH_ZOHO_DAILY = _i("PITCH_ZOHO_DAILY", 10)
+PITCH_MSGID_DOMAIN = "websites.reelkix.com"  # Message-IDs of website pitches (the other engine leaves those replies alone)
+# Their new site inside the email (Nikko 2026-12-11): a phone screenshot in email 1 and the page scrolling as a GIF in
+# email 2, made per business with Playwright on the scheduler and hosted on a Cloudflare Pages project that
+# reelkix.com/i/* serves. Without Playwright or the Cloudflare token there's no picture and the text still works.
+EMAIL_SHOTS = _b("EMAIL_SHOTS", True)
+SHOTS_PAGES_PROJECT = _s("SHOTS_PAGES_PROJECT", "reelkix-img")
 DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # old checkout add-on (+$49); unused while DOMAIN_INCLUDED is on
 PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # $49, first year of the .com included (Nikko OK 2026-12-08)
 DOMAIN_MAX_COST_CENTS = _i("DOMAIN_MAX_COST_CENTS", 2500)  # never buy a domain that costs more than this a year

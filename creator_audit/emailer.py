@@ -116,18 +116,17 @@ def _footer_html(kind: str, tok: str) -> str:
 
 
 def _footer_business_html(tok: str) -> str:
-    return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
-            f'<p style="font-size:12px;color:#888;line-height:1.5">This is a sales email from {config.BRAND}. You got it '
-            f'because this address is published on your business\'s website or listing. At most '
-            f'{config.LOCAL_MAX_FOLLOWUPS} short follow-ups, then we stop. Reply "no thanks" or '
-            f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">unsubscribe</a>.<br>'
-            f'{config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
+    """Approved by Nikko 2026-12-11 (Email_Signature_DRAFT_v1): no "This is a sales email" banner or gray rule. The
+    three things CAN-SPAM needs stay, in plain words: it's an offer, a working opt-out, a postal address."""
+    return ('<p style="margin-top:20px;font-size:12px;color:#8a8a8a;line-height:1.5">Not for you? Reply "no thanks" '
+            "and I won't write again, or "
+            f'<a href="{config.link(f"/u/{tok}")}" style="color:#8a8a8a">unsubscribe</a>.'
+            f"<br>A one-time offer from {config.BRAND} · {config.BUSINESS_ADDRESS}</p>")
 
 
 def _footer_business_text(tok: str) -> str:
-    return (f"\n\n--\nThis is a sales email from {config.BRAND}. You got it because this address is published on your "
-            f"business's website or listing. Reply \"no thanks\" or unsubscribe: {config.BASE_URL}/u/{tok}\n"
-            f"{config.BRAND}, {config.BUSINESS_ADDRESS}\n")
+    return (f"\n\nNot for you? Reply \"no thanks\" and I won't write again, or unsubscribe: {config.BASE_URL}/u/{tok}\n"
+            f"A one-time offer from {config.BRAND} · {config.BUSINESS_ADDRESS}\n")
 
 
 def _footer_text(kind: str, tok: str) -> str:
@@ -144,12 +143,15 @@ def _footer_text(kind: str, tok: str) -> str:
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
          channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
-         from_addr: str | None = None, business: bool = False, track: bool = True) -> int:
+         from_addr: str | None = None, business: bool = False, track: bool = True, smtp: dict | None = None,
+         in_reply_to: str | None = None, msgid_domain: str = "reelkix.com") -> int:
     """business=True: a local-business pitch. No open pixel and no click redirect (tracking lowers replies and the
-    preview page records the visit anyway), and a footer that says why a business got it."""
+    preview page records the visit anyway), and the short opt-out footer.
+    smtp: another mailbox for this one email ({host, port, user, password, via}), e.g. the Zoho inbox.
+    in_reply_to: the Message-ID of our earlier email, so a follow-up is a real reply in the same thread."""
     if kind in OUTREACH_KINDS and is_dnc(to, channel_id):
         raise SendBlocked(f"{to} is on the do-not-contact list")
-    if not config.SMTP_HOST and not config.OUTBOX_ALLOWED:
+    if not (smtp or config.SMTP_HOST) and not config.OUTBOX_ALLOWED:
         raise SendBlocked("Email is not set up yet (SMTP_HOST is blank)")
     bhash = body_hash(subject, text)
     if kind in OUTREACH_KINDS:
@@ -161,6 +163,10 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
            "job_id": job_id, "order_id": order_id, "status": "pending", "created_at": db.iso(), "body_hash": bhash}
     if clip_lead_id is not None:
         row["clip_lead_id"] = clip_lead_id
+    message_id = make_msgid(domain=msgid_domain)
+    row["message_id"] = message_id
+    if smtp and smtp.get("via"):
+        row["via"] = smtp["via"]
     eid = db.insert("emails", row)
     body_html = html
     if kind not in UNTRACKED and not business and track:
@@ -173,13 +179,16 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     msg = EmailMessage()
     msg["From"] = from_addr or (config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM)
     msg["To"] = to
-    if not reply_to and kind in OUTREACH_KINDS:
+    if not reply_to and kind in OUTREACH_KINDS and not smtp:  # another mailbox (Zoho) gets its own replies
         # the From domain (notify.reelkix.com) has no inbox: without this, "yes"/"no thanks" replies bounced (12-07)
         reply_to = config.SUPPORT_EMAIL or None
     if reply_to:
         msg["Reply-To"] = reply_to
     msg["Subject"] = subject
-    msg["Message-ID"] = make_msgid(domain="reelkix.com")
+    msg["Message-ID"] = message_id
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = in_reply_to
     if kind in OUTREACH_KINDS:
         msg["List-Unsubscribe"] = f"<{config.BASE_URL}/u/{tok}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
@@ -189,7 +198,12 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
         msg.add_attachment(Path(a).read_bytes(), maintype="application", subtype="pdf", filename=Path(a).name)
 
     try:
-        if config.SMTP_HOST:
+        if smtp:
+            with smtplib.SMTP(smtp["host"], int(smtp.get("port") or 587), timeout=30) as s:
+                s.starttls()
+                s.login(smtp["user"], smtp["password"])
+                s.send_message(msg)
+        elif config.SMTP_HOST:
             with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as s:
                 if config.SMTP_TLS:
                     s.starttls()

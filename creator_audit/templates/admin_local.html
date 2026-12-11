@@ -46,7 +46,7 @@ Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span cl
 </div>{% else %}<p class="muted">Nobody yet in the last 14 days.</p>{% endfor %}
 </div>
 
-{% set nothing = not need.held_n and not need.consults and not need.setup and not need.clips_review and not domain_todo_n %}
+{% set nothing = not need.held_n and not need.consults and not need.setup and not need.clips_review and not domain_todo_n and not need.changes %}
 <div class="card" style="border:2px solid {{ '#16a34a' if nothing else '#b91c1c' }};margin:16px 0">
 <h2 style="margin-top:0">Needs you {% if nothing %}<span style="color:#16a34a">· nothing right now</span>{% endif %}</h2>
 <p class="muted" style="font-size:14px;margin-top:0">Local pitches and follow-ups send by themselves
@@ -56,6 +56,8 @@ Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span cl
 {% if domain_todo_n %}<h3>Web addresses to set up ({{ domain_todo_n }})</h3>
 <p style="font-size:14px">Bought sites whose address waits on you: Approve or Deny each one in <a href="#sales">Sign-ups and sales → Bought</a> above.</p>{% endif %}
 
+{% if need.changes %}<h3>Change requests ({{ need.changes }})</h3>
+<p style="font-size:15px">A business asked for a change on its preview before buying. <a class="btn small" href="/admin/local/changes">Make the change</a></p>{% endif %}
 {% if need.held_n %}<h3>1. Held for wording ({{ need.held_n }})</h3>
 <p class="muted" style="font-size:14px">The automatic check didn't like something in these previews, so they won't send.
 Open the check-up: if it reads right, click <b>Approve and send</b>; if not, <b>Skip</b>.</p>

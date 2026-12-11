@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Change requests · {{ cfg.PRODUCT_NAME }}{% endblock %}
+{% block nav %}<span><a href="/admin">Dashboard</a> · <a href="/admin/local">Local businesses</a> · <a href="/admin/local/changes">Change requests</a></span>{% endblock %}
+{% block body %}
+<h1>Change requests</h1>
+<p class="muted">Businesses that asked for a change on their preview before buying (the box on the page, or a reply to
+our email). Their emails stop until you answer. 1) change the preview below, 2) open it to check, 3) send the note.
+{% if done %}<a href="/admin/local/changes">Open requests</a>{% else %}<a href="?done=1">Done ones</a>{% endif %}</p>
+{% if not items %}<p class="card">Nothing waiting.</p>{% endif %}
+{% for it in items %}
+<div class="card" id="b{{ it.b.id }}">
+  <h2 style="margin-top:0">{{ it.d.name }} <span class="muted" style="font-size:14px">{{ it.b.category }} · {{ it.b.city }}</span></h2>
+  {% for r in it.reqs %}<p style="margin:6px 0"><b>{{ r.created_at[:16].replace('T', ' ') }} · {{ 'from the page' if r.source == 'page' else 'by reply' }}{% if r.status == 'done' %} · done{% endif %}:</b><br>
+  <span style="white-space:pre-wrap;color:var(--white)">{{ r.message }}</span></p>{% endfor %}
+  <p><a href="{{ cfg.link('/b/' ~ it.b.token ~ '?staff=1') }}" target="_blank">Their preview page</a> ·
+  <a href="/m/{{ it.b.token }}?staff=1" target="_blank">The site alone</a></p>
+  <form method="post" action="/admin/local/changes/{{ it.b.id }}/save">
+    <label>Headline</label><input name="tagline" value="{{ it.cur.tagline or '' }}" placeholder="{{ it.c.headline or '' }}">
+    <label>Line under the headline</label><input name="blurb" value="{{ it.cur.blurb or '' }}" placeholder="{{ it.c.sub or '' }}">
+    <label>About text</label><textarea name="about" rows="3" placeholder="{{ it.c.about or '' }}">{{ it.cur.about or '' }}</textarea>
+    <label>Services (one per line)</label><textarea name="services" rows="4">{{ (it.cur.services or [])|join('\n') }}</textarea>
+    <label>Main color (#rrggbb)</label><input name="color" value="{{ it.cur.color or '' }}" placeholder="{{ it.c.accent or '#1e5ac8' }}">
+    <p class="muted" style="font-size:13px">Empty = the automatic version. Saving updates the preview at once; its email pictures are made again.</p>
+    <button class="btn small">Save the preview</button>
+  </form>
+  {% if it.b.contact_email and not done %}
+  <form method="post" action="/admin/local/changes/{{ it.b.id }}/send" style="margin-top:14px">
+    <label>"Your change is in" note (sent as a reply in their thread, as Nikko)</label>
+    <textarea name="text" rows="8">{{ it.note }}</textarea>
+    <button class="btn small">Send the note</button>
+  </form>
+  {% endif %}
+  {% if not done %}<form method="post" action="/admin/local/changes/{{ it.b.id }}/close" style="margin-top:8px"><button class="btn small ghost">Handled another way (send nothing)</button></form>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

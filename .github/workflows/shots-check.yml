@@ -1,0 +1,22 @@
+name: shots-check
+# Manual check of the picture host for the pitch emails (Cloudflare Pages project reelkix-img): deploys only the
+# probe file /i/ok.txt, then reports whether reelkix-img.pages.dev and reelkix.com/i/ serve it. Sends no email.
+on:
+  workflow_dispatch: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-shots.txt
+      - run: python -m creator_audit shots-check
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BASE_URL: https://reelkix.com
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

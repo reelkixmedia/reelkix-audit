@@ -181,7 +181,7 @@ def _money(cents: int) -> str:
 
 
 def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: str | None, pro_price: int | None,
-                    expires: str | None, redesign: bool, staff: bool) -> dict:
+                    expires: str | None, redesign: bool, staff: bool, holiday: str | None = None) -> dict:
     """The Q&A on the offer page (/b/<token>), for the owner deciding whether to buy (Nikko 2026-12-09: "answer
     right then and there ... how much the website costs, what comes with it, can they make changes").
     Every answer comes from the real settings (config + this page). Questions we have no settled answer for
@@ -189,8 +189,11 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     Refunds: none on websites (Nikko 2026-12-09: "there are no refunds, the amount of work ... is astronomical")."""
     p, full, sup = _money(price), _money(full_price), config.SUPPORT_EMAIL
     off = full_price - price
-    deal = f"{p} one time" + (f" ({_money(off)} off our {full} price, from our email" +
-                              (f", until {offer_until})" if offer_until else ")") if off > 0 else "")
+    if holiday and off > 0:  # 2026-12-11: the email price is the holiday price through Dec 31
+        deal = f"{p} one time, the holiday price through {holiday} ({full} after)"
+    else:
+        deal = f"{p} one time" + (f" ({_money(off)} off our {full} price, from our email" +
+                                  (f", until {offer_until})" if offer_until else ")") if off > 0 else "")
     pro = _money(pro_price) if pro_price else None
     person = f"Leave your email and question here and a person will email you back, or write to {sup}."
     ask = f"That's a good one for a person. {person}"
@@ -209,7 +212,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         inc.append("the 24/7 website assistant, which answers your customers and emails you their messages")
     inc.append("your check-up and a 30-day plan as a PDF")
     included = "It comes with " + "; ".join(inc) + ". " + no_monthly
-    changes = ("Yes. Before it goes live you check every detail and change anything you like. "
+    changes = ("Yes. Tell me 1 or 2 changes in the box at the top of this page and I'll update this preview before "
+               "you decide. Before it goes live you check every detail and change anything you like. "
                + ("After launch you get one free round of changes: a link in your confirmation email lets you change "
                   "the text, services or hours yourself, and the site updates right away. " if config.FREE_EDITS else "")
                + f"For more changes after that, email {sup}.")
@@ -223,8 +227,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         topics.append({"id": tid, "kw": _kw(*kw), "a": answer, "lead": lead, "link": link, "form": form})
 
     add("stop", ["not interested", "no thanks", "unsubscribe", "stop emailing", "dont email", "remove me", "leave me"],
-        "No problem. Tap \"Don't contact me again\" at the bottom of this page and we won't email you again.",
-        link=["Don't contact me again", f"/optout/{b['token']}"])
+        "No problem. Tap \"Delete this preview\" at the bottom of this page and we won't email you again.",
+        link=["Delete this preview", f"/optout/{b['token']}"])
     add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied", "final",
                    "guarantee", "risk"],
         "All sales are final, because we start building your site as soon as you pay. That's why you see the whole "

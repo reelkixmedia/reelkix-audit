@@ -7,7 +7,7 @@ import statistics
 import time
 from datetime import timedelta
 
-from . import assistant, clips, config, db, domains, emailer, local, outreach, video, youtube, sitepub
+from . import assistant, clips, config, db, domains, emailer, emailshots, local, outreach, replies, video, youtube, sitepub
 
 log = logging.getLogger("scheduler")
 
@@ -135,6 +135,9 @@ def _mark(name: str) -> None:
 TASKS = [
     ("daily_scan", timedelta(days=1), config.SCANNER_HOUR, None, outreach.daily_scan),
     # websites first (Nikko 2026-12-09): local pitches take the shared daily email cap before creator pitches
+    # 2026-12-11: replies first (a reply stops that business's emails), then their new-site pictures, then the sends
+    ("pitch_replies", timedelta(minutes=15), None, None, replies.run),
+    ("email_shots", timedelta(minutes=15), None, None, emailshots.run),
     ("local_send", timedelta(minutes=15), None, None, local.send_due),
     ("outreach_send", timedelta(minutes=15), None, None, outreach.send_due),
     ("creator_contact_backfill", timedelta(hours=1), None, None, outreach.creator_contact_backfill),

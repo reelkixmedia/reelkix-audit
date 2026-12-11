@@ -33,6 +33,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from creator_audit import config, db, local, tasks  # noqa: E402
 from creator_audit.app import app  # noqa: E402
 
+
+def _plain(raw: str) -> str:
+    """Headers + the decoded text part of an outbox email (quoted-printable splits words otherwise)."""
+    import email as _email
+    from email import policy as _policy
+    m = _email.message_from_string(raw, policy=_policy.default)
+    body = m.get_body(preferencelist=("plain",))
+    return f"Subject: {m['Subject']}\nFrom: {m['From']}\n\n" + (body.get_content() if body else "")
+
 AUTH = ("admin", "pw")
 
 
@@ -52,7 +61,9 @@ def test_local_flow():
 
     # preview + mock site
     r = c.get(f"/b/{b['token']}")
-    assert r.status_code == 200 and "listing check-up" in r.text and "No website is listed" in r.text
+    # 2026-12-11 page: their site first in a phone, one buy button, the change box, no score
+    assert r.status_code == 200 and "ready to go live" in r.text and f"/m/{b['token']}" in r.text
+    assert "Want a change first?" in r.text and "Delete this preview" in r.text and "/100" not in r.text
     assert r.headers["x-robots-tag"].startswith("noindex")
     m = c.get(f"/m/{b['token']}")
     assert "not affiliated with" in m.text and "noindex" in m.text and "<form" not in m.text, "mock must not take orders"
@@ -118,7 +129,8 @@ def test_local_flow():
     assert (local.local_hour("Los Angeles CA") - local.local_hour("New York NY")) % 24 == 21
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
     assert f"Reply-To: {config.SUPPORT_EMAIL}" in mail  # notify.reelkix.com has no inbox: replies must land somewhere
-    assert "Unsubscribe" in mail and "Website for " in mail and "no monthly fee" in mail and "/o/" not in mail
+    text = _plain(mail)
+    assert "List-Unsubscribe" in mail and "s new website" in text and "never a monthly fee" in text and "/o/" not in mail, text
     e = db.q1("SELECT * FROM emails WHERE business_id=?", (b2["id"],))
     assert e
 
@@ -281,10 +293,13 @@ def test_redesign_flow():
     config.LOCAL_SEND_HOURS = old_h
     assert res["sent"] >= 1, res
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
-    assert "New website for " in mail and "unsubscribe" in mail.lower() and "no monthly fee" in mail and "/o/" not in mail
-    # preview: website check-up first, then the redesign; mock = premium template with THEIR logo + photos
+    text = _plain(mail)
+    assert "s new website" in text and "unsubscribe" in text and "never a monthly fee" in text and "/o/" not in mail, text
+    assert "Google reviews at" in text or "came up on Google Maps" in text, text  # kind and true, never a grade
+    assert "/100" not in text and "fix" not in text.split("Nikko")[0].lower(), text
+    # preview: their new site first (2026-12-11), mock = premium template with THEIR logo + photos
     page = c.get(f"/b/{r['token']}").text
-    assert "Your website check-up" in page and "The redesign we built for you" in page
+    assert "built from your current site and Google listing" in page and "I already have a website" in page
     m = c.get(f"/m/{r['token']}").text
     assert "https://example.com/logo.png" in m and "https://example.com/a.jpg" in m and "Concept by" in m and "tel:" in m
     assert 'class="bar"' in m and "noindex" in m and "Family-owned" in m  # proof taken from their own site text
@@ -505,7 +520,7 @@ def test_engine_fixes_2026_12_08():
     body = mail.split("\n\n", 1)[1]
     assert "Subject: Re: " in mail and "ready to go live" in mail and "one free round of changes" in mail
     assert "Unsubscribe" in mail and f"/b/{b['token']}" in mail
-    words = len(body.split("Reelkix Websites")[0].split())
+    words = len(_plain(mail).split("\n\n", 1)[1].split("Not for you?")[0].split())
     assert words < 90, words
     row = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
     assert row["visit_followup_at"] and row["emails_sent"] == 2 and row["stage"] == "visited"
@@ -751,36 +766,46 @@ def test_price_with_web_address_2026_12_08():
         db.ex("UPDATE businesses SET emails_sent=0, offer_ends_at=NULL, stage='built', approved_at=NULL, expires_at=? "
               "WHERE id=?", (later, walkin["id"]))
 
-        # the first email starts the offer: $249, "$50 off our $299 price until <day>", web address set up for them
+        # 2026-12-11 (approved drafts): one real date for everyone during the holiday, Dec 31; no price in email 1
         local.send_emails()
         row = db.q1("SELECT * FROM businesses WHERE id=?", (new["id"],))
         assert row["emails_sent"] == 1 and row["offer_ends_at"], dict(row)
-        ends = db.parse_iso(row["offer_ends_at"])
-        assert timedelta(days=9) < ends - db.now() < timedelta(days=12)
-        day = local.offer_day(ends)
+        assert db.parse_iso(row["offer_ends_at"]) == local.holiday_ends()
         mail = mails(new["token"])[-1]
-        assert "$249" in mail and f"$50 off our $299 price until {day}" in mail and "set up for you" in mail, mail
-        assert "no monthly fee" in mail and "$749" not in mail
-        assert len(mail.split("\n\n", 1)[1].split("Reelkix Websites")[0].split()) < 85, mail
+        assert "P.S. It's on holiday pricing through December 31, and there's never a monthly fee." in mail, mail
+        assert "$249" not in mail and "$299" not in mail and "$749" not in mail, mail
+        assert "Reply with 1 or 2 changes" in mail and "Nikko\nI build websites for local businesses\nreelkix.com" in mail
+        assert len(mail.split("\n\n", 1)[1].split("Not for you?")[0].split()) < 100, mail
         # the grandfathered business got no new date: it keeps $249 with no end
         assert db.q1("SELECT offer_ends_at FROM businesses WHERE id=?", (old["id"],))["offer_ends_at"] is None
 
-        # preview: emailed -> $299 struck, $249, the end day; emailed before the offer -> $249, no end; walk-in -> $299
+        # preview: emailed -> holiday price card; emailed before the offer -> $249, no date; walk-in -> $299
         pg = c.get(f"/b/{new['token']}?staff=1").text
-        assert "<s>$299</s>" in pg and "$299</s> $249</button>" in pg and f"$50 off from our email, until {day}" in pg
-        assert "web address included" in pg and "Add a new .com" not in pg and "Website + web address" in pg
+        assert "Holiday price · through Dec 31" in pg and "<s>$299</s>" in pg and "Get my website · $249" in pg, pg
+        assert "Web address and setup included." in pg and "Add a new .com" not in pg
         pg = c.get(f"/b/{old['token']}?staff=1").text
-        assert "$299</s> $249</button>" in pg and "$50 off from our email</span>" in pg
+        assert "Get my website · $249" in pg and "<s>$299</s>" in pg and "Holiday price" not in pg
         pg = c.get(f"/b/{walkin['token']}?staff=1").text
-        assert "Get my website · $299" in pg and "off from our email" not in pg and "<s>" not in pg
+        assert "Get my website · $299" in pg and "<s>" not in pg and "Holiday price" not in pg
 
-        # a later email whose end day is under 2 days away moves it 3 days out (every date we write is honoured)
-        soon = dict(row, offer_ends_at=db.iso(db.now() + timedelta(hours=5)))
-        moved = local._offer_for_email(soon, False)["ends"]
-        assert timedelta(days=3) < moved - db.now() < timedelta(days=4, hours=12)
+        # email 2: the price with its reason and the real date; email 3: the real take-down day, then we stop
         d = local.live_details(row)
-        close = local._business_email(soon, d, local.preview_context(row, d), 2, local._offer_for_email(soon, False))[2]
-        assert f"Your $249 price ends {local.offer_day(moved)}" in close and "last email" in close
+        ctx = local.preview_context(row, d)
+        two = local._business_email(row, d, ctx, 1, local._offer_for_email(row, False))
+        assert two[0].startswith("Re: ") and "s new website" in two[0]
+        assert ("Because it's already built, it's $249 through December 31, our holiday price ($299 after), so it can "
+                "be live before the new year.") in two[2], two[2]
+        three = local._business_email(row, d, ctx, 2, local._offer_for_email(row, False))[2]
+        assert "If you want it, the holiday price holds until December 31." in three and "This is my last email about it." in three
+        assert "I'll take it down on " in three or "I'll take it down this week" in three
+        # after the holiday: no new deadlines; a date already given stands; nobody else gets a date
+        with mock.patch.object(config, "HOLIDAY_ENDS", db.iso(db.now() - timedelta(hours=1))):
+            assert local._offer_for_email(dict(row, offer_ends_at=None, emails_sent=0), True) is None
+            kept = db.now() + timedelta(days=2)
+            o = local._offer_for_email(dict(row, offer_ends_at=db.iso(kept)), False)
+            assert o and not o["holiday"] and abs((o["ends"] - kept).total_seconds()) < 2
+            ps = local._business_email(dict(row, emails_sent=0), d, ctx, 0, None)[2]
+            assert "P.S. There's never a monthly fee." in ps and "holiday" not in ps
         # gone by: the preview shows the full price again
         db.ex("UPDATE businesses SET offer_ends_at=? WHERE id=?", (db.iso(db.now() - timedelta(hours=1)), new["id"]))
         assert "Get my website · $299" in c.get(f"/b/{new['token']}?staff=1").text
@@ -798,8 +823,8 @@ def test_price_with_web_address_2026_12_08():
             r = c.post("/checkout", data={"tier": "website", "ref": new["token"]}, follow_redirects=False)
             assert r.status_code == 303 and r.headers["location"] == "https://pay"
             coupon, sess = made[0], made[1]
-            assert coupon["amount_off"] == 5000 and coupon["id"] == "reelkix_email_off_5000"
-            assert sess["discounts"] == [{"coupon": "reelkix_email_off_5000"}] and sess["metadata"]["off"] == "5000"
+            assert coupon["amount_off"] == 5000 and coupon["id"] == "reelkix_holiday_5000" and coupon["name"] == "Holiday price"
+            assert sess["discounts"] == [{"coupon": "reelkix_holiday_5000"}] and sess["metadata"]["off"] == "5000"
             assert sess["line_items"][0]["price_data"]["unit_amount"] == 29900
             assert "web address" in sess["line_items"][0]["price_data"]["product_data"]["description"]
             with mock.patch.object(stripe.Coupon, "create", side_effect=Exception("key can't write coupons")):
@@ -965,7 +990,7 @@ def test_website_assistant_2026_12_09():
     staff = _assist_data(c.get(f"/m/{b['token']}?staff=1").text)
     assert staff["mode"] == "staff" and staff["post"] == ""
     pv = c.get(f"/b/{b['token']}?staff=1").text
-    assert "Included: a website assistant" in pv and f"/m/{b['token']}?staff=1" in pv and "24/7 website assistant" in pv
+    assert f"/m/{b['token']}?staff=1" in pv and "24/7 website assistant" in pv  # the site in the phone + the sales Q&A
     # someone tries it on their preview: noted once, alert (and push) once, nothing typed is stored
     alerts = len(list(config.OUTBOX_DIR.glob("*alert*")))
     assert c.post(f"/m/{b['token']}/assistant", data={"kind": "q"}).json() == {"ok": True, "first": True}
@@ -1109,8 +1134,9 @@ def test_sales_qa_2026_12_09():
     d = local.live_details(b)
     first = local._pitch(b, d, local.preview_context(b, d), 0)[1]
     second = local._pitch(b, d, local.preview_context(b, d), 1)[1]
-    assert "Questions? That page answers them." in first
-    assert any(p.startswith("Questions about the price, changes or your web address?") for p in second)
+    # approved emails (2026-12-11): one link to the page, and a change is one reply away
+    assert sum(1 for p in first if p[0] == "link") == 1 and any("Reply with 1 or 2 changes" in str(p) for p in first)
+    assert any(p[0] == "link" and p[1] == "Make it yours:" for p in second)
     print("sales Q&A OK")
 
 
@@ -1172,6 +1198,124 @@ def test_held_about_and_queue_2026_12_10():
     print("held About + queue OK")
 
 
+def test_pitch_rewrite_2026_12_11():
+    """Approved 2026-12-11: Nikko as the sender (Zoho when its password is set, else Resend), follow-ups threaded,
+    the change box on the page + changes by reply (Zoho inbox), Nikko makes the change and sends the note, the last
+    email keeps the take-down day it names, pictures served from reelkix.com/i/."""
+    from datetime import timedelta
+    from email.message import EmailMessage
+    from unittest import mock
+    from creator_audit import emailer, emailshots, replies
+    c = TestClient(app)
+    bs = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('paid','optout','expired','skipped') "
+              "ORDER BY id LIMIT 3")
+    assert len(bs) == 3
+    b, other, third = bs
+    later = db.iso(db.now() + timedelta(days=20))
+    for i, x in enumerate(bs):
+        db.ex("UPDATE businesses SET contact_email=?, stage='contacted', emails_sent=1, expires_at=?, hold_reason=NULL, "
+              "replied_at=NULL, preview_json=NULL WHERE id=?", (f"pitch{i}@shop.test", later, x["id"]))
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+
+    # sender: Resend as Nikko until the Zoho password exists; then Zoho, at most PITCH_ZOHO_DAILY a day
+    assert local.pitch_sender() == ("Nikko at Reelkix <nikko@notify.reelkix.com>", None)
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"):
+        frm, smtp = local.pitch_sender()
+        assert frm == "Nikko at Reelkix <nikko@getreelkix.com>" and smtp["via"] == "zoho" and smtp["port"] == 587
+        with mock.patch.object(local, "_zoho_sent_today", return_value=config.PITCH_ZOHO_DAILY):
+            assert local.pitch_sender() is None
+    assert "Not for you? Reply \"no thanks\"" in emailer._footer_business_text("t") and "A one-time offer from" in emailer._footer_business_text("t")
+
+    # the first email's Message-ID threads the rest (our own domain, so the other engine leaves replies alone)
+    eid = emailer.send("outreach", b["contact_email"], f"{local._possessive('Shop')} new website", "<p>x</p>", "x",
+                       channel_id="place:" + b["place_id"], business=True, msgid_domain=config.PITCH_MSGID_DOMAIN)
+    db.update("emails", eid, {"business_id": b["id"]})
+    subj, mid = local._thread(b)
+    assert subj == "Shop's new website" and mid.endswith("@websites.reelkix.com>")
+
+    # pictures: a stable key per preview, JPEG in email 1, GIF in email 2, none in the last
+    key = emailshots.key_for(b["token"])
+    assert key == emailshots.key_for(b["token"]) and len(key) == 20 and b["token"] not in key
+    with mock.patch.object(config, "EMAIL_SHOTS", True):
+        pic = dict(b, shot_key=key)
+        assert local.shot_url(pic, 0).endswith(f"/i/{key}.jpg") and local.shot_url(pic, 1).endswith(".gif")
+        assert local.shot_url(pic, 2) is None and local.shot_url(dict(b, shot_key=None), 0) is None
+    assert local._tier(dict(b, site_json=None)) == 0
+    assert local._tier(dict(b, site_json=json.dumps({"checks": [{"key": "https", "passed": False}]}))) == 1
+    assert local._tier(dict(b, site_json=json.dumps({"checks": [{"key": "https", "passed": True}]}))) == 2
+
+    # the change box: saved, pushed to Nikko, the visitor sees a confirmation; bots and staff views save nothing
+    alerts = len(list(config.OUTBOX_DIR.glob("*alert*")))
+    r = c.post(f"/b/{b['token']}/change", data={"message": "Use our blue logo color please"},
+               headers={"Accept": "application/json"})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert c.post(f"/b/{b['token']}/change", data={"message": "spam", "website": "http://x"}).status_code in (200, 303)
+    assert c.post(f"/b/{b['token']}/change", data={"message": "just looking", "staff": "1"},
+                  follow_redirects=False).status_code == 303
+    rows = db.q("SELECT * FROM change_requests WHERE business_id=?", (b["id"],))
+    assert len(rows) == 1 and rows[0]["source"] == "page" and rows[0]["status"] == "new"
+    assert len(list(config.OUTBOX_DIR.glob("*alert*"))) == alerts + 1
+    assert "Change request" in sorted(config.OUTBOX_DIR.glob("*alert*"))[-1].read_text()
+    pg = c.get(f"/b/{b['token']}?staff=1&sent=1").text
+    assert "update your preview and email you when it" in pg
+    assert c.post("/b/nope/change", data={"message": "hi"}).status_code == 404
+
+    # Nikko makes the change in admin: the preview shows it at once, its pictures are made again
+    db.update("businesses", b["id"], {"shot_key": key, "shots_at": db.iso()})
+    ad = c.get("/admin/local/changes", auth=AUTH).text
+    assert "Use our blue logo color please" in ad and "Your change is in" in ad
+    assert "Change requests (1)" in c.get("/admin/local", auth=AUTH).text
+    r = c.post(f"/admin/local/changes/{b['id']}/save", auth=AUTH, follow_redirects=False,
+               data={"tagline": "Fresh nails, done right.", "blurb": "", "about": "", "services": "Gel\nAcrylic",
+                     "color": "#1e5ac8"})
+    assert r.status_code == 303
+    row = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    assert json.loads(row["preview_json"]) == {"tagline": "Fresh nails, done right.", "services": ["Gel", "Acrylic"],
+                                                "color": "#1e5ac8"} and row["shot_key"] is None
+    assert "Fresh nails, done right." in c.get(f"/m/{b['token']}?staff=1").text
+    # the note goes as a reply in their thread, from the pitch sender, and closes the request
+    r = c.post(f"/admin/local/changes/{b['id']}/send", auth=AUTH, follow_redirects=False,
+               data={"text": local.change_ready_text(row, {"name": "Shop"})})
+    assert r.status_code == 303
+    note = db.q1("SELECT * FROM emails WHERE business_id=? ORDER BY id DESC LIMIT 1", (b["id"],))
+    assert note["subject"] == "Re: Shop's new website" and note["kind"] == "outreach_followup"
+    raw = sorted(config.OUTBOX_DIR.glob("*outreach_followup*"))[-1].read_text()
+    assert f"In-Reply-To: {mid}" in raw and "Your change is in" in _plain(raw)
+    assert db.q1("SELECT status FROM change_requests WHERE business_id=?", (b["id"],))["status"] == "done"
+
+    # replies to our emails (read from the Zoho inbox): a person -> change request + emails stop; "no thanks" ->
+    # opt-out; robots ignored; replies to the other engine's emails left alone
+    def reply(frm, body, refs=None, **hdr):
+        m = EmailMessage()
+        m["From"], m["To"], m["Subject"] = frm, "nikko@getreelkix.com", "Re: Shop's new website"
+        m["Message-ID"] = f"<r{abs(hash((frm, body)))}@mail.test>"
+        if refs:
+            m["In-Reply-To"] = m["References"] = refs
+        for k, v in hdr.items():
+            m[k.replace("_", "-")] = v
+        m.set_content(body)
+        return m
+    assert replies.handle(reply("owner@elsewhere.test", "Can you put the menu first?\n\nOn Tue, Nikko wrote:\n> old",
+                                refs=mid)) == "change"
+    req = db.q1("SELECT * FROM change_requests WHERE business_id=? ORDER BY id DESC LIMIT 1", (b["id"],))
+    assert req["source"] == "reply" and req["message"] == "Can you put the menu first?"
+    assert db.q1("SELECT replied_at FROM businesses WHERE id=?", (b["id"],))["replied_at"]
+    assert replies.handle(reply("pitch0@shop.test", "I'm away until Monday", refs=mid, Auto_Submitted="auto-replied")) == "auto"
+    assert replies.handle(reply("pitch1@shop.test", "No thanks.")) == "optout"
+    assert db.q1("SELECT stage FROM businesses WHERE id=?", (other["id"],))["stage"] == "optout"
+    assert replies.handle(reply("pitch2@shop.test", "Sure, call me", refs="<abc@getreelkix.com>")) == "other"
+    assert replies.handle(reply("stranger@nowhere.test", "hello")) == "other"
+    assert replies.run() == {"skipped": "ZOHO_APP_PASSWORD not set (replies go to SUPPORT_EMAIL)"}
+
+    # the last email names the take-down day, so sending it doesn't move the day
+    exp = db.q1("SELECT expires_at FROM businesses WHERE id=?", (third["id"],))["expires_at"]
+    local._mark_contacted(db.q1("SELECT * FROM businesses WHERE id=?", (third["id"],)), "email", extend=False)
+    assert db.q1("SELECT expires_at FROM businesses WHERE id=?", (third["id"],))["expires_at"] == exp
+    local._mark_contacted(db.q1("SELECT * FROM businesses WHERE id=?", (third["id"],)), "email")
+    assert db.q1("SELECT expires_at FROM businesses WHERE id=?", (third["id"],))["expires_at"] != exp
+    print("pitch rewrite OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1186,4 +1330,5 @@ if __name__ == "__main__":
     test_website_assistant_2026_12_09()
     test_sales_qa_2026_12_09()
     test_held_about_and_queue_2026_12_10()
+    test_pitch_rewrite_2026_12_11()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

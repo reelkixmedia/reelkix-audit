@@ -1,94 +1,148 @@
-{% extends "base.html" %}
-{% block theme %}t-violet{% endblock %}
-{% block meta %}<meta name="robots" content="noindex,nofollow">{% endblock %}
-{% block title %}{{ d.name }} · {{ 'Free website redesign' if site else 'Free listing check-up' }}{% endblock %}
-{% block head %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ d.name }} · your new website (private preview)</title>
+<link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/favicon.svg" type="image/svg+xml">
+{#- 2026-12-11 (Nikko approved Website_Emails_and_Preview_DRAFT_v1): their site first, one buy button, a change box
+    before buying, plain answers. No score, no "things to fix", no Reelkix menu. -#}
 <style>
-.hero{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
-.ring{--v:0;width:140px;height:140px;border-radius:50%;flex:none;display:grid;place-items:center;
-background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
-.ring>div{width:110px;height:110px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center}
-.ring b{font-size:40px;line-height:1}
-.chk{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
-.chk .ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--ground);font-size:14px;font-weight:700}
-.ok{background:var(--good)}.no{background:var(--bad)}
-.fix{background:var(--soft);border-radius:10px;padding:8px 12px;margin-top:6px;font-size:15px}
-.frame{border:1px solid var(--line);border-radius:14px;overflow:hidden;height:560px;background:#fff}
-.frame iframe{width:100%;height:100%;border:0}
-.buy{position:sticky;bottom:12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 -8px 30px rgba(0,0,0,.45)}
-#ask .rka-panel{max-width:640px}
-.offer{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:10px;background:rgba(22,163,74,.15);color:#16a34a;font-size:13px;font-weight:700}
-@media (max-width:600px){.buy{padding:12px 14px;bottom:8px}.buy .muted{display:none}.buy form,.buy .btn{width:100%}.buy .offer{margin-top:4px;font-size:12px;padding:2px 8px}}
+:root{--ink:#1f2328;--muted:#59636e;--line:#e8ddd2;--accent:#c2541b;--good:#1a7f37;--accent-ink:#fff;--deep:#1d1a17;
+--soft:#f6f1ec;--ink-2:#3d434a;--ink-3:#7a828a;--shadow-lg:0 18px 40px rgba(40,30,20,.18);
+--body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#fbf8f5;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#1a5fb4}
+.pbar{background:#1d1a17;color:#f4ede6;font-size:13.5px;padding:9px 18px;display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
+.pbar b{color:#fff}
+.wrap{max-width:1080px;margin:0 auto}
+.phero{display:grid;grid-template-columns:400px 1fr;gap:38px;padding:32px 28px 18px;align-items:start}
+.phone{width:360px;max-width:100%;margin:0 auto;border:12px solid #18181b;border-radius:44px;overflow:hidden;height:720px;box-shadow:0 24px 50px rgba(60,40,20,.22);background:#fff}
+.phone iframe{width:100%;height:100%;border:0;display:block}
+.hint{text-align:center;color:var(--muted);font-size:13.5px;margin-top:10px}
+.kicker{color:var(--accent);font-weight:700;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
+.pside h1{font-family:Georgia,"Times New Roman",serif;font-size:34px;line-height:1.15;margin:4px 0 14px;font-weight:700}
+.pside ul{padding-left:0;list-style:none;margin:0 0 18px}
+.pside li{padding:5px 0 5px 26px;position:relative}
+.pside li:before{content:"✓";position:absolute;left:0;color:var(--good);font-weight:700}
+.price{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 14px}
+.price .big{font-size:32px;font-weight:800}
+.price s{color:#9a9a9a;font-weight:500;font-size:20px;margin-left:6px}
+.price .small{color:var(--muted);font-size:14px;display:block;margin-top:2px}
+.hol{display:inline-block;background:#fdecea;color:#a12d1a;font-weight:700;font-size:12.5px;border-radius:10px;padding:3px 10px;margin-bottom:6px}
+.btn{display:block;width:100%;text-align:center;background:var(--accent);color:#fff;font-family:inherit;font-weight:700;font-size:17px;line-height:1.2;padding:16px 18px;border-radius:12px;border:0;cursor:pointer;text-decoration:none;margin:0 0 12px}
+.btn:hover{filter:brightness(1.07)}
+.chg{background:#fff;border:1.5px dashed #d9cbbd;border-radius:12px;padding:14px 16px;font-size:15px;position:relative}
+.chg textarea,.chg input{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px 10px;font:inherit;font-size:15px;margin:8px 0 0;background:#fff;color:var(--ink)}
+.chg textarea{height:76px;resize:vertical}
+.chg .send{margin-top:10px;background:#1d1a17;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-family:inherit;font-weight:700;font-size:15px;cursor:pointer}
+#ask{max-width:760px}#ask .rka.inline .rka-panel{height:400px}
+.phero>div{min-width:0}
+.chg .done{color:var(--good);font-weight:600;margin:10px 0 0}
+.chg .err{color:#a12d1a;margin:10px 0 0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px}
+.linkbtn{background:none;border:0;padding:0;color:#1a5fb4;text-decoration:underline;font:inherit;cursor:pointer}
+.psec{padding:8px 28px 24px}
+.psec h2{font-size:19px;margin:10px 0 12px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:15px}
+.step b{display:block;font-size:16px;margin-bottom:4px}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 15px;margin:0 0 8px;font-size:15px}
+summary{font-weight:600;cursor:pointer}
+details p,details ul{margin:8px 0 2px}
+.fine{color:var(--muted);font-size:13.5px;padding:6px 28px 40px}
+.fine a{color:var(--muted)}
+.del{display:inline-block;margin-top:8px;border:1px solid #d9cbbd;border-radius:8px;padding:7px 12px;text-decoration:none;color:var(--ink)!important;background:#fff}
+@media (max-width:900px){.phero{grid-template-columns:1fr;padding:20px 16px 10px;gap:24px}.psec{padding:6px 16px 20px}.fine{padding:6px 16px 36px}
+.phone{height:620px}.steps{grid-template-columns:1fr}.pside h1{font-size:28px}}
 </style>
-{% endblock %}
-{% block logo %}<a class="logo" href="{{ cfg.SITE_URL }}/">REELKIX<small>Websites</small></a>{% endblock %}
-{% block body %}
-<span class="pill">{{ 'Free website redesign' if site else 'Free check-up' }} · private link</span>
-<h1>{{ d.name }}</h1>
-<p class="muted">{{ d.address }}</p>
-
-<div class="hero card">
-  <div class="ring" style="--v:{{ score }}"><div><div><b>{{ score }}</b><br><span class="muted">/ 100</span></div></div></div>
-  <div style="flex:1;min-width:240px">
-    <p style="margin-top:0">{% if site %}This is how {{ site.domain|replace('www.','') }} and your Google listing look to a new customer on a phone today.{% else %}This is how complete and convincing {{ d.name }} looks to someone finding you on Google today.{% endif %}
-    {% set fails = (insights|selectattr('passed','equalto',false)|list) + (site_fails or []) %}
-    {% if fails %}We found <b>{{ fails|length }}</b> thing{{ '' if fails|length==1 else 's' }} to fix{% if site %}: the redesign below already fixes the website ones{% endif %}.{% else %}Your listing is in great shape.{% endif %}</p>
-    <p class="muted" style="font-size:14px;margin-bottom:0">Better listings tend to earn more calls, clicks and direction requests. We can't promise a ranking — nobody honest can — but these are the basics Google and customers look for.</p>
+</head>
+<body>
+<div class="pbar"><span>Private preview of a new website for <b>{{ d.name }}</b>, built from {{ 'your current site and Google listing' if site else 'your Google listing' }}</span><span>Not public · only you have this link</span></div>
+<main class="wrap">
+<div class="phero">
+  <div>
+    <div class="phone"><iframe src="/m/{{ b.token }}?embed=1{{ '&staff=1' if staff else '' }}" title="The new website for {{ d.name }}"></iframe></div>
+    <div class="hint">Scroll the phone. <a href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" target="_blank">Open it full screen</a></div>
+  </div>
+  <div class="pside">
+    <div class="kicker">Your new website</div>
+    <h1>{{ d.name }}, ready to go live.</h1>
+    <ul>{% for x in bullets %}<li>{{ x }}</li>{% endfor %}</ul>
+    {% if gate == 'consult' %}
+    <a class="btn" href="/b/{{ b.token }}/consult">Book a free 15-minute call</a>
+    {% else %}
+    <div class="price">
+      {% if offer and offer.holiday %}<span class="hol">Holiday price · through {{ offer_short }}</span><br>
+      {% elif offer and offer_until %}<span class="hol">Your price · until {{ offer_until }}</span><br>{% endif %}
+      <span class="big">{{ price|money }}</span>{% if offer %}<s>{{ full_price|money }}</s>{% endif %}
+      <span class="small">One time. No monthly fee.{% if cfg.DOMAIN_INCLUDED %} Web address and setup included.{% endif %}<br>It's already built, so you're not paying for design hours.</span>
+    </div>
+    <form method="post" action="/checkout" id="buy"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
+    {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
+    Add a new .com for {{ d.name }}, bought and connected for you (+{{ domain_price|money }}, first year included)</label>{% endif %}
+    <button class="btn">Get my website · {{ price|money }}</button></form>
+    {% if pro_price %}<form method="post" action="/checkout" style="margin:-4px 0 12px;font-size:14.5px;color:var(--muted)"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">
+    <button class="linkbtn">Do it for me · {{ pro_price|money }}</button></form>{% endif %}
+    {% endif %}
+    <form class="chg" id="change" method="post" action="/b/{{ b.token }}/change">
+      <b>Want a change first? It's free.</b> Tell me 1 or 2 things and I'll update this preview before you decide.
+      <textarea name="message" maxlength="1500" required placeholder="{{ change_hint }}" aria-label="Your changes"></textarea>
+      {% if not b.contact_email %}<input type="email" name="email" placeholder="Your email, so I can tell you when it's ready" aria-label="Your email" required>{% endif %}
+      <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      {% if staff %}<input type="hidden" name="staff" value="1">{% endif %}
+      <button class="send">Send my changes</button>
+      {% if change_sent %}<p class="done" role="status">Got it. I'll update your preview and email you when it's ready.</p>{% endif %}
+      <p class="done" role="status" hidden data-done>Got it. I'll update your preview and email you when it's ready.</p>
+      <p class="err" role="alert" hidden data-err>That didn't send. Please try again in a minute, or just reply to my email.</p>
+    </form>
+    {% if assist %}<p style="font-size:14.5px;margin:12px 2px 0"><a href="#ask">Questions? Get answers here</a></p>{% endif %}
   </div>
 </div>
 
-{% if site %}<h2>Your website check-up</h2>
-<p class="muted">We read {{ site.domain|replace('www.','') }} the way a customer would. Site score: <b>{{ site.score }}/100</b>{% if site.load_s %} · loaded in {{ site.load_s }} s{% endif %}.</p>
-<div class="card">
-{% for i in site.checks|sort(attribute='passed') %}
-  <div class="chk"><span class="ic {{ 'ok' if i.passed else 'no' }}">{{ '✓' if i.passed else '!' }}</span>
-  <div><b>{{ i.label }}</b><div>{{ i.finding }}</div></div></div>
-{% endfor %}
-</div>
-{% endif %}
-<h2>Your {{ 'Google ' if site else '' }}listing check-up</h2>
-<div class="card">
-{% for i in insights %}
-  <div class="chk"><span class="ic {{ 'ok' if i.passed else 'no' }}">{{ '✓' if i.passed else '!' }}</span>
-  <div><b>{{ i.label }}</b><div>{{ i.finding }}</div>{% if i.fix %}<div class="fix"><b>Fix:</b> {{ i.fix }}</div>{% endif %}</div></div>
-{% endfor %}
-</div>
-
-<h2>{{ 'The redesign we built for you' if site else 'The website we built for you' }}</h2>
-<p class="muted">{% if site %}Your own name, services, logo and photos, rebuilt to load fast, work beautifully on phones and put your reviews and a tap-to-call button in front of every visitor.{% else %}A ready-to-go site with your name, hours, your Google rating, a tap-to-call button and directions. No photos of your business are used — you add your own.{% endif %}</p>
-<div class="frame"><iframe src="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" title="Website preview for {{ d.name }}" loading="lazy"></iframe></div>
-<p><a href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" target="_blank">Open the preview full screen →</a></p>
-{% if cfg.ASSISTANT_ENABLED %}<div class="card" style="display:flex;gap:16px;align-items:flex-start">
-  <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" style="flex:none;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>
-  <div><b>Included: a website assistant that answers your customers 24/7</b>
-  <p style="margin:6px 0 0">Tap <b>Ask us</b> in the corner of your site above and try it. It answers questions about your hours, services and location, day and night. When a customer leaves their name and number, it lands in your inbox right away, with a reminder if nobody has replied a few hours later.</p></div>
-</div>{% endif %}
-
-<div class="card buy" id="buy">
-  <div><b>Make this site yours</b><br><span class="muted" style="font-size:14px">
-  {% if gate == 'consult' %}Book a free 15-minute call and we'll set it up with you.{% else %}{% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }} one-time, no monthly fee{% if cfg.DOMAIN_INCLUDED %}, with your web address included and set up for you{% endif %}{% if cfg.ASSISTANT_ENABLED %}, plus the 24/7 website assistant{% endif %}. You confirm your details and it goes live right away{% if cfg.FREE_EDITS %}, with one free round of changes after launch{% endif %}.{% endif %}</span>
-  {% if offer and gate != 'consult' %}<br><span class="offer">{{ offer.cents|money }} off from our email{% if offer_until %}, until {{ offer_until }}{% endif %}</span>{% endif %}{% if assist %}<br><a href="#ask" style="font-size:14px">Questions? Get answers here</a>{% endif %}</div>
-  {% if gate == 'consult' %}<a class="btn" href="/b/{{ b.token }}/consult">Book a call</a>
-  {% else %}<form method="post" action="/checkout"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
-  {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
-  Add a new .com for {{ d.name }}, bought and connected for you (+{{ domain_price|money }}, first year included)</label>{% endif %}
-  <button class="btn">Get my website · {% if offer %}<s style="opacity:.55">{{ full_price|money }}</s> {% endif %}{{ price|money }}</button></form>{% endif %}
-</div>
 {% if gate != 'consult' %}
-<div class="grid2" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-top:14px">
-  <div class="card"><b>{{ 'Website + web address' if cfg.DOMAIN_INCLUDED else 'Do it yourself' }} · {% if offer %}<s>{{ full_price|money }}</s> {% endif %}{{ price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>This site with your own details, live in minutes</li>{% if cfg.FREE_EDITS %}<li>One free round of changes after launch, done online</li>{% endif %}{% if cfg.ASSISTANT_ENABLED %}<li>The 24/7 website assistant: answers customers and sends their messages to your inbox</li>{% endif %}<li>Your check-up and a 30-day plan as a PDF</li><li>{% if cfg.DOMAIN_INCLUDED %}Your web address set up for you: a new .com (first year included) or yours{% elif domain_price %}Use your own domain, or add a new .com at checkout (+{{ domain_price|money }}) and we connect it{% else %}Point your own domain at it{% endif %}</li></ul></div>
-  {% if pro_price %}<div class="card"><b>Done for you · {{ pro_price|money }}</b>
-    <ul style="margin:8px 0 0 18px;padding:0;font-size:15px"><li>We write the words and set up your photos</li><li>{{ 'Your web address set up: a new .com or yours' if cfg.DOMAIN_INCLUDED else 'We connect your domain' }}</li><li>We fix your Google profile: hours, photos, review link and QR code</li>{% if cfg.ASSISTANT_ENABLED %}<li>The 24/7 website assistant, set up for you</li>{% endif %}<li>Ready within {{ cfg.WEBSITE_PRO_DAYS }} business days, plus the PDF plan</li></ul>
-    <form method="post" action="/checkout" style="margin-top:12px"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">
-    <button class="btn ghost">Do it for me · {{ pro_price|money }}</button></form></div>{% endif %}
-</div>
+<section class="psec">
+  <h2>How it goes live (all online, no calls)</h2>
+  <div class="steps">
+    <div class="step"><b>1. Tap "Get my website"</b>Pay {{ price|money }} securely by card, through Stripe.</div>
+    <div class="step"><b>2. Pick your web address</b>{% if cfg.DOMAIN_INCLUDED %}A new .com we buy for you, or your current one. It's a short form.{% else %}Point your own web address at it. It's a short form.{% endif %}</div>
+    <div class="step"><b>3. It's live</b>Usually within minutes.{% if cfg.FREE_EDITS %} You get a link to make one round of changes.{% endif %}</div>
+  </div>
+</section>
 {% endif %}
-{% if assist %}<section id="ask" style="margin-top:30px;scroll-margin-top:16px">
-<h2>Questions? Get answers right away</h2>
-<p class="muted">Ask about the price, what's included, changes or your web address. Anything it can't answer goes to a person, who emails you back.</p>
-{% include "_assist.html" %}
+
+<section class="psec">
+  <h2>Questions</h2>
+  <details open><summary>Is this real? Who made it?</summary><p>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }} before reaching out, so you can see it before paying anything. You only pay through Stripe, here on reelkix.com, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></details>
+  <details><summary>Is there really no monthly fee?</summary><p>No monthly fee.</p></details>
+  {% if site %}<details><summary>I already have a website. What happens to it?</summary><p>The new site goes on your current address only when you say so. Until then nothing changes.</p></details>{% endif %}
+  <details><summary>Can I change things later?</summary><p>Yes.{% if cfg.FREE_EDITS %} You get one free round of changes after it's live, and{% else %} And{% endif %} you can ask for changes on this preview before you buy.</p></details>
+  {% if whats_new or listing_tips %}
+  <details><summary>{{ "What's new compared with your current site" if whats_new else "Free tips for your Google listing" }}</summary>
+    {% if whats_new %}<ul>{% for x in whats_new %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if whats_new and listing_tips %}<p><b>Free tips for your Google listing</b></p>{% endif %}
+    {% if listing_tips %}<ul>{% for x in listing_tips %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% endif %}
+</section>
+
+{% if assist %}<section class="psec" id="ask" style="scroll-margin-top:16px">
+  <h2>Questions? Get answers right away</h2>
+  <p style="color:var(--muted);margin-top:0">Ask about the price, what's included, changes or your web address. Anything it can't answer goes to a person, who emails you back.</p>
+  {% include "_assist.html" %}
 </section>{% endif %}
-<p class="muted" style="font-size:13px">Concept by {{ cfg.BRAND }}, not affiliated with {{ d.name }}. This preview expires on {{ (b.expires_at or '')[:10] }}.
-<a href="/optout/{{ b.token }}">Don't contact me again</a>.</p>
-{% endblock %}
+
+<p class="fine">A concept preview by {{ cfg.BRAND }}, not affiliated with or endorsed by {{ d.name }}. Hidden from search engines{% if take_down_day %}, and taken down {{ take_down_day }}{% endif %}.<br>
+<a class="del" href="/optout/{{ b.token }}">Not interested? Delete this preview</a></p>
+</main>
+<script>
+(function(){var f=document.getElementById('change');if(!f||!window.fetch)return;
+f.addEventListener('submit',function(e){e.preventDefault();var b=f.querySelector('.send'),ok=f.querySelector('[data-done]'),er=f.querySelector('[data-err]');
+b.disabled=true;er.hidden=true;fetch(f.action,{method:'POST',body:new FormData(f),headers:{'Accept':'application/json'}})
+.then(function(r){if(!r.ok)throw 0;ok.hidden=false;f.querySelector('textarea').value='';})
+.catch(function(){er.hidden=false;}).then(function(){b.disabled=false;});});})();
+</script>
+</body>
+</html>

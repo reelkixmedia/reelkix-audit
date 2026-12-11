@@ -154,7 +154,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 <body>
 {% macro icon(name, cls="ico") %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.icons[name] }}"/></svg>{% endmacro %}
 {% macro stars(n) %}<span class="stars" aria-label="{{ n }} out of 5 stars">{% for i in range(5) %}<svg viewBox="0 0 24 24"><path d="{{ c.icons['star'] }}" {% if n < i + 0.5 %}opacity=".25"{% endif %}/></svg>{% endfor %}</span>{% endmacro %}
-{% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Private preview.{% if preview_link %} <a href="{{ preview_link }}" target="_top">See the check-up &amp; make it yours →</a>{% endif %}</div>{% endif %}
+{% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Private preview.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
 
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="#">{% if c.logo %}<img src="{{ c.logo }}" alt="{{ c.name }}" onerror="this.remove()">{% endif %}<span>{{ c.name }}</span></a>

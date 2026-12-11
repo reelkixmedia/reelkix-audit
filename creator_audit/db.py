@@ -331,6 +331,34 @@ CREATE TABLE IF NOT EXISTS clip_leads (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS clip_leads_stage ON clip_leads(stage);
+
+-- Website pitch rewrite (2026-12-11) ------------------------------------
+-- Changes a business asked for on its preview, from the box on the page or by replying to our email
+CREATE TABLE IF NOT EXISTS change_requests (
+    id INTEGER PRIMARY KEY,
+    business_id INTEGER NOT NULL,
+    source TEXT NOT NULL,              -- page | reply
+    message TEXT NOT NULL,
+    from_email TEXT,
+    msg_id TEXT,                       -- the reply's Message-ID (replies only)
+    status TEXT NOT NULL DEFAULT 'new',  -- new | done
+    done_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS change_requests_biz ON change_requests(business_id);
+-- Replies already read from the pitch inbox (IMAP re-reads 14 days each pass)
+CREATE TABLE IF NOT EXISTS inbox_seen (
+    msg_id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+-- Pictures of their new site for the emails, hosted on the Cloudflare Pages project SHOTS_PAGES_PROJECT: every
+-- deployment lists all files by hash, so only the hashes are kept here (the bytes live on Cloudflare)
+CREATE TABLE IF NOT EXISTS shot_files (
+    path TEXT PRIMARY KEY,             -- /i/<key>.jpg | /i/<key>.gif
+    hash TEXT NOT NULL,
+    business_id INTEGER,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -371,7 +399,7 @@ class Row(dict):
 
 _INSERT_TABLE = re.compile(r"^\s*INSERT\s+(?:OR\s+IGNORE\s+)?INTO\s+(\w+)", re.I)
 _SUM = re.compile(r"\bSUM\(([^()]*)\)", re.I)
-NO_ID_TABLES = {"task_runs", "blobs", "api_calls"}
+NO_ID_TABLES = {"task_runs", "blobs", "api_calls", "inbox_seen", "shot_files"}
 
 
 def pg_sql(sql: str) -> str:
@@ -513,6 +541,13 @@ MIGRATIONS = [
     # 2026-12-09 website assistant
     "ALTER TABLE businesses ADD COLUMN assistant_tried_at TEXT",  # first use of the chat button on their preview
     "ALTER TABLE sites ADD COLUMN assistant INTEGER",  # NULL/1 = chat button on, 0 = switched off by the admin
+    # 2026-12-11 website pitch rewrite
+    "ALTER TABLE emails ADD COLUMN message_id TEXT",  # so follow-ups are real replies in the same thread
+    "ALTER TABLE emails ADD COLUMN via TEXT",  # zoho = sent from the shared Zoho mailbox (counts toward PITCH_ZOHO_DAILY)
+    "ALTER TABLE businesses ADD COLUMN preview_json TEXT",  # changes made to their preview on request (headline, colors...)
+    "ALTER TABLE businesses ADD COLUMN shot_key TEXT",  # their pictures: /i/<shot_key>.jpg (email 1) and .gif (email 2)
+    "ALTER TABLE businesses ADD COLUMN shots_at TEXT",  # when the pictures were made (or last tried)
+    "ALTER TABLE businesses ADD COLUMN replied_at TEXT",  # they answered one of our emails: the sequence stops
 ]
 
 

@@ -1,0 +1,132 @@
+"""Replies to the website pitches, read from the Zoho mailbox they are sent from (only when ZOHO_APP_PASSWORD is set).
+
+Nikko 2026-12-11: "a section in the email... if they want 1 or 2 changes right away". A form inside an email doesn't
+work (Outlook can't send it, Gmail warns), so email 1 says "reply with 1 or 2 changes". Here each reply becomes:
+  - "no thanks" / "stop" / "unsubscribe"  -> do-not-contact, preview taken down (what the footer promises)
+  - an out-of-office or other robot answer -> ignored (the emails continue)
+  - a bounce                               -> do-not-contact
+  - anything else a person wrote           -> a change request in /admin/local/changes + a phone push; their
+                                              email sequence stops (a reply ends it)
+The other outreach engine reads the same inbox: it leaves replies to our Message-IDs (@websites.reelkix.com) alone.
+Read-only IMAP (BODY.PEEK): nothing is marked read, moved or deleted. Logs and results carry counts only.
+"""
+from __future__ import annotations
+
+import email
+import email.policy
+import imaplib
+import logging
+import re
+from datetime import timedelta
+from email.utils import parseaddr
+
+from . import config, db, emailer, local
+
+log = logging.getLogger("replies")
+NO_THANKS = re.compile(r"^\W*(no,? thanks?|no thank you|not interested|unsubscribe|stop|remove( me| us)?|"
+                       r"please remove|take (me|us) off|do not (contact|email)|don'?t (contact|email))\b", re.I)
+AUTO_SUBJECT = re.compile(r"\b(out of (the )?office|automatic reply|auto(matic)?[- ]?reply|autoreply|away from|"
+                          r"vacation|on leave|delivery status|undeliver|returned mail|mail delivery)\b", re.I)
+
+
+def _text(msg) -> str:
+    """The new part of a reply: plain text, without the quoted email below it."""
+    part = msg.get_body(preferencelist=("plain", "html")) if msg.is_multipart() else msg
+    try:
+        raw = part.get_content() if part else ""
+    except Exception:  # noqa: BLE001
+        raw = ""
+    if part is not None and part.get_content_type() == "text/html":
+        raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
+        raw = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", raw)
+        raw = re.sub(r"<[^>]+>", " ", raw)
+    out = []
+    for line in raw.replace("\r", "").split("\n"):
+        s = line.strip()
+        if s.startswith(">") or re.match(r"^(On .{5,120} wrote:|-{2,} ?Original Message|From: .+@)", s):
+            break
+        out.append(line.rstrip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()[:1500]
+
+
+def _business_for(refs: str, sender: str):
+    ids = re.findall(r"<[^>]+>", refs or "")
+    ours = [i for i in ids if i.lower().endswith("@" + config.PITCH_MSGID_DOMAIN + ">")]
+    if ours:
+        marks = ",".join("?" * len(ours))
+        r = db.q1(f"SELECT business_id FROM emails WHERE message_id IN ({marks}) AND business_id IS NOT NULL "
+                  "ORDER BY id LIMIT 1", tuple(ours))
+        if r:
+            return db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
+    if ids and not ours:  # a reply to some other email (the other engine's): not ours to handle
+        return None
+    if sender:
+        return db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0 ORDER BY id DESC LIMIT 1",
+                     (sender,))
+    return None
+
+
+def handle(msg) -> str:
+    """What one incoming message was: optout | auto | bounce | change | other."""
+    sender = parseaddr(msg.get("From", ""))[1].lower()
+    subject = str(msg.get("Subject", ""))
+    refs = f"{msg.get('In-Reply-To', '')} {msg.get('References', '')}"
+    if sender.startswith(("mailer-daemon", "postmaster")) or re.search(r"delivery status|undeliver", subject, re.I):
+        body = str(msg)
+        hit = 0
+        for addr in set(a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", body)):
+            b = db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0", (addr,))
+            if b and not emailer.is_dnc(addr):
+                db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                      (addr, None, "hard bounce (Zoho)", db.iso()))
+                hit += 1
+        return "bounce" if hit else "other"
+    b = _business_for(refs, sender)
+    if not b:
+        return "other"
+    auto = (msg.get("Auto-Submitted", "no").lower() not in ("", "no") or msg.get("X-Autoreply")
+            or msg.get("X-Autorespond") or AUTO_SUBJECT.search(subject))
+    if auto:
+        return "auto"
+    text = _text(msg)
+    if NO_THANKS.search(text):
+        local.optout(b, "replied no thanks")
+        return "optout"
+    db.update("businesses", b["id"], {"replied_at": db.iso(), "updated_at": db.iso()})
+    local.add_change_request(b, "reply", text or "(empty reply)", from_email=sender,
+                             msg_id=str(msg.get("Message-ID", ""))[:300] or None)
+    return "change"
+
+
+def run(days: int = 14) -> dict:
+    if not config.ZOHO_APP_PASSWORD:
+        return {"skipped": "ZOHO_APP_PASSWORD not set (replies go to SUPPORT_EMAIL)"}
+    stats: dict[str, int] = {}
+    since = (db.now() - timedelta(days=days)).strftime("%d-%b-%Y")
+    conn = imaplib.IMAP4_SSL(config.ZOHO_IMAP_HOST, 993, timeout=30)
+    try:
+        conn.login(config.ZOHO_ADDR, config.ZOHO_APP_PASSWORD)
+        conn.select("INBOX", readonly=True)
+        _, data = conn.search(None, f'(SINCE "{since}")')
+        for num in (data[0] or b"").split():
+            _, hdr = conn.fetch(num, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            head = email.message_from_bytes(hdr[0][1] if hdr and isinstance(hdr[0], tuple) else b"")
+            mid = str(head.get("Message-ID", "")).strip()
+            if not mid or db.q1("SELECT 1 FROM inbox_seen WHERE msg_id=?", (mid[:300],)):
+                continue
+            _, full = conn.fetch(num, "(BODY.PEEK[])")
+            msg = email.message_from_bytes(full[0][1], policy=email.policy.default)
+            try:
+                kind = handle(msg)
+            except Exception as e:  # noqa: BLE001  one odd message never stops the rest
+                log.warning("reply not handled: %s", type(e).__name__)
+                kind = "error"
+            stats[kind] = stats.get(kind, 0) + 1
+            if kind != "error":
+                db.ex("INSERT OR IGNORE INTO inbox_seen (msg_id, created_at) VALUES (?,?)", (mid[:300], db.iso()))
+    finally:
+        try:
+            conn.logout()
+        except Exception:  # noqa: BLE001
+            pass
+    return stats

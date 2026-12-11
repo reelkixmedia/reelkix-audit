@@ -198,6 +198,8 @@ def site_content(b, d: dict, owner: dict | None = None) -> dict:
     """Everything the premium site template renders: live Google details + what their own site says
     (redesigns) + what the owner confirmed (paid sites). See copywriter.py for the research behind it."""
     site = json.loads(b["site_json"]) if b and b["site_json"] else None
+    if owner is None and b is not None and _col(b, "preview_json"):  # changes the owner asked for on their preview
+        owner = json.loads(b["preview_json"])
     pc = d.get("postal") or {}
     return copywriter.build(
         name=d["name"], theme_key=theme_for(d.get("type", ""), b["category"] if b else "")["key"],
@@ -620,12 +622,14 @@ def optout(b, reason: str = "opt-out link") -> None:
     db.update("businesses", b["id"], {"stage": "optout", "updated_at": db.iso()})
 
 
-def _mark_contacted(b, via: str) -> None:
+def _mark_contacted(b, via: str, extend: bool = True) -> None:
+    """extend=False: the email just sent named the take-down day, so the preview's expiry stays where it is."""
     prev = b["contacted_via"]
     both = "both" if prev and prev != via else via
+    exp = db.iso(db.now() + timedelta(days=config.MOCK_EXPIRY_DAYS)) if extend or not b["expires_at"] else b["expires_at"]
     db.ex("UPDATE businesses SET contacted_via=?, updated_at=?, expires_at=?, "
           "stage=CASE WHEN stage IN ('built','contact_found','approved') THEN 'contacted' ELSE stage END WHERE id=?",
-          (both, db.iso(), db.iso(db.now() + timedelta(days=config.MOCK_EXPIRY_DAYS)), b["id"]))
+          (both, db.iso(), exp, b["id"]))
 
 
 # ------------------------------------------------------------------ contacts (email)
@@ -712,13 +716,21 @@ def _h(s) -> str:
 
 
 # ------------------------------------------------------------------ emails
-# Pitch emails, rewritten 2026-12-05 from the first 102 sends (38% opened, 5% clicked, 0 sales) and the rulebook in
-# reports/Cold email reply tactics.md: 3-6 word subject with their name, under ~70 words, open with a fact about
-# THEM (never "I..."), one link, price up front as a one-time fee, one short question, no tracking pixel, and three
-# emails over ~8 days that each add something, ending with the real date the preview comes down.
+# 2026-12-11 rewrite. Nikko: "YOU BUILT IT... stop being spammy". The old pitch matched the "I found problems on your
+# website" scam on every point (brand sender, criticism opener, price + rolling deadline in email 1, a page that
+# opened with a grade). Research: reports/Cold email that shows the product.md. Nikko approved the drafts word for
+# word (email_preview_mockup_v1/Website_Emails_and_Preview_DRAFT_v1.html, Email_Signature_DRAFT_v1.html):
+#   email 1: from a person, "{name}'s new website", something true and good about them, their actual new site as a
+#            picture (linked), one link, "reply with 1 or 2 changes", the holiday as a P.S. No price, no deadline.
+#   email 2: a real reply in the thread, one verified free tip, the site scrolling as a GIF, $249 through Dec 31.
+#   email 3: keep it up or take it down on the real date, then we stop.
 _FIX_ORDER = ("mobile", "call", "speed", "cta", "reviews", "modern", "fresh", "headline", "local", "description",
               "schema", "share")
-SIGN = "Reelkix Websites"
+SIGN = "Nikko"
+SIGN_LINES = ["Nikko", "I build websites for local businesses", "reelkix.com"]
+_PEOPLE = {"food": "regulars", "beauty": "clients", "barber": "clients", "health": "patients"}
+# visible upgrade signals: these businesses go before modern working sites (research: "send first" tiers)
+_GAP_KEYS = {"https", "mobile", "fresh", "call", "modern"}
 
 
 def _top_fixes(fails: list[dict], n: int = 2) -> list[str]:
@@ -738,7 +750,7 @@ def _city(b) -> str:
 
 
 def _take_down(b) -> str:
-    """The real day the preview expires (previews are deleted after that), as 'Friday, January 9'."""
+    """The real day the preview expires (previews are deleted after that), as 'on Friday, January 9'."""
     try:
         t = db.parse_iso(b["expires_at"]) if b["expires_at"] else None
     except Exception:  # noqa: BLE001
@@ -768,45 +780,247 @@ def offer_day(t: datetime) -> str:
     return f"{t:%A, %B} {t.day}"
 
 
+def _short_day(t: datetime) -> str:
+    """'December 31' (the holiday line in the approved emails has no weekday)."""
+    t = t - timedelta(hours=8)
+    return f"{t:%B} {t.day}"
+
+
+def abbr_day(t: datetime) -> str:
+    """'Dec 31' (the price card on the approved preview page)."""
+    t = t - timedelta(hours=8)
+    return f"{t:%b} {t.day}"
+
+
+def holiday_ends() -> datetime:
+    return db.parse_iso(config.HOLIDAY_ENDS)
+
+
+def holiday_on() -> bool:
+    return bool(config.EMAIL_OFFER_CENTS) and db.now() < holiday_ends()
+
+
 def email_offer(b) -> dict | None:
-    """$50 off the website for a business we emailed (Nikko 2026-12-08): {"cents", "ends"}, ends None = no end.
-    Businesses first emailed before the offer existed were told $249 with no end date, so for them it never ends."""
+    """What a business we emailed pays: {"cents" off, "ends", "holiday"}; ends None = no end (emailed before the offer
+    existed, their emails said $249 with no date). None = the full price. Read at checkout and on the preview page."""
     if not config.EMAIL_OFFER_CENTS or not _col(b, "emails_sent") or _col(b, "paid_at"):
         return None
     ends = db.parse_iso(_col(b, "offer_ends_at"))
     if ends is None:
-        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None}
-    return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends} if ends > db.now() else None
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None, "holiday": False}
+    if ends <= db.now():
+        return None
+    return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends, "holiday": ends == holiday_ends()}
 
 
 def _offer_for_email(b, first: bool) -> dict | None:
-    """The offer an email about to go out states. The first email starts it (EMAIL_OFFER_DAYS); a later email whose
-    end day is under 2 days away (or gone) moves it 3 days out, so every date we put in an email is one we honour."""
+    """The offer an email about to go out states (and that send_emails stores, so checkout honours it). During the
+    holiday everyone gets the one real date, Dec 31; a business already told a later date keeps it. After the holiday
+    only what was already promised stands (no new rolling deadlines, ever)."""
     if not config.EMAIL_OFFER_CENTS:
         return None
-    if first:
-        return {"cents": config.EMAIL_OFFER_CENTS, "ends": _offer_end(config.EMAIL_OFFER_DAYS)}
-    ends = db.parse_iso(_col(b, "offer_ends_at"))
-    if ends is None:  # emailed before the offer existed: their $249 has no end date
-        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None}
-    if ends < db.now() + timedelta(days=2):
-        ends = _offer_end(3)
-    return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends}
+    stored = db.parse_iso(_col(b, "offer_ends_at"))
+    if not first and _col(b, "emails_sent") and stored is None:  # emailed before the offer existed: $249, no end
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": None, "holiday": False}
+    if holiday_on():
+        hol = holiday_ends()
+        ends = max(stored, hol) if stored else hol
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": ends, "holiday": ends == hol}
+    if stored and stored > db.now():
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": stored, "holiday": False}
+    return None
 
 
 def _price_now(offer: dict | None) -> int:
     return (config.PRICE_WEBSITE - (offer["cents"] if offer else 0)) // 100
 
 
-def _compose(paras: list[str], link: str) -> tuple[str, str]:
-    """Paragraphs -> (html, text). The paragraph that is exactly the link becomes a plain clickable link."""
-    html = "".join(f"<p><a href='{link}'>{link}</a></p>" if p == link else f"<p>{_h(p)}</p>" for p in paras)
-    return html.replace("'", '"'), "\n\n".join(paras)
+def _and(bits: list[str]) -> str:
+    return bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1] if bits else ""
+
+
+def _possessive(name: str) -> str:
+    return name + ("'" if name.endswith("s") else "'s")
+
+
+def subject_for(name: str) -> str:
+    return f"{_possessive(name)} new website"
+
+
+def _praise(d: dict, b, full: bool) -> tuple[int, float] | None:
+    """(reviews, rating) worth leading with: a real, good number from Google (full details only)."""
+    n, r = d.get("reviews") or 0, d.get("rating")
+    if full and r and n >= 10 and float(r) >= 4.0:
+        return n, float(r)
+    return None
+
+
+def _built_with(d: dict, every_screen: bool = True) -> str:
+    """The approved drafts: "...and one-tap calling on every screen" (has a site) / "...and one-tap calling" (none)."""
+    bits = []
+    if d.get("hours"):
+        bits.append("your hours")
+    if (d.get("reviews") or 0) >= 5 and d.get("rating"):
+        bits.append("your reviews")
+    if d.get("phone"):
+        bits.append("one-tap calling on every screen" if every_screen else "one-tap calling")
+    return _and(bits)
+
+
+def tip(b, d: dict, ctx: dict, full: bool = True) -> str | None:
+    """One verified finding from our scan, given as help they keep whether or not they buy (email 2). Only from what
+    the scan really saw; None when there's nothing true and useful to say (the line is left out)."""
+    site = ctx.get("site")
+    n, r = d.get("reviews") or 0, d.get("rating")
+    if site:
+        dom = (site.get("domain") or "your site").removeprefix("www.")
+        fails = {c["key"]: c for c in site.get("checks", []) if not c.get("passed")}
+        if "reviews" in fails and full and r and n >= 10 and float(r) >= 4.0:
+            return (f"your {n:,} Google reviews don't show anywhere on {dom}. Even one line like "
+                    f"\"{float(r):.1f} stars from {n:,} reviews\" next to your phone number helps people pick you.")
+        if "call" in fails:
+            return (f"there's no tap-to-call link on {dom}, so people on a phone have to copy your number by hand. "
+                    "Turning your number into a tap-to-call link is a quick fix in most site builders.")
+        if "https" in fails:
+            return (f"{dom} doesn't load over https, so browsers show a \"Not secure\" warning next to your address. "
+                    "Most hosting companies switch https on for free.")
+        m = re.search(r"says (\d{4})", (fails.get("fresh") or {}).get("finding", ""))
+        if m:
+            return (f"the footer on {dom} still says {m.group(1)}. Changing it to {db.now().year} takes a minute "
+                    "and shows customers the site is looked after.")
+        if "description" in fails:
+            return (f"Google shows random text from {dom} under your name in search results, because the site has "
+                    "no description set. Most site builders have an SEO description box: one sentence about what "
+                    "you do and where fixes it.")
+    if not full:  # name-level details only: we can't vouch for the listing, so no listing tip
+        return None
+    if not d.get("hours"):
+        return ("your Google listing has no opening hours, so Google can't show you as \"Open now\". Adding them in "
+                "your Google Business Profile takes two minutes.")
+    if not d.get("phone"):
+        return "your Google listing has no phone number, so people can't tap to call you from Google Maps."
+    photos = d.get("photos", PHOTO_TARGET)
+    if photos < 5:
+        return (f"your Google listing has {'no photos yet' if not photos else f'only {photos} photo' + ('s' if photos != 1 else '')}. "
+                "Adding a few of your work, storefront or team is free and makes the listing look more active.")
+    return None
+
+
+def _ps(offer: dict | None) -> str:
+    if offer and offer.get("holiday"):
+        return f"P.S. It's on holiday pricing through {_short_day(offer['ends'])}, and there's never a monthly fee."
+    return "P.S. There's never a monthly fee."
+
+
+def _covers() -> str:
+    bits = (["your web address", "setup"] if config.DOMAIN_INCLUDED else ["setup"]) + \
+        (["a round of changes"] if config.FREE_EDITS else [])
+    return _and(bits)
+
+
+def _price_line(offer: dict | None) -> str:
+    full = config.PRICE_WEBSITE // 100
+    price = _price_now(offer)
+    cover = f"That covers {_covers()}, with no monthly fee."
+    if offer and offer.get("holiday"):
+        return (f"Because it's already built, it's ${price} through {_short_day(offer['ends'])}, our holiday price "
+                f"(${full} after), so it can be live before the new year. {cover}")
+    if offer and offer.get("ends"):
+        return f"Because it's already built, it's ${price} until {offer_day(offer['ends'])} (${full} after). {cover}"
+    if offer:
+        return f"Because it's already built, it's ${price}. {cover}"
+    return f"Because it's already built, it's ${full}, one time. {cover}"
+
+
+def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bool = True,
+           shot: str | None = None, subject: str | None = None) -> tuple[str, list[tuple]]:
+    """(subject, blocks) for email `step` (0 first, 1 day ~4, 2 last). Blocks: ("p", text), ("link", intro, url,
+    after), ("img", src, alt), ("sig", lines). `shot` is the picture for this step (JPEG in email 1, GIF in email 2);
+    without one the text reads on its own. `subject` = the first email's subject, so follow-ups stay in its thread."""
+    link = config.link(f"/b/{b['token']}")
+    name = d["name"]
+    theme = theme_for(d.get("type", ""), b["category"] or "")["key"]
+    subject = subject or subject_for(name)
+    if step == 0:
+        with_ = _built_with(d, every_screen=bool(ctx.get("site")))
+        end = ":" if shot else "."
+        praise = _praise(d, b, full)
+        if ctx.get("site"):  # they have a website: something true and kind, never a grade
+            people = _PEOPLE.get(theme, "customers")
+            lead = (f"{praise[0]:,} Google reviews at {praise[1]:.1f} stars is a lot of happy {people}. "
+                    f"I built {name} a new phone-first website" if praise else
+                    f"{name} came up on Google Maps in {_city(b)}, so I built you a new phone-first website")
+            opener = lead + (f", with {with_}" if with_ else "") + end
+        else:  # no website on their Google listing
+            fact = (f"You have {praise[0]:,} Google reviews at {praise[1]:.1f} stars, but no website on your listing"
+                    if praise else f"{name} is on Google Maps, but there's no website on your listing")
+            opener = (f"{fact}, so people who find you on their phone have nothing to tap. So I built you one"
+                      + (f", with {with_}" if with_ else "") + end)
+        ask = ("Want something different, like your menu first or other colors? " if theme == "food" else
+               "Want something different? ") + "Reply with 1 or 2 changes and I'll make them before you decide anything."
+        blocks = [("p", f"Hi {name} team,"), ("p", opener)]
+        if shot:
+            blocks.append(("img", shot, f"Screenshot of the new website we built for {name}"))
+        blocks += [("link", "See the whole site (it's private to you):", link, ""), ("p", ask),
+                   ("sig", SIGN_LINES), ("p", _ps(offer))]
+        return subject, blocks
+    if step == 1:
+        blocks = [("p", "Hi again,")]
+        t = tip(b, d, ctx, full)
+        if t:
+            blocks.append(("p", f"One thing worth fixing whether or not you want the new site: {t}"))
+        if shot:
+            blocks += [("p", "Here's the whole new site the way a customer scrolls it on a phone:"),
+                       ("img", shot, f"The new {name} website scrolling on a phone")]
+        blocks += [("p", _price_line(offer)),
+                   ("link", "Make it yours:", link, "Or reply with a change and I'll do that first."),
+                   ("sig", [SIGN])]
+        return f"Re: {subject}", blocks
+    keep = f"If you want it, the holiday price holds until {_short_day(offer['ends'])}. " \
+        if offer and offer.get("holiday") else ""
+    blocks = [("p", "Hi,"),
+              ("p", f"Should I keep {_possessive(name)} new site up for you, or take it down? I'll take it down "
+                    f"{_take_down(b)} unless you'd like it."),
+              ("link", "", link, ""),
+              ("p", f"{keep}If not, no reply needed. This is my last email about it."), ("sig", [SIGN])]
+    return f"Re: {subject}", blocks
+
+
+def _compose(blocks: list, link: str | None = None) -> tuple[str, str]:
+    """Blocks -> (html, text). Pictures are plain <img> tags linking to the preview (no attachment, no tracking);
+    the text part reads the same without them."""
+    html, text = [], []
+    for blk in blocks:
+        if isinstance(blk, str):  # old callers: a plain paragraph, or the bare link
+            blk = ("link", "", blk, "") if blk == link else ("p", blk)
+        kind = blk[0]
+        if kind == "p":
+            html.append(f"<p>{_h(blk[1])}</p>")
+            text.append(blk[1])
+        elif kind == "link":
+            _, intro, url, after = blk
+            shown = url.replace("https://", "").replace("/go/#/", "/")
+            parts = ([_h(intro)] if intro else []) + [f'<a href="{url}">{_h(shown)}</a>'] + ([_h(after)] if after else [])
+            html.append("<p>" + "<br>".join(parts) + "</p>")
+            text.append("\n".join(([intro] if intro else []) + [url] + ([after] if after else [])))
+        elif kind == "img":
+            _, src, alt = blk
+            href = link or ""
+            width = 280 if src.endswith(".gif") else 560
+            img = (f'<img src="{src}" alt="{_h(alt)}" width="{width}" style="display:block;width:100%;'
+                   f'max-width:{width}px;height:auto;border:0;border-radius:6px">')
+            html.append(f'<p><a href="{href}">{img}</a></p>' if href else f"<p>{img}</p>")
+        elif kind == "sig":
+            lines = blk[1]
+            html.append('<p style="margin-top:18px;line-height:1.45"><b>' + _h(lines[0]) + "</b>"
+                        + "".join(f'<br><span style="color:#555">{_h(x)}</span>' for x in lines[1:]) + "</p>")
+            text.append("\n".join(lines))
+    return "".join(html), "\n\n".join(text)
 
 
 def _ask_line(short: bool = False) -> list[str]:
     """2026-12-09 (Nikko): the offer page has a Q&A that answers price / what's included / changes / web address on
-    the spot (assistant.sales_knowledge), so the emails point at it. An email can't run a chat itself."""
+    the spot (assistant.sales_knowledge). Not in the 2026-12-11 pitch emails (one link, a reply is the ask)."""
     if not config.ASSISTANT_ENABLED or config.LOCAL_GATE == "consult":
         return []
     return (["Questions? That page answers them."] if short else
@@ -814,72 +1028,17 @@ def _ask_line(short: bool = False) -> list[str]:
              "right away."])
 
 
-def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None) -> tuple[str, list[str]]:
-    """2026-12-08 (Nikko): the price includes their web address + our setup (DOMAIN_INCLUDED), and the emails carry
-    the $50-off email offer with its real end day: $299 list, $249 from our email."""
-    link = config.link(f"/b/{b['token']}")
-    name = d["name"]
-    price, pro, full = _price_now(offer), config.PRICE_WEBSITE_PRO // 100, config.PRICE_WEBSITE // 100
-    web = config.DOMAIN_INCLUDED
-    ends = offer["ends"] if offer else None
-    tail = f" (${offer['cents'] // 100} off our ${full} price until {offer_day(ends)})" if ends else ""
-    runs = f" The ${price} price runs until {offer_day(ends)}." if ends else ""
-    site = ctx.get("site")
-    if site:  # they have a website: one thing a phone visitor runs into, then the rebuilt version
-        domain = site.get("domain", "your website").removeprefix("www.")
-        subject = f"New website for {name}"
-        fixes = _top_fixes(ctx.get("site_fails") or [], 1)
-        fact = (f"Looked at {domain} on a phone: {_first_sentence(fixes[0])}" if fixes else
-                f"{domain} works, but it isn't built for the phones most of your customers use.")
-        steps = [
-            [f"Hi {name} team,", fact,
-             "So I rebuilt it with your own details: quick on phones, with a tap-to-call button on every screen. "
-             "It's private:", link,
-             (f"It's ${price} to put it live on {domain}, set up for you, no monthly fee{tail}. Worth a look?" if web else
-              f"${price} one time to put it live, no monthly fee, or ${pro} and we do all of it for you. Worth a look?"),
-             *_ask_line(short=True), SIGN],
-            ["Hi again,",
-             f"Quick add: the new version can go live on {domain}, your current address, so customers and Google find "
-             f"it in the same place.{' We set that up for you.' + runs if web else ''} Still here:", link,
-             *_ask_line(), SIGN],
-        ]
-    else:  # no website on their Google listing
-        r, n = d.get("rating"), d.get("reviews") or 0
-        subject = f"Website for {name}"
-        fact = (f"{name} has {n} Google review{'s' if n != 1 else ''} at {r} stars, but there's no website on the "
-                f"listing, so people checking you out on their phone have nothing to tap." if r and n >= 3 else
-                f"{name} is on Google Maps, but there's no website on the listing, so people checking you out on "
-                f"their phone have nothing to tap.")
-        steps = [
-            [f"Hi {name} team,", fact,
-             "So I made you one with your name, hours and phone number. It's private:", link,
-             (f"It's ${price} to put it live with your own .com, bought and set up for you, no monthly fee{tail}. "
-              "Worth a look?" if web else f"${price} one time to put it live, no monthly fee. Worth a look?"),
-             *_ask_line(short=True), SIGN],
-            ["Hi again,",
-             (f"Quick add: the ${price} includes your own web address, bought and set up for you, and there's "
-              f"nothing to pay each month.{runs.replace(f'The ${price} price', 'That price')} Still here:" if web else
-              f"Quick add: the site for {name} can go on your own web address, and after the ${price} there's nothing "
-              f"to pay each month. Still here:"), link, *_ask_line(), SIGN],
-        ]
-    steps.append(["Hi,", (f"Your ${price} price ends {offer_day(ends)}, and I'm taking the {name} preview down "
-                          f"{_take_down(b)}. Want it live before then?" if ends else
-                          f"I'm taking the {name} preview down {_take_down(b)}. Want it live before then?"), link,
-                  "This is my last email about it.", SIGN])
-    return (subject if step == 0 else f"Re: {subject}"), steps[min(step, 2)]
-
-
-def _business_email(b, d: dict, ctx: dict, step: int | bool = 0, offer: dict | None = None) -> tuple[str, str, str]:
+def _business_email(b, d: dict, ctx: dict, step: int | bool = 0, offer: dict | None = None, full: bool = True,
+                    shot: str | None = None, subject: str | None = None) -> tuple[str, str, str]:
     """(subject, html, text) for email `step` of the sequence: 0 first email, 1 day ~4, 2 close-out day ~8."""
-    step = int(step)
-    subject, paras = _pitch(b, d, ctx, step, offer)
-    html, text = _compose(paras, config.link(f"/b/{b['token']}"))
-    return subject, html, text
+    subj, blocks = _pitch(b, d, ctx, int(step), offer, full, shot, subject)
+    html, text = _compose(blocks, config.link(f"/b/{b['token']}"))
+    return subj, html, text
 
 
-def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None) -> tuple[str, str, str]:
-    """The one email a business gets after opening its preview (2026-12-08). Before this, a visit stopped every
-    email and nobody heard from us again. No calls: it says how the site goes live online, in under 70 words."""
+def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: str | None = None) -> tuple[str, str, str]:
+    """The one email a business gets after opening its preview (2026-12-08, wording approved then). Before this, a
+    visit stopped every email and nobody heard from us again. No calls: it says how the site goes live online."""
     link = config.link(f"/b/{b['token']}")
     name, price = d["name"], _price_now(offer)
     ends = offer["ends"] if offer else None
@@ -888,12 +1047,148 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None) -> tuple[st
     dom = ("Your web address is included: we buy a new .com for you or connect yours." if config.DOMAIN_INCLUDED else
            "Want a new web address too? Add it at checkout and we buy and connect it for you."
            if config.DOMAIN_SETUP_ENABLED else "It can go on your own web address too.")
-    paras = [f"Hi {name} team,",
-             f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
-             f"check your details, and it's live in minutes.{edit}", link,
-             f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?", *_ask_line(short=True), SIGN]
+    paras = [("p", f"Hi {name} team,"),
+             ("p", f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
+                   f"check your details, and it's live in minutes.{edit}"), ("link", "", link, ""),
+             ("p", f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?"),
+             ("sig", [SIGN])]
     html, text = _compose(paras, link)
-    return f"Re: {_pitch(b, d, ctx, 0)[0]}", html, text
+    return f"Re: {subject or subject_for(name)}", html, text
+
+
+# ------------------------------------------------------------------ change requests (page box or a reply)
+def change_hint(d: dict, b) -> str:
+    theme = theme_for(d.get("type", ""), (b["category"] if b else "") or "")["key"]
+    return ("e.g. Put the menu first, use our blue logo color" if theme == "food" else
+            "e.g. Use our blue logo color, change the headline")
+
+
+def add_change_request(b, source: str, text: str, from_email: str | None = None, msg_id: str | None = None) -> int:
+    """A business asked for a change before buying (Nikko 2026-12-11: "1 or 2 changes right away"). Saved for the
+    admin list, pushed to Nikko's phone; the email sequence stops (the next email is the "your change is in" note)."""
+    rid = db.insert("change_requests", {"business_id": b["id"], "source": source, "message": text[:1500],
+                                        "from_email": (from_email or "")[:200] or None, "msg_id": msg_id,
+                                        "status": "new", "created_at": db.iso()})
+    if from_email and not b["contact_email"]:  # a self-serve preview: now we know where to send "it's ready"
+        db.update("businesses", b["id"], {"contact_email": from_email.strip().lower(), "contact_source": "change box"})
+    name = b["category"] or "business"
+    staff = config.link(f"/b/{b['token']}?staff=1")
+    emailer.alert(f"Change request ({source}): {b['city']}", f"A business asked for a change on its preview:\n\n"
+                  f"{text[:1500]}\n\nPreview: {staff}\nMake it: {config.admin_link('/admin/local/changes')}",
+                  push=f"Change request from a {name} in {b['city']}", click=config.admin_link("/admin/local/changes"),
+                  priority="high", tags="pencil2",
+                  actions=[("Make the change", config.admin_link("/admin/local/changes")), ("See their preview", staff)])
+    return rid
+
+
+def save_preview_changes(b, fields: dict) -> None:
+    """Admin made the change: headline, intro, about, services (list) or color, kept per business and used by the
+    preview, its pictures (made again) and the paid site's setup form."""
+    cur = json.loads(_col(b, "preview_json") or "{}")
+    for k in ("tagline", "blurb", "about", "color"):
+        v = (fields.get(k) or "").strip()
+        if v:
+            cur[k] = v
+        else:
+            cur.pop(k, None)
+    svc = [x.strip() for x in (fields.get("services") or "").splitlines() if x.strip()][:12]
+    if svc:
+        cur["services"] = svc
+    else:
+        cur.pop("services", None)
+    if cur.get("color") and not re.fullmatch(r"#[0-9a-fA-F]{6}", cur["color"]):
+        cur.pop("color")
+    db.update("businesses", b["id"], {"preview_json": json.dumps(cur) if cur else None, "shot_key": None,
+                                      "shots_at": None, "updated_at": db.iso()})
+
+
+def change_ready_text(b, d: dict) -> str:
+    """The default "your change is in" note (Nikko edits it before it goes; from the research playbook)."""
+    offer = _offer_for_email(b, False)
+    link = config.link(f"/b/{b['token']}")
+    price = (f" If you'd like it live, it's ${_price_now(offer)} through {_short_day(offer['ends'])}, with your web "
+             "address and setup included and no monthly fee." if offer and offer.get("holiday") else
+             f" If you'd like it live, it's ${_price_now(offer)} one time, with your web address and setup included "
+             "and no monthly fee.")
+    return (f"Hi {d['name']} team,\n\nYour change is in: {link}\n\nYou can ask for one more tweak before "
+            f"deciding.{price}\n\nNikko")
+
+
+def send_change_ready(b, text: str, name: str) -> int:
+    """Send the note (a reply in their thread, from the pitch mailbox) and mark their requests done."""
+    sender = pitch_sender() or (f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None)
+    from_addr, smtp = sender
+    subj, mid = _thread(b)
+    paras = [x.strip() for x in text.replace("\r", "").split("\n\n") if x.strip()]
+    link = config.link(f"/b/{b['token']}")
+    blocks = []
+    for x in paras:
+        if link in x and x.strip() != link:
+            before, _, after = x.partition(link)
+            blocks.append(("link", before.strip(), link, after.strip()))
+        else:
+            blocks.append(("link", "", link, "") if x == link else ("p", x))
+    html, body = _compose(blocks, link)
+    eid = emailer.send("outreach_followup", b["contact_email"], f"Re: {subj or subject_for(name)}",
+                       html, body, channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,
+                       in_reply_to=mid, msgid_domain=config.PITCH_MSGID_DOMAIN)
+    db.update("emails", eid, {"business_id": b["id"]})
+    db.ex("UPDATE change_requests SET status='done', done_at=? WHERE business_id=? AND status='new'", (db.iso(), b["id"]))
+    db.ex("UPDATE businesses SET last_emailed_at=?, updated_at=? WHERE id=?", (db.iso(), db.iso(), b["id"]))
+    return eid
+
+
+# ------------------------------------------------------------------ who sends a pitch
+def _zoho_sent_today() -> int:
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    r = db.q1("SELECT COUNT(*) n FROM emails WHERE via='zoho' AND created_at>=? AND status IN ('sent','pending')",
+              (start,))
+    return r["n"] if r else 0
+
+
+def pitch_sender() -> tuple[str, dict | None] | None:
+    """(From, smtp) for the next website pitch: the Zoho mailbox as Nikko when its app password is set (at most
+    PITCH_ZOHO_DAILY a day; the other outreach engine uses the same mailbox), else Resend as Nikko.
+    None = Zoho's share for today is used up: no more pitches today."""
+    if config.ZOHO_APP_PASSWORD:
+        if _zoho_sent_today() >= config.PITCH_ZOHO_DAILY:
+            return None
+        return (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
+                {"host": config.ZOHO_SMTP_HOST, "port": 587, "user": config.ZOHO_ADDR,
+                 "password": config.ZOHO_APP_PASSWORD, "via": "zoho"})
+    return f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None
+
+
+def _thread(b) -> tuple[str | None, str | None]:
+    """(subject, Message-ID) of the first email this business got, so follow-ups are real replies in that thread."""
+    r = db.q1("SELECT subject, message_id FROM emails WHERE business_id=? AND status='sent' AND kind='outreach' "
+              "ORDER BY id LIMIT 1", (b["id"],))
+    if not r:
+        return None, None
+    subj = re.sub(r"^(re:\s*)+", "", r["subject"] or "", flags=re.I) or None
+    return subj, r["message_id"]
+
+
+def shot_url(b, step: int) -> str | None:
+    """The picture for this email, once it's live on reelkix.com/i/: a phone screenshot in email 1, the page
+    scrolling (GIF) in email 2, none after that (emailshots.py makes them before the send pass)."""
+    key = _col(b, "shot_key")
+    if not key or step > 1 or not config.EMAIL_SHOTS:
+        return None
+    return f"{config.BASE_URL}/i/{key}.{'jpg' if step == 0 else 'gif'}"
+
+
+def _tier(b) -> int:
+    """Send order for first emails (research tiers): no website first, then sites with a visible gap (no https, not
+    built for phones, an old year, no tap-to-call, old code), then modern working sites."""
+    raw = _col(b, "site_json")
+    if not raw:
+        return 0
+    try:
+        fails = {c["key"] for c in json.loads(raw).get("checks", []) if not c.get("passed")}
+    except Exception:  # noqa: BLE001
+        return 2
+    return 1 if fails & _GAP_KEYS else 2
 
 
 def send_emails(weekdays_only: bool = False) -> dict:
@@ -904,7 +1199,8 @@ def send_emails(weekdays_only: bool = False) -> dict:
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? AND last_emailed_at<=? "
-                  "AND first_visit_at IS NULL AND hold_reason IS NULL "
+                  "AND first_visit_at IS NULL AND hold_reason IS NULL AND replied_at IS NULL "
+                  "AND id NOT IN (SELECT business_id FROM change_requests) "
                   # businesses first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
                   "AND (emails_sent < 2 OR id IN (SELECT business_id FROM emails WHERE business_id IS NOT NULL "
                   "GROUP BY business_id HAVING MIN(created_at) >= ?))",
@@ -912,12 +1208,14 @@ def send_emails(weekdays_only: bool = False) -> dict:
     # 2026-12-08: businesses that opened their preview get one "how it goes live" email (they used to get nothing)
     visitors = db.q("SELECT * FROM businesses WHERE stage IN ('visited','consult') AND contact_email IS NOT NULL "
                     "AND emails_sent>=1 AND visit_followup_at IS NULL AND paid_at IS NULL AND hold_reason IS NULL "
+                    "AND replied_at IS NULL AND id NOT IN (SELECT business_id FROM change_requests) "
                     "AND first_visit_at<=? ORDER BY first_visit_at",
                     (db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)),)) \
         if config.LOCAL_VISITOR_FOLLOWUP else []
     res["visitor"] = 0
     # Warmest first (2026-12-10): with 100+ first emails waiting, a first-emails-first queue filled every pass, so no
     # follow-up went out after Dec 4 and no preview visitor ever got their note.
+    first = sorted(first, key=_tier)  # stable: no-site and visibly broken sites first, approved_at order within
     queue = [(b, "visitor") for b in visitors] + [(b, "follow") for b in follow] + [(b, "first") for b in first]
     for b, kind in queue:
         is_follow = kind == "follow"
@@ -952,12 +1250,19 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 hold(b, problems)
                 res["held"] += 1
                 continue
-        offer = _offer_for_email(b, kind == "first")  # the $50 off and its end day, as this email states it
+        sender = pitch_sender()
+        if sender is None:  # the Zoho mailbox's share for today is used: the rest wait for tomorrow
+            res["zoho_cap"] = True
+            break
+        from_addr, smtp = sender
+        offer = _offer_for_email(b, kind == "first")  # the holiday price and its real end day, as this email states it
+        thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)
         if kind == "visitor":
-            subject, html, text = _visitor_email(b, d, preview_context(b, d), offer)
+            subject, html, text = _visitor_email(b, d, preview_context(b, d), offer, thread_subject)
         else:
-            subject, html, text = _business_email(b, d, preview_context(b, d), b["emails_sent"] if is_follow else 0,
-                                                  offer)
+            step = b["emails_sent"] if is_follow else 0
+            subject, html, text = _business_email(b, d, preview_context(b, d), step, offer, full,
+                                                  shot_url(b, step), thread_subject)
         mail_kind = "outreach" if kind == "first" else "outreach_followup"  # visitor note = a follow-up (DNC, unsubscribe, cap)
         ends = offer["ends"] if offer else None
         mark = "UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=?" + \
@@ -967,7 +1272,8 @@ def send_emails(weekdays_only: bool = False) -> dict:
                      + [b["id"]])
         try:
             eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
-                               channel_id="place:" + b["place_id"], business=True)
+                               channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,
+                               in_reply_to=thread_id, msgid_domain=config.PITCH_MSGID_DOMAIN)
         except emailer.AlreadySent:   # it already went out once: record it, never send it again
             db.ex(mark, args)
             res["duplicate_blocked"] = res.get("duplicate_blocked", 0) + 1
@@ -980,7 +1286,8 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if kind == "visitor":
             res["visitor"] += 1
         else:
-            _mark_contacted(b, "email")
+            # the last email names the take-down day: keep that day (an email no longer pushes it back)
+            _mark_contacted(b, "email", extend=not (is_follow and b["emails_sent"] >= config.LOCAL_MAX_FOLLOWUPS))
             res["followups" if is_follow else "sent"] += 1
         room -= 1
     return res
