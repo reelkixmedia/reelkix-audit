@@ -1,0 +1,26 @@
+name: ads-find-now
+# Manual run of the spec-ad store finder (the same pass audit-cron runs every ~50 min). Finds and plans only:
+# no videos are made and no emails are sent. Public repo, so this log shows counts only.
+on:
+  workflow_dispatch: {}
+concurrency:
+  group: audit-cron
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m creator_audit ads-find
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TZ: America/New_York
+          BASE_URL: https://reelkix.com
+          SITE_URL: https://reelkix.com
+          WAKE_LINKS: "true"

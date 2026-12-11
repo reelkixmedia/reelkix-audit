@@ -140,17 +140,20 @@ def from_scan(site: dict | None) -> bool:
 
 
 # ------------------------------------------------------------------ discovery: Common Crawl
+_cc_why = ""  # why the index last failed (shown in the pass counts: status code or error name only)
+
+
 def _cc_get(params: dict, crawl: str, tries: int = 3) -> requests.Response | None:
+    global _cc_why
     for i in range(tries):
         try:
             r = requests.get(f"{CC_INDEX}/{crawl}-index", params=params, timeout=45,
                              headers={"User-Agent": sitecheck.UA})
-            if r.status_code == 200:
+            if r.status_code in (200, 404):  # 404 = no captures on this page
                 return r
-            if r.status_code == 404:  # no captures for this page
-                return r
-        except requests.RequestException:
-            pass
+            _cc_why = f"HTTP {r.status_code}"
+        except requests.RequestException as e:
+            _cc_why = type(e).__name__
         time.sleep(5 * (i + 1))
     return None
 
@@ -188,41 +191,52 @@ def cc_hosts(text: str) -> list[str]:
 
 
 def discover_cc(pages: int | None = None) -> dict:
-    """Read the next Common Crawl index pages of *.myshopify.com captures (newest crawl first, then older ones)."""
+    """Read the next Common Crawl index pages of *.myshopify.com captures (newest crawl first, then older ones).
+    A busy or odd answer stops the pass on the same page (never skips a crawl); the reason goes in the counts."""
     pages = config.ADS_CC_PAGES_PER_PASS if pages is None else pages
-    st = _state("cc_cursor") or {}
+    st = _state("cc_cursor2") or {}
     if not st.get("crawls"):
         try:
-            crawls = [c["id"] for c in requests.get(f"{CC_INDEX}/collinfo.json", timeout=30,
-                                                    headers={"User-Agent": sitecheck.UA}).json()]
-        except Exception:  # noqa: BLE001
-            return {"cc": "index unreachable"}
+            r = requests.get(f"{CC_INDEX}/collinfo.json", timeout=30, headers={"User-Agent": sitecheck.UA})
+            crawls = [c["id"] for c in r.json() if str(c.get("id", "")).startswith("CC-MAIN-")]
+        except Exception as e:  # noqa: BLE001
+            return {"cc": f"index unreachable ({type(e).__name__})"}
+        if not crawls:
+            return {"cc": f"index list empty (HTTP {r.status_code})"}
         st = {"crawls": crawls[:24], "i": 0, "page": 0, "pages": None}
     added = read = 0
+    why = ""
     for _ in range(pages):
         if st["i"] >= len(st["crawls"]):
-            break  # every crawl read: nothing new until the list is refreshed
+            why = "every crawl read"
+            break
         crawl = st["crawls"][st["i"]]
         if st.get("pages") is None:
             r = _cc_get({"url": "*.myshopify.com", "output": "json", "showNumPages": "true"}, crawl)
             if r is None:
+                why = f"index busy ({_cc_why})"
                 break
             try:
-                st["pages"] = int(r.json().get("pages", 0))
+                st["pages"] = int(r.json()["pages"]) if r.status_code == 200 else 0
             except Exception:  # noqa: BLE001
-                st["pages"] = 0
+                why = "index answered with something that isn't a page count"
+                break
         if st["page"] >= st["pages"]:
             st.update({"i": st["i"] + 1, "page": 0, "pages": None})
             continue
         r = _cc_get({"url": "*.myshopify.com", "output": "json", "page": str(st["page"]),
                      "fl": "url,redirect,status"}, crawl)
         if r is None:
-            break  # the index is busy: same page next pass
+            why = f"index busy ({_cc_why})"
+            break  # same page next pass
         read += 1
         added += sum(add_candidate(h, "commoncrawl") for h in cc_hosts(r.text))
         st["page"] += 1
-    _set_state("cc_cursor", st)
-    return {"cc_pages": read, "cc_added": added}
+    _set_state("cc_cursor2", st)
+    out = {"cc_pages": read, "cc_added": added}
+    if why:
+        out["cc"] = why
+    return out
 
 
 # ------------------------------------------------------------------ polite reading of one store
@@ -995,5 +1009,5 @@ def summary() -> dict:
     cands: dict[str, int] = {}
     for r in db.q("SELECT status, COUNT(*) AS n FROM ad_candidates GROUP BY status"):
         cands[r["status"]] = r["n"]
-    return {"stages": stages, "candidates": cands, "cc": _state("cc_cursor") or {}, "last": _state("last_find") or {},
+    return {"stages": stages, "candidates": cands, "cc": _state("cc_cursor2") or {}, "last": _state("last_find") or {},
             "render_cmd": bool(config.ADS_RENDER_CMD), "send": config.ADS_SEND, "price": config.ADS_PRICE_CENTS}
