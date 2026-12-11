@@ -130,3 +130,36 @@ def run(days: int = 14) -> dict:
         except Exception:  # noqa: BLE001
             pass
     return stats
+
+
+def check() -> dict:
+    """Go-live check for the pitch mailbox, sends nothing and reads nothing: logs in to Zoho SMTP (the sender) and
+    IMAP (the reply reader), counts the inbox. (python -m creator_audit zoho-check)"""
+    import smtplib
+    if not config.ZOHO_APP_PASSWORD:
+        return {"ok": False, "why": "ZOHO_APP_PASSWORD not set"}
+    out = {"smtp": False, "imap": False}
+    try:
+        with smtplib.SMTP(config.ZOHO_SMTP_HOST, 587, timeout=30) as s:
+            s.starttls()
+            s.login(config.ZOHO_ADDR, config.ZOHO_APP_PASSWORD)
+            out["smtp"] = True
+    except Exception as e:  # noqa: BLE001
+        out["smtp_error"] = type(e).__name__
+    try:
+        conn = imaplib.IMAP4_SSL(config.ZOHO_IMAP_HOST, 993, timeout=30)
+        try:
+            conn.login(config.ZOHO_ADDR, config.ZOHO_APP_PASSWORD)
+            _, data = conn.select("INBOX", readonly=True)
+            out["imap"], out["inbox_messages"] = True, int((data or [b"0"])[0] or 0)
+        finally:
+            try:
+                conn.logout()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as e:  # noqa: BLE001
+        out["imap_error"] = type(e).__name__
+    from . import local
+    out["sent_today_via_zoho"] = local._zoho_sent_today()
+    out["ok"] = out["smtp"] and out["imap"]
+    return out
