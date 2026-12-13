@@ -75,3 +75,35 @@ for r in held:
         reasons[p] = reasons.get(p, 0) + 1
 for p, n in sorted(reasons.items(), key=lambda x: -x[1]):
     print(f"  {n} x {p}")
+
+# 2026-12-13: why a pass sends no first email - the send queue, counted the way local.send_emails sees it
+from datetime import timedelta  # noqa: E402
+
+from creator_audit import config, emailer, local  # noqa: E402
+
+first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
+             "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL")
+print(f"\n== First-email queue: {len(first)} waiting")
+zones: dict = {}
+for b in first:
+    k = f"utc{local._utc_offset(b['city'])}"
+    z = zones.setdefault(k, {"n": 0, "expired": 0, "dnc": 0})
+    z["n"] += 1
+    z["expired"] += bool(local.is_expired(b))
+    z["dnc"] += bool(emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]))
+for k, z in sorted(zones.items()):
+    print(f"  zone={k} | n={z['n']} | expired={z['expired']} | do_not_contact={z['dnc']}")
+show("Approved but never emailed, by what is missing", "SELECT stage, contact_email IS NULL no_email, "
+     "approved_at IS NULL no_approved_at, hold_reason IS NOT NULL held, COUNT(*) n FROM businesses "
+     "WHERE stage IN ('approved','contacted') AND emails_sent=0 GROUP BY 1,2,3,4 ORDER BY n DESC")
+cutoff = db.iso(db.now() - timedelta(days=config.LOCAL_FOLLOWUP_DAYS))
+show("Follow-ups due now", "SELECT emails_sent, COUNT(*) n FROM businesses WHERE stage='contacted' AND emails_sent "
+     "BETWEEN 1 AND ? AND last_emailed_at<=? AND first_visit_at IS NULL AND hold_reason IS NULL AND replied_at IS NULL "
+     "GROUP BY emails_sent", (config.LOCAL_MAX_FOLLOWUPS, cutoff))
+show("Website pitch emails by day and sender", "SELECT substr(created_at,1,10) d, kind, COALESCE(via,'resend') via, "
+     "COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND created_at>=? GROUP BY 1,2,3 ORDER BY 1",
+     (db.iso(db.now() - timedelta(days=8)),))
+show("All outreach-cap sends by day (creators + websites share the cap)", "SELECT substr(created_at,1,10) d, "
+     "SUM(business_id IS NOT NULL) websites, SUM(business_id IS NULL) creators, COUNT(*) n FROM emails "
+     "WHERE kind IN ('outreach','outreach_followup') AND status='sent' AND created_at>=? GROUP BY 1 ORDER BY 1",
+     (db.iso(db.now() - timedelta(days=8)),))
