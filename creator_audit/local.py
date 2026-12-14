@@ -1732,7 +1732,7 @@ _SEEN_HABITS = ["Once a month: post a Google update (an offer, a new service or 
                 "Every quarter: check your hours, phone and photos on Google are still right."]
 
 
-def seen_plan(theme: str, insights_list: list[dict]) -> dict:
+def seen_plan(theme: str, insights_list: list[dict], b=None, d: dict | None = None, site: dict | None = None) -> dict:
     """The 1-page plan: where they stand (their own checks), what exposure helps their kind of business, and their
     top 3 priorities in order (their failed checks first, then the trade's own channels)."""
     why, channels = _SEEN.get(theme) or _SEEN["default"]
@@ -1740,7 +1740,12 @@ def seen_plan(theme: str, insights_list: list[dict]) -> dict:
              for i in insights_list][:6]
     prio = [_SEEN_FIX[i["label"]] for i in insights_list if not i["passed"] and i["label"] in _SEEN_FIX]
     prio += [c for c in channels if c not in prio]
-    return {"why": why, "channels": channels, "stand": stand, "priorities": prio[:3], "habits": _SEEN_HABITS}
+    plan = {"why": why, "channels": channels, "stand": stand, "priorities": prio[:3], "habits": _SEEN_HABITS,
+            "noticed": [], "where": ""}
+    if b is not None or d:  # 2026-12-14: written for them: reviews, hours, old site, socials, their area (seenplan.py)
+        from . import seenplan
+        plan = seenplan.build(theme, insights_list, b, d, site, plan)
+    return plan
 
 
 # ------------------------------------------------------------------ 30-day plan (paid website buyers)

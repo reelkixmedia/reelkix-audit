@@ -1656,6 +1656,55 @@ def test_price_test_2027_01():
     print("price test 2027-01 OK")
 
 
+def test_seen_plan_for_them_2026_12_14():
+    """Nikko 2026-12-14: the buyer's 1-page plan is written for THEM: their old website, their area's busy season,
+    what their reviews praise and complain about, who their customers are, how fresh the reviews are, their hours and
+    their social pages; the priorities follow from that, and it always fits one page."""
+    from creator_audit import bizpdf, seenplan
+    hours = ["Monday: 7:00\u202fAM\u2009\u2013\u20096:00\u202fPM", "Saturday: 8:00\u202fAM\u2009\u2013\u20092:00\u202fPM",
+             "Sunday: Closed"]
+    b = {"id": 1, "category": "roofing contractor", "city": "Tampa FL", "kind": "redesign",
+         "facebook_url": "https://facebook.com/x", "instagram_url": None, "site_json": None}
+    d = {"name": "Summit Peak Roofing", "rating": 4.6, "reviews": 87, "hours": hours, "photos": 6, "phone": "(813) 555-0142",
+         "website": "https://summit.test", "type": "roofing_contractor", "type_label": "Roofing contractor",
+         "review_quotes": [
+             {"text": "Fair price and they cleaned up everything after the storm at my mom's house.", "rating": 5, "when": "2 months ago"},
+             {"text": "Honest quote, fair price, friendly crew.", "rating": 5, "when": "3 months ago"},
+             {"text": "Fixed a leak fast. Friendly guys.", "rating": 5, "when": "5 months ago"},
+             {"text": "Had to wait two weeks and they never called back.", "rating": 2, "when": "4 months ago"}]}
+    site = {"domain": "summit.test", "services": ["Roof repair"], "socials": {},
+            "checks": [{"key": "mobile", "passed": False}, {"key": "call", "passed": False}]}
+    sc, ch = local.run_checks(d, None)
+    ins = [i for i in local.insights(d, ch, "roofing contractor", "Tampa") if i["label"] != "Website"]
+    plan = local.seen_plan("trades", ins, b, d, site)
+    noticed = dict(plan["noticed"])
+    assert "summit.test was hard to use on a phone and had no tap-to-call button" in noticed["Your old website"]
+    assert "Hurricane season" in noticed["Your area"] and "Tampa, Florida" in noticed["Your area"]
+    assert "fair prices" in noticed["What customers say"] and "not calling back" in noticed["What to watch"]
+    assert "We found your Facebook page" in noticed["Social media"]
+    assert plan["priorities"][0][0] == "Point everything at your new site"
+    assert any(t == "Answer the complaints, then fix the cause" for t, _ in plan["priorities"])
+    # a salon with no website, a low rating, old reviews and no Instagram, somewhere without a state-specific season
+    b2 = dict(b, category="nail salon", city="Minneapolis MN", kind="no_website", facebook_url=None)
+    d2 = dict(d, name="Lily Nails", rating=3.3, type="nail_salon", type_label="Nail salon", website=None,
+              review_quotes=[{"text": "Waited 40 minutes and the staff was rude.", "rating": 2, "when": "a year ago"},
+                             {"text": "So friendly and kind with my daughter.", "rating": 5, "when": "a year ago"}])
+    sc, ch = local.run_checks(d2, None)
+    plan2 = local.seen_plan("beauty", local.insights(d2, ch, "nail salon", "Minneapolis"), b2, d2, None)
+    n2 = dict(plan2["noticed"])
+    assert "had no website" in n2["Online until now"] and "Your area" not in n2
+    assert "a year ago" in n2["Review freshness"] and "families" in n2["Who your customers are"]
+    assert "We didn't find an Instagram page" in n2["Social media"]
+    assert [t for t, _ in plan2["priorities"]][:2] == ["Put your new website everywhere", "Answer the complaints, then fix the cause"]
+    assert seenplan.where("St. Petersburg FL") == ("St. Petersburg", "FL")
+    assert seenplan._age_months("a year ago") == 12 and seenplan._age_months("3 weeks ago") == 0
+    for pl, nm in ((plan, "Summit Peak Roofing"), (plan2, "Lily Nails")):
+        pdf = bizpdf.render(nm, "1 Main St", pl, "https://reelkix.com/s/x", False, "roofing contractor")
+        assert pdf.count(b"/Type /Page") - pdf.count(b"/Type /Pages") == 1
+        assert bizpdf.fits(nm, "1 Main St", pl, "https://reelkix.com/s/x", False)
+    print("seen plan for them 2026-12-14 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1676,4 +1725,5 @@ if __name__ == "__main__":
     test_plain_terms_2026_12_14()
     test_need_first_2026_12_14()
     test_price_test_2027_01()
+    test_seen_plan_for_them_2026_12_14()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

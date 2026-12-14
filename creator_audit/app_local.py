@@ -522,7 +522,7 @@ def business_pdf(tok: str):
     url = config.link(f"/s/{site['slug']}") if site and site["status"] == "live" else None
     from . import bizpdf
     theme = local.theme_for(d.get("type", ""), b["category"] or "")["key"]
-    data = bizpdf.render(d["name"], d.get("address") or "", local.seen_plan(theme, ctx["insights"]), url,
+    data = bizpdf.render(d["name"], d.get("address") or "", local.seen_plan(theme, ctx["insights"], b, d, ctx.get("site")), url,
                          order["tier"] == "website_pro", (d.get("type_label") or b["category"] or "").lower())
     fname = re.sub(r"[^A-Za-z0-9]+", "-", d["name"]).strip("-")[:40] or "check-up"
     return Response(data, media_type="application/pdf",
