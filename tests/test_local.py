@@ -1543,7 +1543,7 @@ def test_plain_terms_2026_12_14():
     assert len(plan["priorities"]) == 3 and plan["priorities"][0][0] == "Put your new website everywhere"
     assert any("Nextdoor" in how for _, how in plan["channels"])
     pdf = bizpdf.render("Summit Peak Roofing", "Denver", plan, "https://reelkix.com/s/x", False, "roofing contractor")
-    assert pdf[:4] == b"%PDF" and len(re.findall(rb"/Type /Page(?!s)", pdf)) == 1, "the plan must fit on one page"
+    assert pdf[:4] == b"%PDF" and pdf.count(b"/Type /Page") - pdf.count(b"/Type /Pages") == 1, "the plan must fit on one page"
     # 30 days before a paid year ends, Nikko gets one alert per site
     db.insert("sites", {"slug": "year-test", "status": "live", "created_at": db.iso(),
                         "live_at": db.iso(db.now() - __import__("datetime").timedelta(days=340))})
