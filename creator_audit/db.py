@@ -314,7 +314,7 @@ CREATE TABLE IF NOT EXISTS clip_leads (
     priority INTEGER NOT NULL DEFAULT 0,
     episode_title TEXT,
     episode_url TEXT,
-    stage TEXT NOT NULL DEFAULT 'new', -- new | sampling | samples_ready | approved | emailed | replied | won | lost | skipped | unsubscribed
+    stage TEXT NOT NULL DEFAULT 'new', -- new | sampling | samples_ready | approved | emailed | replied | won | lost | skipped | unsubscribed | bounced
     reason TEXT,
     page_url TEXT,
     page_expires TEXT,

@@ -29,12 +29,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -r requirements.txt -r requirements-video.txt
       - name: tests (SQLite)
-        run: python tests/test_e2e.py && python tests/test_local.py
+        run: python tests/test_e2e.py && python tests/test_local.py && python tests/test_resend_events.py
       - name: tests (Postgres 16)
         run: |
-          python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local')]"
+          python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local','t_resend')]"
           TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_e2e python tests/test_e2e.py
           TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_local python tests/test_local.py
+          TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_resend python tests/test_resend_events.py
       - uses: actions/cache@v4
         with:
           path: ~/.cache/kokoro

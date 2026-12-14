@@ -7,7 +7,8 @@ Flow (one row per show in clip_leads):
   samples_ready  -> waiting for Nikko: watch the clips, edit the email, Approve or Skip
   approved       -> sent automatically on weekdays in business hours (CLIP_SEND_TZ), daily cap
   emailed        -> follow-ups on CLIP_FOLLOWUP_DAYS unless they reply or unsubscribe
-  replied | won | lost | skipped | unsubscribed -> closed (no more email)
+  replied | won | lost | skipped | unsubscribed | bounced -> closed (no more email; bounced = Resend said the
+                 address bounced or was marked as spam, resend_events.py)
 
 The PC worker talks to /api/clips/* with the X-Worker-Key header (VIDEO_WORKER_KEY).
 """
@@ -31,7 +32,7 @@ BOARD = [  # (tab key, label, stages)
     ("queued", "Approved, sending soon", ("approved",)),
     ("pitched", "Pitched", ("emailed",)),
     ("replied", "Replied", ("replied", "won")),
-    ("closed", "Closed", ("lost", "skipped", "unsubscribed")),
+    ("closed", "Closed", ("lost", "skipped", "unsubscribed", "bounced")),
 ]
 OPEN = ("new", "sampling", "samples_ready", "approved", "emailed")
 STALE_CLAIM = timedelta(hours=4)

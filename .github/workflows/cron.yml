@@ -79,6 +79,9 @@ jobs:
           SMTP_PORT: "2587"
           SMTP_USER: resend
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          # 2026-12-13: full-access Resend key (same one the Recovery Engine uses) to read bounces / spam marks each pass
+          # (resend_events.py). Without it that step is skipped; the 12-07 webhook still catches new bounces.
+          RESEND_READ_API_KEY: ${{ secrets.RESEND_READ_API_KEY }}
           MAIL_FROM: Reelkix Audits <audits@notify.reelkix.com>
           OUTREACH_FROM: Reelkix <hello@notify.reelkix.com>
           OUTREACH_DAILY_SEND_LIMIT: "50"  # websites take it first (tasks.py); Resend free plan allows 100/day in all

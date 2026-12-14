@@ -111,6 +111,11 @@ STRIPE_WEBHOOK_SECRET = _s("STRIPE_WEBHOOK_SECRET")
 # Resend webhook (email.bounced / email.complained) signing secret, "whsec_...": hard bounces and spam
 # complaints go on the do-not-contact list so no follow-up ever goes to them again
 RESEND_WEBHOOK_SECRET = _s("RESEND_WEBHOOK_SECRET")
+# 2026-12-13: every pass also reads Resend's sent-email list (resend_events.py) with RESEND_READ_API_KEY (full access;
+# the SMTP key is sending-only) and puts bounced / spam-marked / suppressed addresses on do-not-contact. The first
+# good read looks back this many days, later ones the shorter window.
+RESEND_EVENTS_BACKFILL_DAYS = _i("RESEND_EVENTS_BACKFILL_DAYS", 45)
+RESEND_EVENTS_DAYS = _i("RESEND_EVENTS_DAYS", 14)
 # Dev checkout (orders marked paid with no payment) is only allowed locally, never with a production database.
 DEV_CHECKOUT = not STRIPE_SECRET_KEY and _b("ALLOW_DEV_CHECKOUT", not DATABASE_URL)
 STRIPE_APP_TAG = "reelkix-audit"  # metadata.app on our Checkout Sessions; the shared Stripe account sells other things too
