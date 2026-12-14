@@ -107,3 +107,15 @@ show("All outreach-cap sends by day (creators + websites share the cap)", "SELEC
      "SUM(business_id IS NOT NULL) websites, SUM(business_id IS NULL) creators, COUNT(*) n FROM emails "
      "WHERE kind IN ('outreach','outreach_followup') AND status='sent' AND created_at>=? GROUP BY 1 ORDER BY 1",
      (db.iso(db.now() - timedelta(days=8)),))
+# 2026-12-13 upgrade check: today's website emails by sender and status, bounces/spam marks, and the order first
+# emails went out in (top-rated big-ticket first). Counts only.
+since = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+show("Website emails today by sender, kind and status", "SELECT COALESCE(via,'resend') via, kind, status, COUNT(*) n "
+     "FROM emails WHERE business_id IS NOT NULL AND created_at>=? GROUP BY 1,2,3 ORDER BY 1,2", (since,))
+show("Do-not-contact added in the last 2 days, by reason type", "SELECT CASE WHEN lower(reason) LIKE '%bounce%' THEN "
+     "'bounce' WHEN lower(reason) LIKE '%spam%' THEN 'spam' ELSE 'other' END r, COUNT(*) n FROM dnc WHERE created_at>=? "
+     "GROUP BY 1", (db.iso(db.now() - timedelta(days=2)),))
+rows = db.q("SELECT b.category, b.top_rated, b.checks_json, b.site_json FROM emails e JOIN businesses b ON b.id=e.business_id "
+            "WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? ORDER BY e.id", (since,))
+print(f"\n== First emails today, in send order (bucket 0 = top-rated big-ticket, 1 = one of the two, 2 = neither): {len(rows)}")
+print("  " + " ".join(str(local.queue_key(r)[0]) for r in rows))
