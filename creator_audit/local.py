@@ -911,8 +911,28 @@ def _offer_for_email(b, first: bool) -> dict | None:
     return None
 
 
-def _price_now(offer: dict | None) -> int:
-    return (config.PRICE_WEBSITE - (offer["cents"] if offer else 0)) // 100
+def price_test_on() -> bool:
+    return config.PRICE_TEST and db.now() >= db.parse_iso(config.PRICE_TEST_FROM)
+
+
+def price_arm(b) -> str:
+    """'high' or 'base': this business's half of the price test (by id, independent of the wording A/B)."""
+    return "high" if (b["id"] // 2) % 2 == 1 else "base"
+
+
+def website_price(b=None, assign: bool = False) -> int:
+    """The full website price (cents) for this business: what its first email quoted (stored), else the normal price.
+    assign=True (its first email is about to go out): while the price test runs, its half of the test."""
+    v = _col(b, "price_cents") if b is not None else None
+    if v:
+        return int(v)
+    if assign and b is not None and price_test_on():
+        return config.PRICE_WEBSITE_HIGH if price_arm(b) == "high" else config.PRICE_WEBSITE
+    return config.PRICE_WEBSITE
+
+
+def _price_now(offer: dict | None, b=None) -> int:
+    return (website_price(b) - (offer["cents"] if offer else 0)) // 100
 
 
 def _and(bits: list[str]) -> str:
@@ -932,11 +952,11 @@ def pitch_variant(b) -> str:
     return "b" if config.PITCH_AB and int(b["id"]) % 2 == 1 else "a"
 
 
-def plain_terms(name: str, offer: dict | None) -> str:
+def plain_terms(name: str, offer: dict | None, b=None) -> str:
     """Variant b: what the price buys, for owners who aren't technical (Nikko 2026-12-14: one year online, their
     own web address, a 1-page plan)."""
     dom = ", with your own .com that's yours to keep" if config.DOMAIN_INCLUDED else ""
-    return (f"No catch, and nothing technical for you to do. If you like it, it's ${_price_now(offer)} once and I put it "
+    return (f"No catch, and nothing technical for you to do. If you like it, it's ${_price_now(offer, b)} once and I put it "
             f"online for you for a full year{dom}, plus a 1-page plan for getting {name} seen more online. The link "
             "just opens the site: no login, nothing to download.")
 
@@ -1012,9 +1032,9 @@ def _covers() -> str:
     return _and(bits)
 
 
-def _price_line(offer: dict | None, variant: str = "a") -> str:
-    full = config.PRICE_WEBSITE // 100
-    price = _price_now(offer)
+def _price_line(offer: dict | None, variant: str = "a", b=None) -> str:
+    full = website_price(b) // 100
+    price = _price_now(offer, b)
     cover = (f"That covers {_covers()}, and I put it online for you for a full year, with no monthly fee."
              if variant == "b" else f"That covers {_covers()}, with no monthly fee.")
     if offer and offer.get("holiday"):
@@ -1058,7 +1078,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
             blocks.append(("img", shot, f"Screenshot of the new website we built for {name}"))
         blocks += [("link", "See the whole site (it's private to you):", link, "")]
         if variant == "b":
-            blocks.append(("p", plain_terms(name, offer)))
+            blocks.append(("p", plain_terms(name, offer, b)))
         blocks += [("p", ask),
                    ("sig", SIGN_LINES), ("p", _ps(offer))]
         return subject, blocks
@@ -1070,7 +1090,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
         if shot:
             blocks += [("p", "Here's the whole new site the way a customer scrolls it on a phone:"),
                        ("img", shot, f"The new {name} website scrolling on a phone")]
-        blocks += [("p", _price_line(offer, variant)),
+        blocks += [("p", _price_line(offer, variant, b)),
                    ("link", "Make it yours:", link, "Or reply with a change and I'll do that first."),
                    ("sig", [SIGN])]
         return f"Re: {subject}", blocks
@@ -1138,7 +1158,7 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: st
     """The one email a business gets after opening its preview (2026-12-08, wording approved then). Before this, a
     visit stopped every email and nobody heard from us again. No calls: it says how the site goes live online."""
     link = config.link(f"/b/{b['token']}")
-    name, price = d["name"], _price_now(offer)
+    name, price = d["name"], _price_now(offer, b)
     ends = offer["ends"] if offer else None
     deal = f"${price} one time" + (f", ${offer['cents'] // 100} off until {offer_day(ends)}" if ends else "")
     edit = " After launch you get one free round of changes." if config.FREE_EDITS else ""
@@ -1206,9 +1226,9 @@ def change_ready_text(b, d: dict) -> str:
     """The default "your change is in" note (Nikko edits it before it goes; from the research playbook)."""
     offer = _offer_for_email(b, False)
     link = config.link(f"/b/{b['token']}")
-    price = (f" If you'd like it live, it's ${_price_now(offer)} through {_short_day(offer['ends'])}, with your web "
+    price = (f" If you'd like it live, it's ${_price_now(offer, b)} through {_short_day(offer['ends'])}, with your web "
              "address and setup included and no monthly fee." if offer and offer.get("holiday") else
-             f" If you'd like it live, it's ${_price_now(offer)} one time, with your web address and setup included "
+             f" If you'd like it live, it's ${_price_now(offer, b)} one time, with your web address and setup included "
              "and no monthly fee.")
     return (f"Hi {d['name']} team,\n\nYour change is in: {link}\n\nYou can ask for one more tweak before "
             f"deciding.{price}\n\nNikko")
@@ -1488,6 +1508,10 @@ def send_emails(weekdays_only: bool = False) -> dict:
             break
         from_addr, smtp = sender
         offer = _offer_for_email(b, kind == "first")  # the holiday price and its real end day, as this email states it
+        quote = None
+        if kind == "first" and not _col(b, "price_cents") and price_test_on():  # price test: its half, kept from now on
+            quote = website_price(b, assign=True)
+            b = dict(b, price_cents=quote)
         thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)
         if kind == "visitor":
             subject, html, text = _visitor_email(b, d, preview_context(b, d), offer, thread_subject)
@@ -1499,9 +1523,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
         ends = offer["ends"] if offer else None
         mark = "UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=?" + \
                (", visit_followup_at=?" if kind == "visitor" else "") + (", offer_ends_at=?" if ends else "") + \
-               " WHERE id=?"
+               (", price_cents=?" if quote else "") + " WHERE id=?"
         args = tuple([db.iso()] + ([db.iso()] if kind == "visitor" else []) + ([db.iso(ends)] if ends else [])
-                     + [b["id"]])
+                     + ([quote] if quote else []) + [b["id"]])
         try:
             eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,

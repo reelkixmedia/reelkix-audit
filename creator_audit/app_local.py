@@ -103,18 +103,19 @@ def business_preview(token: str, staff: str = "", sent: str = ""):
                                    ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
     ctx = local.preview_context(b, d)
     offer = local.email_offer(b)  # the holiday price for businesses we emailed (Nikko 2026-12-11)
-    price = PRICES["website"] - (offer["cents"] if offer else 0)
+    full_price = local.website_price(b)  # what its first email quoted (January price test), else the list price
+    price = full_price - (offer["cents"] if offer else 0)
     offer_until = local.offer_day(offer["ends"]) if offer and offer["ends"] else None
     offer_short = local.abbr_day(offer["ends"]) if offer and offer["ends"] else None
     pro_price = PRICES["website_pro"] if config.WEBSITE_PRO_ENABLED else None
     # the Q&A that answers the owner on the spot: price, what's included, changes, web address (2026-12-09)
-    assist = (assistant.sales_knowledge(b, name=d["name"], price=price, full_price=PRICES["website"],
+    assist = (assistant.sales_knowledge(b, name=d["name"], price=price, full_price=full_price,
                                         offer_until=offer_until, pro_price=pro_price, expires=local._take_down(b),
                                         redesign=bool(ctx.get("site")), staff=staff == "1",
                                         holiday=local._short_day(offer["ends"]) if offer and offer["holiday"] else None)
               if config.ASSISTANT_ENABLED and config.LOCAL_GATE != "consult" else None)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, staff=staff == "1",
-                         price=price, full_price=PRICES["website"], offer=offer, offer_until=offer_until,
+                         price=price, full_price=full_price, offer=offer, offer_until=offer_until,
                          offer_short=offer_short, pro_price=pro_price, assist=assist,
                          domain_price=config.PRICE_DOMAIN_SETUP if config.DOMAIN_SETUP_ENABLED
                          and not config.DOMAIN_INCLUDED else None,

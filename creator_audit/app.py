@@ -108,14 +108,14 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
     # the owner picks a new .com or their own on the setup form, so there's nothing to add at checkout.
     addon = "domain" if (addon == "domain" and tier == "website" and config.DOMAIN_SETUP_ENABLED
                          and not config.DOMAIN_INCLUDED) else ""
-    off, offer = 0, None  # the email offer, worked out here from what we emailed them (never taken from the form)
+    off, offer, b = 0, None, None  # the email offer, worked out here from what we emailed them (never taken from the form)
     if tier in WEBSITE_TIERS:
         b = local.get(ref)
         if not b or config.LOCAL_GATE != "paywall" or b["stage"] in ("paid", "optout"):
             raise HTTPException(400, "Unknown product")
         offer = local.email_offer(b) if tier == "website" else None
         off = offer["cents"] if offer else 0
-        total = money(PRICES[tier] + _addon_cents(addon) - off)
+        total = money(_tier_price(tier, b) + _addon_cents(addon) - off)
         what = f"{b['category']} in {b['city']}"
         emailer.alert(f"Checkout opened: {what}", f"A business opened the {total} "
                       f"checkout ({tier}{' + domain' if addon else ''}{', email offer' if off else ''}). "
@@ -138,7 +138,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         mode="payment",
         line_items=[{"quantity": 1, "price_data": {"currency": "usd",
                                                    # no coupon (Stripe refused it): take the $50 off the line itself
-                                                   "unit_amount": PRICES[tier] - (0 if coupon else off),
+                                                   "unit_amount": _tier_price(tier, b) - (0 if coupon else off),
                                                    "product_data": _product(tier)}}]
         + ([{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": config.PRICE_DOMAIN_SETUP,
                                            "product_data": {"name": "New .com + setup",
@@ -197,6 +197,11 @@ def _email_coupon(stripe, holiday: bool = False) -> str | None:
 def _off(md: dict) -> int:
     v = str(md.get("off") or "0")
     return int(v) if v.isdigit() and int(v) <= config.EMAIL_OFFER_CENTS else 0
+
+
+def _tier_price(tier: str, b=None) -> int:
+    """Full price in cents. A website is what this business was quoted (the January price test), else the list price."""
+    return local.website_price(b) if tier == "website" and b is not None else PRICES[tier]
 
 
 def _product(tier: str) -> dict:
@@ -269,7 +274,7 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
     pro = tier == "website_pro"
     addon = "domain" if addon == "domain" else None
     oid = db.insert("orders", {"stripe_session_id": session_id, "tier": tier,
-                               "price_cents": PRICES[tier] + _addon_cents(addon) - off, "addon": addon,
+                               "price_cents": _tier_price(tier, b) + _addon_cents(addon) - off, "addon": addon,
                                "email": email, "upload_token": db.token(), "business_id": b["id"] if b else None,
                                "created_at": db.iso()})
     if b:
@@ -289,7 +294,7 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
         except Exception:  # noqa: BLE001
             pass
     what = f"{b['category']} in {b['city']}" if b else "business"
-    total = money(PRICES[tier] + _addon_cents(addon) - off)
+    total = money(_tier_price(tier, b) + _addon_cents(addon) - off)
     if off:
         total += f", {money(off)} email offer"
     sales = config.admin_link("/admin/local#sales")

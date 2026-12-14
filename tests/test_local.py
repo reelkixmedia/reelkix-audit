@@ -1607,6 +1607,55 @@ def test_need_first_2026_12_14():
     print("need first 2026-12-14 OK")
 
 
+def test_price_test_2027_01():
+    """Nikko 2026-12-14: from Jan 1 (after the holiday price) half the businesses first emailed are quoted $399, half
+    $299, split by id // 2 (not the wording A/B's id % 2). The quote is stored at the first email, and the emails,
+    the preview page and the checkout all use it."""
+    from unittest import mock
+    c = TestClient(app)
+    later = "2099-01-01T00:00:00+00:00"
+    with mock.patch.object(config, "PRICE_TEST_FROM", later):
+        assert not local.price_test_on()
+        assert local.website_price({"id": 2, "price_cents": None}, assign=True) == config.PRICE_WEBSITE
+    with mock.patch.object(config, "PRICE_TEST_FROM", "2000-01-01T00:00:00+00:00"):
+        assert local.price_arm({"id": 2}) == "high" and local.price_arm({"id": 4}) == "base"
+        assert {local.price_arm({"id": i}) for i in (1, 3)} == {"base", "high"}  # independent of odd/even
+        assert local.website_price({"id": 2, "price_cents": None}, assign=True) == config.PRICE_WEBSITE_HIGH == 39900
+        assert local.website_price({"id": 4, "price_cents": None}, assign=True) == config.PRICE_WEBSITE
+        assert local.website_price({"id": 2, "price_cents": None}) == config.PRICE_WEBSITE  # not assigned until emailed
+        assert local.website_price({"id": 4, "price_cents": 39900}) == 39900  # a stored quote always stands
+        # the first email stores the quote, and says it
+        b = db.q1("SELECT * FROM businesses WHERE stage NOT IN ('optout','expired','skipped','paid') AND paid_at IS NULL "
+                  "AND contact_email IS NOT NULL ORDER BY id DESC LIMIT 1")
+        db.ex("UPDATE businesses SET stage='approved', emails_sent=0, approved_at=?, hold_reason=NULL, price_cents=NULL, "
+              "copy_reviewed=1, replied_at=NULL, first_visit_at=NULL, offer_ends_at=NULL WHERE id=?", (db.iso(), b["id"]))
+        db.ex("DELETE FROM dnc WHERE lower(email)=?", (b["contact_email"].lower(),))
+        with mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10_000), \
+                mock.patch.object(config, "PITCH_RESEND_DAILY", 10_000), mock.patch.object(config, "PITCH_MAX_PER_PASS", 0), \
+                mock.patch.object(local, "queue_order", side_effect=lambda rows: [r for r in rows if r["id"] == b["id"]]), \
+                mock.patch.object(local, "is_expired", return_value=False):
+            local.send_due(ignore_hours=True)
+        bb = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+        assert bb["emails_sent"] == 1, dict(bb)
+        want = config.PRICE_WEBSITE_HIGH if local.price_arm(bb) == "high" else config.PRICE_WEBSITE
+        assert bb["price_cents"] == want
+        # a $399 quote: emails, preview page and checkout all say $399
+        db.ex("UPDATE businesses SET price_cents=39900, stage='contacted' WHERE id=?", (b["id"],))
+        bb = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+        assert "$399" in local._price_line(None, "a", bb) and "$399" in local.plain_terms("X", None, bb)
+        d = {"name": "Summit Peak Roofing", "rating": 4.8, "reviews": 127, "phone": "(303) 555-0142",
+             "maps_uri": "https://maps.google.com/?cid=9", "type": "roofing_contractor", "photos": 4, "website": None}
+        assert "$399" in local._business_email(bb, d, local.preview_context(bb, d), 1, None)[2]  # email 2 states the price
+        page = c.get(f"/b/{bb['token']}?staff=1").text
+        assert "$399" in page
+        r = c.post("/checkout", data={"tier": "website", "ref": bb["token"], "email": "q@shop.test"},
+                   follow_redirects=False)
+        assert r.status_code == 303, r.text
+        o = db.q1("SELECT * FROM orders WHERE business_id=? ORDER BY id DESC LIMIT 1", (b["id"],))
+        assert o["price_cents"] == 39900
+    print("price test 2027-01 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1626,4 +1675,5 @@ if __name__ == "__main__":
     test_design_2026_12_14()
     test_plain_terms_2026_12_14()
     test_need_first_2026_12_14()
+    test_price_test_2027_01()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

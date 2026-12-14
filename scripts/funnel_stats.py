@@ -137,6 +137,13 @@ show("First-email A/B since 2026-12-15 (a = control, b = plain words)", "SELECT 
      "e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
 # 2026-12-14 (Nikko: go down to 2.5 stars "and then keep track of who is actually buying"): every website business
 # ever emailed, by Google rating band (unknown = built before bands and not emailed with full details since)
+# 2026-12-14 (Nikko approved): price test for businesses first emailed from 2027-01-01, $399 vs $299 (the quote is
+# stored on the business at its first email). Counts and revenue only.
+show("Price test since 2027-01-01 (quoted price, cents)", "SELECT b.price_cents quoted, COUNT(*) emailed, "
+     "SUM(b.first_visit_at IS NOT NULL) visited, SUM(b.replied_at IS NOT NULL) replied, SUM(b.paid_at IS NOT NULL) paid, "
+     "COALESCE((SELECT SUM(o.price_cents) FROM orders o JOIN businesses x ON x.id=o.business_id WHERE o.status='paid' "
+     "AND x.price_cents=b.price_cents), 0) revenue_cents FROM businesses b WHERE b.price_cents IS NOT NULL GROUP BY 1 "
+     "ORDER BY 1")
 show("Who buys, by Google rating band (low = 2.5-3.4, mid = 3.5-4.6, top = 4.7+)", "SELECT COALESCE(b.rating_band, "
      "CASE WHEN b.top_rated=1 THEN 'top' ELSE 'unknown' END) band, b.kind, COUNT(*) emailed, SUM(b.first_visit_at IS NOT "
      "NULL) visited, SUM(b.replied_at IS NOT NULL) replied, SUM(b.paid_at IS NOT NULL) paid FROM businesses b WHERE "

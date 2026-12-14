@@ -303,6 +303,13 @@ ASSISTANT_REMIND_HOURS = _i("ASSISTANT_REMIND_HOURS", 4)  # one reminder if a me
 ASSISTANT_KEEP_DAYS = _i("ASSISTANT_KEEP_DAYS", 90)  # messages are deleted after this (the owner has them by email)
 ASSISTANT_MAX_LEADS_PER_DAY = _i("ASSISTANT_MAX_LEADS_PER_DAY", 40)  # per site: a flood guard
 DOMAIN_INCLUDED = _b("DOMAIN_INCLUDED", True)  # the price includes the web address: they pick new .com or their own on the setup form
+# 2027-01-01 price test (Nikko approved 2026-12-14): businesses FIRST emailed from PRICE_TEST_FROM (just after the
+# holiday price ends) are split in two by id (id // 2 % 2, so it doesn't line up with the wording A/B on id % 2):
+# half are quoted PRICE_WEBSITE_HIGH, half PRICE_WEBSITE. The quote is stored on the business (businesses.price_cents)
+# at its first email, so the emails, the preview page, the Q&A and the checkout always say the same number.
+PRICE_TEST = _b("PRICE_TEST", True)
+PRICE_TEST_FROM = _s("PRICE_TEST_FROM", "2027-01-01T08:00:00+00:00")
+PRICE_WEBSITE_HIGH = _i("PRICE_WEBSITE_HIGH_CENTS", 39900)
 EMAIL_OFFER_CENTS = _i("EMAIL_OFFER_CENTS", 5000)  # $50 off the DIY site for businesses we emailed (0 = off)
 EMAIL_OFFER_DAYS = _i("EMAIL_OFFER_DAYS", 10)  # runs this long after the first email; every email states the real end day
 # 2026-12-11 (Nikko approved the rewrite, reports/Cold email that shows the product.md): one real holiday date for
