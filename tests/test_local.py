@@ -1505,6 +1505,7 @@ def test_plain_terms_2026_12_14():
     subject too), the offer page and Q&A say it, buyers get a 1-page getting-seen plan, and Nikko hears 30 days
     before a paid year ends."""
     from unittest import mock
+    import re
     from creator_audit import assistant, bizpdf, sitepub
     config.PITCH_AB = True
     rows = db.q("SELECT * FROM businesses WHERE contact_email IS NOT NULL ORDER BY id LIMIT 6")
@@ -1542,8 +1543,7 @@ def test_plain_terms_2026_12_14():
     assert len(plan["priorities"]) == 3 and plan["priorities"][0][0] == "Put your new website everywhere"
     assert any("Nextdoor" in how for _, how in plan["channels"])
     pdf = bizpdf.render("Summit Peak Roofing", "Denver", plan, "https://reelkix.com/s/x", False, "roofing contractor")
-    import pypdfium2
-    assert len(pypdfium2.PdfDocument(pdf)) == 1
+    assert pdf[:4] == b"%PDF" and len(re.findall(rb"/Type /Page(?!s)", pdf)) == 1, "the plan must fit on one page"
     # 30 days before a paid year ends, Nikko gets one alert per site
     db.insert("sites", {"slug": "year-test", "status": "live", "created_at": db.iso(),
                         "live_at": db.iso(db.now() - __import__("datetime").timedelta(days=340))})
