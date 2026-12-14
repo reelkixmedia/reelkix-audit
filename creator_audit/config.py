@@ -270,6 +270,10 @@ PRICE_WEBSITE = _i("PRICE_WEBSITE_CENTS", 29900)  # was $249 (2026-11-22) + a $4
 PRICE_WEBSITE_PRO = _i("PRICE_WEBSITE_PRO_CENTS", 74900)
 WEBSITE_PRO_ENABLED = _b("WEBSITE_PRO_ENABLED", True)
 WEBSITE_PRO_DAYS = _i("WEBSITE_PRO_DAYS", 3)  # business days promised for done-for-you delivery
+WEBSITE_TERM_DAYS = _i("WEBSITE_TERM_DAYS", 365)  # Nikko 2026-12-14: the one-time price keeps the site online for a year
+# Nikko 2026-12-14: half the first emails (odd business ids) say plainly what the price buys (a year online, your
+# own .com, nothing technical to do, a 1-page plan) under a new subject; the funnel report compares the halves.
+PITCH_AB = _b("PITCH_AB", True)
 MOCK_EXPIRY_DAYS = _i("MOCK_EXPIRY_DAYS", 30)
 DETAILS_CACHE_SECONDS = _i("DETAILS_CACHE_SECONDS", 3600)  # in-memory only; confirm vs Maps terms
 LOCAL_AI_CHECK = _b("LOCAL_AI_CHECK", False)  # ask Claude (web search) whether AI names them; costs per check

@@ -155,6 +155,7 @@ TASKS = [
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
     ("site_publish", timedelta(minutes=15), None, None, sitepub.publish_pending),  # retry static copies of paid sites
     ("domains_pending", timedelta(minutes=15), None, None, domains.finish_pending),  # bought .coms still registering
+    ("site_year_alerts", timedelta(days=1), 9, None, sitepub.year_alerts),  # a paid year ends in 30 days
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
     ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert
     ("assistant_reminders", timedelta(minutes=30), None, None, assistant.remind_owners),  # unanswered website messages

@@ -119,3 +119,10 @@ rows = db.q("SELECT b.category, b.top_rated, b.checks_json, b.site_json FROM ema
             "WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? ORDER BY e.id", (since,))
 print(f"\n== First emails today, in send order (bucket 0 = top-rated big-ticket, 1 = one of the two, 2 = neither): {len(rows)}")
 print("  " + " ".join(str(local.queue_key(r)[0]) for r in rows))
+# 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
+# new subject). Counts only: businesses emailed, previews opened, replies, buyers.
+show("First-email A/B since 2026-12-15 (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
+     "'a' END variant, COUNT(DISTINCT b.id) emailed, COUNT(DISTINCT CASE WHEN b.first_visit_at IS NOT NULL THEN b.id END) "
+     "visited, COUNT(DISTINCT CASE WHEN b.replied_at IS NOT NULL THEN b.id END) replied, COUNT(DISTINCT CASE WHEN "
+     "b.paid_at IS NOT NULL THEN b.id END) paid FROM emails e JOIN businesses b ON b.id=e.business_id WHERE "
+     "e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))

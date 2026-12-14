@@ -28,7 +28,7 @@ Web address: <b>{{ s.want_domain or '(they pick it on the form)' }}</b> <span cl
 {% elif s.domain_todo == 'form' %}<span class="muted">They pick it on their details form. You'll get a push.</span>
 {% elif s.domain_todo == 'denied' %}<span class="muted">Waiting for them to pick another address (emailed them a link). You'll get a push.</span>
 {% else %}<b style="color:#f87171">Needs you:</b>
-{% if s.addon == 'domain' %}check it's free and buy it in Cloudflare (Domain Registration → Register), then add it and www to Workers &amp; Pages → reelkix → Custom domains.
+{% if s.addon == 'domain' %}check it's free and buy it in Cloudflare (Domain Registration → Register), put the owner's name and email as its registrant contact (the address is theirs to keep), then add it and www to Workers &amp; Pages → reelkix → Custom domains.
 {% elif s.plan == 'pro' %}connect it as part of the build (Workers &amp; Pages → reelkix → Custom domains).
 {% else %}they point www to <code>{{ cfg.CUSTOM_DOMAIN_TARGET }}</code> at their registrar; add it and www to Workers &amp; Pages → reelkix → Custom domains.{% endif %}
 {% if s.domain_status and s.domain_status not in ('manual',) %}<br><span class="muted" style="font-size:13px">Status: {{ s.domain_status }}</span>{% endif %}

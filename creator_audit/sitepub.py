@@ -138,3 +138,21 @@ def publish_pending() -> dict:
     if not db.q1("SELECT 1 FROM sites WHERE status='live' AND (published_at IS NULL OR published_at < live_at)"):
         return {"pending": 0}
     return publish_safely()
+
+
+def year_alerts() -> int:
+    """Nikko 2026-12-14: the price keeps a site online for a year. 30 days before a site's year is up, tell Nikko
+    (once per site) so he can email the owner about the next year. Nothing is charged automatically."""
+    from datetime import timedelta
+    from . import emailer
+    cut = db.iso(db.now() - timedelta(days=max(config.WEBSITE_TERM_DAYS - 30, 0)))
+    rows = db.q("SELECT id, slug, live_at FROM sites WHERE status='live' AND live_at IS NOT NULL AND live_at<=? "
+                "AND year_alert_at IS NULL", (cut,))
+    for r in rows:
+        end = db.parse_iso(r["live_at"]) + timedelta(days=config.WEBSITE_TERM_DAYS)
+        emailer.alert(f"Website year ends {end:%b} {end.day}: /s/{r['slug']}",
+                      f"The site /s/{r['slug']} has been online since {r['live_at'][:10]}. Its paid year ends "
+                      f"{end:%B} {end.day}, {end.year}. Email the owner about the next year (nothing renews by itself).",
+                      push="A website's paid year ends in 30 days")
+        db.update("sites", r["id"], {"year_alert_at": db.iso()})
+    return len(rows)

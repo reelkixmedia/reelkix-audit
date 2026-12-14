@@ -2,7 +2,7 @@
 -> email (contact found by a person or lead source) or the self-serve preview page (the business
 looks itself up) -> preview visit -> website purchase ($299 with their web address, $249 from our email, or $749
 done-for-you, or consult) -> owner fills setup form
--> site goes live (static copy on Netlify) + check-up PDF with a 30-day plan.
+-> site goes live (static copy on Netlify) + 1-page getting-seen plan (PDF).
 
 Online only (owner decision 2026-11-16): no postcards, no texts, no calls.
 
@@ -920,8 +920,22 @@ def _possessive(name: str) -> str:
     return name + ("'" if name.endswith("s") else "'s")
 
 
-def subject_for(name: str) -> str:
-    return f"{_possessive(name)} new website"
+def subject_for(name: str, variant: str = "a") -> str:
+    return f"I built {name} a website" if variant == "b" else f"{_possessive(name)} new website"
+
+
+def pitch_variant(b) -> str:
+    """A/B test of the first email (2026-12-14): "b" = the plain-words version, for odd business ids."""
+    return "b" if config.PITCH_AB and int(b["id"]) % 2 == 1 else "a"
+
+
+def plain_terms(name: str, offer: dict | None) -> str:
+    """Variant b: what the price buys, for owners who aren't technical (Nikko 2026-12-14: one year online, their
+    own web address, a 1-page plan)."""
+    dom = ", with your own .com that's yours to keep" if config.DOMAIN_INCLUDED else ""
+    return (f"No catch, and nothing technical for you to do. If you like it, it's ${_price_now(offer)} once and I put it "
+            f"online for you for a full year{dom}, plus a 1-page plan for getting {name} seen more online. The link "
+            "just opens the site: no login, nothing to download.")
 
 
 def _praise(d: dict, b, full: bool) -> tuple[int, float] | None:
@@ -995,10 +1009,11 @@ def _covers() -> str:
     return _and(bits)
 
 
-def _price_line(offer: dict | None) -> str:
+def _price_line(offer: dict | None, variant: str = "a") -> str:
     full = config.PRICE_WEBSITE // 100
     price = _price_now(offer)
-    cover = f"That covers {_covers()}, with no monthly fee."
+    cover = (f"That covers {_covers()}, and I put it online for you for a full year, with no monthly fee."
+             if variant == "b" else f"That covers {_covers()}, with no monthly fee.")
     if offer and offer.get("holiday"):
         return (f"Because it's already built, it's ${price} through {_short_day(offer['ends'])}, our holiday price "
                 f"(${full} after), so it can be live before the new year. {cover}")
@@ -1010,14 +1025,14 @@ def _price_line(offer: dict | None) -> str:
 
 
 def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bool = True,
-           shot: str | None = None, subject: str | None = None) -> tuple[str, list[tuple]]:
+           shot: str | None = None, subject: str | None = None, variant: str = "a") -> tuple[str, list[tuple]]:
     """(subject, blocks) for email `step` (0 first, 1 day ~4, 2 last). Blocks: ("p", text), ("link", intro, url,
     after), ("img", src, alt), ("sig", lines). `shot` is the picture for this step (JPEG in email 1, GIF in email 2);
     without one the text reads on its own. `subject` = the first email's subject, so follow-ups stay in its thread."""
     link = config.link(f"/b/{b['token']}")
     name = d["name"]
     theme = theme_for(d.get("type", ""), b["category"] or "")["key"]
-    subject = subject or subject_for(name)
+    subject = subject or subject_for(name, variant)
     if step == 0:
         with_ = _built_with(d, every_screen=bool(ctx.get("site")))
         end = ":" if shot else "."
@@ -1038,7 +1053,10 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
         blocks = [("p", f"Hi {name} team,"), ("p", opener)]
         if shot:
             blocks.append(("img", shot, f"Screenshot of the new website we built for {name}"))
-        blocks += [("link", "See the whole site (it's private to you):", link, ""), ("p", ask),
+        blocks += [("link", "See the whole site (it's private to you):", link, "")]
+        if variant == "b":
+            blocks.append(("p", plain_terms(name, offer)))
+        blocks += [("p", ask),
                    ("sig", SIGN_LINES), ("p", _ps(offer))]
         return subject, blocks
     if step == 1:
@@ -1049,7 +1067,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
         if shot:
             blocks += [("p", "Here's the whole new site the way a customer scrolls it on a phone:"),
                        ("img", shot, f"The new {name} website scrolling on a phone")]
-        blocks += [("p", _price_line(offer)),
+        blocks += [("p", _price_line(offer, variant)),
                    ("link", "Make it yours:", link, "Or reply with a change and I'll do that first."),
                    ("sig", [SIGN])]
         return f"Re: {subject}", blocks
@@ -1108,7 +1126,7 @@ def _ask_line(short: bool = False) -> list[str]:
 def _business_email(b, d: dict, ctx: dict, step: int | bool = 0, offer: dict | None = None, full: bool = True,
                     shot: str | None = None, subject: str | None = None) -> tuple[str, str, str]:
     """(subject, html, text) for email `step` of the sequence: 0 first email, 1 day ~4, 2 close-out day ~8."""
-    subj, blocks = _pitch(b, d, ctx, int(step), offer, full, shot, subject)
+    subj, blocks = _pitch(b, d, ctx, int(step), offer, full, shot, subject, pitch_variant(b))
     html, text = _compose(blocks, config.link(f"/b/{b['token']}"))
     return subj, html, text
 
@@ -1126,7 +1144,9 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: st
            if config.DOMAIN_SETUP_ENABLED else "It can go on your own web address too.")
     paras = [("p", f"Hi {name} team,"),
              ("p", f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
-                   f"check your details, and it's live in minutes.{edit}"), ("link", "", link, ""),
+                   f"check your details, and it's live in minutes.{edit}"
+                   + (" It stays online for a full year, and you don't need to do anything technical."
+                      if pitch_variant(b) == "b" else "")), ("link", "", link, ""),
              ("p", f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?"),
              ("sig", [SIGN])]
     html, text = _compose(paras, link)
@@ -1547,6 +1567,69 @@ def self_serve_build(place_id: str, ip: str) -> str:
     bid = build_business(d, category, city, site, auto_send=False)
     db.update("businesses", bid, {"source": "self_serve"})
     return db.q1("SELECT token FROM businesses WHERE id=?", (bid,))["token"]
+
+
+# ------------------------------------------------------------------ 1-page "getting seen" plan (2026-12-14)
+# Nikko: not a month of chores, an overall read of THEIR business: what exposure helps their kind of business and how
+# to go about it. Fixed advice per trade + their own Google facts (fetched live, never stored). No invented numbers.
+_SEEN = {
+    "trades": ("When someone needs this kind of work, they search Google Maps, look at the top few and call. Word of "
+               "mouth still matters, but now it happens online too.",
+               [("Google Maps decides who gets the call", "Your profile, photos and reviews are what people compare. Keep them complete and fresh."),
+                ("Neighbors recommend by name", "A free Nextdoor business page and local Facebook groups are where people ask 'who do you use?'. Be there so they can tag you."),
+                ("Proof of work beats slogans", "Photos of finished jobs, before and after, show your quality faster than any words.")]),
+    "food": ("People pick where to eat on their phone, often in the car or on the couch, mostly from photos and the menu.",
+             [("Photos sell the food", "Clear, bright photos of your best dishes on Google Maps do more than any ad."),
+              ("The menu has to be one tap away", "Put your menu on your website and on Google, with prices if you can."),
+              ("Short videos travel", "A 10-second clip of food being made, posted on Instagram or TikTok, is free reach.")]),
+    "beauty": ("Clients choose a salon by looking at the work first, then the reviews, then how easy it is to book.",
+               [("Your work is your portfolio", "Photograph every great result. Instagram is where clients browse before they book."),
+                ("Make booking easy", "Put your booking or call link on Google, your website and your Instagram bio."),
+                ("Reviews that name the stylist", "Ask happy clients to mention who did their hair or nails: it builds trust in your team.")]),
+    "barber": ("Guys pick a barber by the cuts they see and how easy it is to get in.",
+               [("Show the cuts", "Post fresh cuts on Instagram and Google Maps every week."),
+                ("Make it easy to get in", "Walk-in times or a booking link on Google, your website and your Instagram bio."),
+                ("Regulars bring regulars", "Ask your regulars for a Google review. A short line from a real client goes a long way.")]),
+    "auto": ("People are nervous about car repairs, so they look for a shop they can trust before they call.",
+             [("Trust is the decision", "Reviews that mention honest prices and good communication matter most. Reply to every one."),
+              ("Say what you fix", "List your main services clearly on Google and your website so searches match you."),
+              ("Be easy to reach", "Correct hours and a tap-to-call number, so a stranded driver can reach you fast.")]),
+    "carwash": ("Most customers find you on the way somewhere: Google Maps, hours and price decide it.",
+                [("Be on the map with the right hours", "Correct hours (holidays too) so Google shows you as open."),
+                 ("Show the shine", "Before and after photos of cars on Google Maps and Instagram."),
+                 ("Reward regulars", "Mention any membership or loyalty deal on your website and Google profile.")]),
+    "health": ("Patients compare a few practices on Google before they call, looking for reviews and clear information.",
+               [("Reviews build confidence", "Ask happy patients for a Google review and reply to every one, kindly."),
+                ("Answer the first questions", "Services, new patient steps and hours on your website and Google profile."),
+                ("Look current", "Recent photos of the office and team make you feel familiar before the first visit.")]),
+    "default": ("Most people find a local business on Google Maps, then check the website and reviews before they call.",
+                [("Google Maps first", "A complete Google Business Profile with photos and hours is your front door."),
+                 ("Reviews build trust", "Ask happy customers for a Google review and reply to every one."),
+                 ("Be easy to reach", "Your website and phone number one tap away, everywhere you're listed.")]),
+}
+_SEEN_FIX = {  # failed check -> (priority, how to go about it)
+    "Website": ("Put your new website everywhere", "Add the link as the Website on your Google Business Profile, Facebook and Instagram."),
+    "Opening hours": ("Add your hours to Google", "So Google can show you as 'Open now'. Holiday hours too."),
+    "Phone number": ("Add your phone number to Google", "So people on a phone can tap to call you."),
+    "Photos": (f"Get to {PHOTO_TARGET}+ photos", "Storefront, inside, your work and your team. Add a few new ones every month."),
+    "Reviews": (f"Grow to {REVIEW_TARGET}+ reviews", "Ask every happy customer: a QR code at the counter and a line on receipts."),
+    "Rating": ("Lift your rating", "Reply to every review, good and bad, and fix what complaints point to."),
+    "AI assistants": ("Get named by AI assistants", "They lean on your website, reviews and listings: keep your name, address and phone the same everywhere."),
+}
+_SEEN_HABITS = ["Once a month: post a Google update (an offer, a new service or a photo of recent work).",
+                "Every review: reply within a few days, short and specific.",
+                "Every quarter: check your hours, phone and photos on Google are still right."]
+
+
+def seen_plan(theme: str, insights_list: list[dict]) -> dict:
+    """The 1-page plan: where they stand (their own checks), what exposure helps their kind of business, and their
+    top 3 priorities in order (their failed checks first, then the trade's own channels)."""
+    why, channels = _SEEN.get(theme) or _SEEN["default"]
+    stand = [{"ok": i["passed"], "label": i["label"], "text": re.split(r"(?<=[.!?])\s", i["finding"], 1)[0]}
+             for i in insights_list][:6]
+    prio = [_SEEN_FIX[i["label"]] for i in insights_list if not i["passed"] and i["label"] in _SEEN_FIX]
+    prio += [c for c in channels if c not in prio]
+    return {"why": why, "channels": channels, "stand": stand, "priorities": prio[:3], "habits": _SEEN_HABITS}
 
 
 # ------------------------------------------------------------------ 30-day plan (paid website buyers)

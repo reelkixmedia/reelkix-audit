@@ -197,7 +197,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     pro = _money(pro_price) if pro_price else None
     person = f"Leave your email and question here and a person will email you back, or write to {sup}."
     ask = f"That's a good one for a person. {person}"
-    no_monthly = "There's no monthly fee: you pay once and hosting is included."
+    no_monthly = "There's no monthly fee: you pay once and your site stays online for a full year, hosting included."
     web = ("Your web address is included and set up for you: we buy a new .com for you and connect it (the first "
            "year is included), or we put the site on the address you already have." if config.DOMAIN_INCLUDED else
            f"It can go on the web address you already have, or add a new .com at checkout "
@@ -210,7 +210,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         inc.append("one free round of changes after launch, done online")
     if config.ASSISTANT_ENABLED:
         inc.append("the 24/7 website assistant, which answers your customers and emails you their messages")
-    inc.append("your check-up and a 30-day plan as a PDF")
+    inc.append("a 1-page plan (PDF) for getting your business seen more online")
     included = "It comes with " + "; ".join(inc) + ". " + no_monthly
     changes = ("Yes. Tell me 1 or 2 changes in the box at the top of this page and I'll update this preview before "
                "you decide. Before it goes live you check every detail and change anything you like. "
@@ -234,10 +234,18 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         "All sales are final, because we start building your site as soon as you pay. That's why you see the whole "
         "site first: check every detail before you buy, and change anything before it goes live"
         + (", plus one free round of changes after launch." if config.FREE_EDITS else "."))
+    # Nikko 2026-12-14: the price is a year online; the web address is theirs. The next year's price isn't set yet,
+    # so that part still goes to a person.
     add("renew", ["renew", "renewal", "second year", "next year", "after the first year", "after a year", "yearly",
-                  "annual", "every year"], ask, lead=True)
+                  "annual", "every year", "stay online", "how long online", "one year", "expire"],
+        "Your site stays online for a full year from the day it goes live, web address included. Before the year is "
+        "up, I'll email you about keeping it online for another year. Nothing is charged without your OK. "
+        f"For the second-year price, {person[0].lower() + person[1:]}", lead=True)
     add("domain", ["domain", "web address", "url", "dot com", "com", "already have", "godaddy", "my own address"], web)
-    add("own", ["ownership", "who own", "do i own", "belong", "transfer", "if i leave", "move it"], ask, lead=True)
+    add("own", ["ownership", "who own", "do i own", "belong", "transfer", "if i leave", "move it"],
+        ("The web address is yours to keep. If you ever want to move it, I send you what you need to move it to any "
+         "company. " if config.DOMAIN_INCLUDED else "") + "The words, photos and logo on your site are yours too. "
+        + f"Anything else about it? {person}", lead=True)
     add("monthly", ["monthly", "month", "subscription", "recurring", "contract", "hosting", "host", "ongoing",
                     "hidden", "extra fee", "catch", "cancel"], no_monthly + " No contract, nothing to cancel.")
     add("price", ["price", "pricing", "cost", "how much", "charge", "fee", "pay", "expensive", "cheap", "discount",

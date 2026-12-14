@@ -43,6 +43,7 @@ def _plain(raw: str) -> str:
     return f"Subject: {m['Subject']}\nFrom: {m['From']}\n\n" + (body.get_content() if body else "")
 
 AUTH = ("admin", "pw")
+config.PITCH_AB = False  # the older tests check the approved control wording; test_plain_terms turns the A/B on
 
 
 def test_local_flow():
@@ -156,13 +157,13 @@ def test_local_flow():
     bb = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
     assert bb["stage"] == "paid" and bb["expires_at"] is None
     delivery = sorted(config.OUTBOX_DIR.glob("*delivery*"))[-1].read_text()
-    assert "30-day plan (PDF)" in delivery and "/bp/" in delivery
+    assert "plan for getting seen online (PDF)" in delivery and "/bp/" in delivery and "online for a full year" in delivery
     assert c.post("/checkout", data={"tier": "website", "ref": b["token"]}).status_code == 400  # can't buy twice
     assert c.post("/checkout", data={"tier": "website_pro", "ref": b["token"]}).status_code == 400
 
     # check-up PDF + 30-day plan for the buyer
     pdf = c.get("/bp/" + setup_url.rsplit("/", 1)[1] + ".pdf")
-    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and "30-day-plan.pdf" in pdf.headers["content-disposition"]
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and "getting-seen-plan.pdf" in pdf.headers["content-disposition"]
     assert c.get("/bp/nope.pdf").status_code == 404
     plan = local.plan_30([{"label": "Photos", "passed": False}, {"label": "Website", "passed": True}])
     assert [w["week"] for w in plan] == [1, 2, 3, 4] and any("photos" in t for t in plan[1]["tasks"])
@@ -782,7 +783,7 @@ def test_price_with_web_address_2026_12_08():
         # preview: emailed -> holiday price card; emailed before the offer -> $249, no date; walk-in -> $299
         pg = c.get(f"/b/{new['token']}?staff=1").text
         assert "Holiday price · through Dec 31" in pg and "<s>$299</s>" in pg and "Get my website · $249" in pg, pg
-        assert "Web address and setup included." in pg and "Add a new .com" not in pg
+        assert "Your own web address and setup included." in pg and "Add a new .com" not in pg
         pg = c.get(f"/b/{old['token']}?staff=1").text
         assert "Get my website · $249" in pg and "<s>$299</s>" in pg and "Holiday price" not in pg
         pg = c.get(f"/b/{walkin['token']}?staff=1").text
@@ -1499,6 +1500,59 @@ def test_design_2026_12_14():
     print("design 2026-12-14 OK")
 
 
+def test_plain_terms_2026_12_14():
+    """Nikko 2026-12-14: the price is a year online with their own .com; half the first emails say so plainly (new
+    subject too), the offer page and Q&A say it, buyers get a 1-page getting-seen plan, and Nikko hears 30 days
+    before a paid year ends."""
+    from unittest import mock
+    from creator_audit import assistant, bizpdf, sitepub
+    config.PITCH_AB = True
+    rows = db.q("SELECT * FROM businesses WHERE contact_email IS NOT NULL ORDER BY id LIMIT 6")
+    odd = next(r for r in rows if r["id"] % 2 == 1)
+    even = next(r for r in rows if r["id"] % 2 == 0)
+    d = {"name": "Summit Peak Roofing", "rating": 4.8, "reviews": 127, "hours": ["Monday: 7:00 AM – 6:00 PM"],
+         "phone": "(303) 555-0142", "maps_uri": "https://maps.google.com/?cid=9", "type": "roofing_contractor",
+         "photos": 4, "website": None}
+    ctx_o, ctx_e = local.preview_context(odd, d), local.preview_context(even, d)
+    sb, _, tb = local._business_email(odd, d, ctx_o, 0, None)
+    sa, _, ta = local._business_email(even, d, ctx_e, 0, None)
+    assert local.pitch_variant(odd) == "b" and local.pitch_variant(even) == "a"
+    assert sb == "I built Summit Peak Roofing a website" and sa == "Summit Peak Roofing's new website"
+    assert "online for you for a full year" in tb and "nothing technical" in tb and "1-page plan" in tb
+    assert "no login, nothing to download" in tb and f"${config.PRICE_WEBSITE // 100}" in tb
+    assert "full year" not in ta  # the control keeps the approved wording
+    assert "online for you for a full year" in local._business_email(odd, d, ctx_o, 1, None)[2]
+    with mock.patch.object(config, "PITCH_AB", False):
+        assert local.pitch_variant(odd) == "a"
+    # the offer page and its Q&A
+    c = TestClient(app)
+    live = db.q1("SELECT * FROM businesses WHERE stage NOT IN ('optout','expired','skipped','paid') AND paid_at IS NULL "
+                 "ORDER BY id DESC LIMIT 1")
+    page = c.get(f"/b/{live['token']}?staff=1").text
+    assert "online for a full year" in page and "good with computers" in page, live["stage"]
+    with mock.patch.object(config, "DOMAIN_INCLUDED", True):
+        kb = assistant.sales_knowledge(odd, name=d["name"], price=24900, full_price=29900, offer_until=None,
+                                       pro_price=None, expires=None, redesign=False, staff=True)
+        assert "your own .com that's yours to keep" in local._business_email(odd, d, ctx_o, 0, None)[2]
+    by = {t["id"]: t["a"] for t in kb["topics"]}
+    assert "full year" in by["renew"] and "yours to keep" in by["own"] and "full year" in by["monthly"]
+    # the 1-page plan: their own checks, their trade's channels, three priorities, one page
+    sc, ch = local.run_checks(d, None)
+    plan = local.seen_plan("trades", local.insights(d, ch, "roofing contractor", "Denver"))
+    assert len(plan["priorities"]) == 3 and plan["priorities"][0][0] == "Put your new website everywhere"
+    assert any("Nextdoor" in how for _, how in plan["channels"])
+    pdf = bizpdf.render("Summit Peak Roofing", "Denver", plan, "https://reelkix.com/s/x", False, "roofing contractor")
+    import pypdfium2
+    assert len(pypdfium2.PdfDocument(pdf)) == 1
+    # 30 days before a paid year ends, Nikko gets one alert per site
+    db.insert("sites", {"slug": "year-test", "status": "live", "created_at": db.iso(),
+                        "live_at": db.iso(db.now() - __import__("datetime").timedelta(days=340))})
+    with mock.patch("creator_audit.emailer.alert") as al:
+        assert sitepub.year_alerts() >= 1 and sitepub.year_alerts() == 0
+    assert "Email the owner about the next year" in al.call_args.args[1]
+    print("plain terms 2026-12-14 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1516,4 +1570,5 @@ if __name__ == "__main__":
     test_pitch_rewrite_2026_12_11()
     test_upgrade_2026_12_13()
     test_design_2026_12_14()
+    test_plain_terms_2026_12_14()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

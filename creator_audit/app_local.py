@@ -1,6 +1,6 @@
 """Routes for the Local Business Scanner: self-serve free preview, check-up preview, mock site, opt-out,
 website purchase (DIY or done-for-you) -> owner setup form -> live site (+ static copy on Netlify),
-check-up PDF with a 30-day plan for buyers, and the admin pages."""
+1-page getting-seen plan (PDF) for buyers, and the admin pages."""
 from __future__ import annotations
 
 import json
@@ -384,15 +384,18 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     from . import emailer
     link = config.link(f"/s/{slug}")
     pdf = config.link(f"/bp/{tok}.pdf") if b else None
-    pdf_html = f'<p><b>Your check-up and 30-day plan (PDF):</b> <a href="{pdf}">{pdf}</a></p>' if pdf else ""
-    pdf_text = f"\nYour check-up and 30-day plan (PDF): {pdf}" if pdf else ""
+    pdf_html = f'<p><b>Your 1-page plan for getting seen online (PDF):</b> <a href="{pdf}">{pdf}</a></p>' if pdf else ""
+    pdf_text = f"\nYour 1-page plan for getting seen online (PDF): {pdf}" if pdf else ""
+    end = db.now() + timedelta(days=config.WEBSITE_TERM_DAYS)  # Nikko 2026-12-14: the price is a year online
+    term_text = (f"It stays online for a full year, until {end:%B} {end.day}, {end.year}. Before then I'll email you "
+                 "about the next year; nothing is charged without your OK.")
     if pro:
         dom_text = (f"We're now polishing the words and photos{', connecting ' + domain if domain else ''} and tidying your "
                     f"Google profile. You'll hear from us within {config.WEBSITE_PRO_DAYS} business days.")
         dom_html = f"<p>{dom_text}</p>"
     elif buy_domain:
-        dom_text = (f"Your new web address {domain} is being set up for you. It usually works within a day, and we'll "
-                    "email you when it's live. Nothing for you to do.")
+        dom_text = (f"Your new web address {domain} is being set up for you, and it's yours to keep. It usually works "
+                    "within a day, and we'll email you when it's live. Nothing for you to do.")
         dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
     elif domain:
         dom_text = (f"To show the site on {domain}: at the company where you bought {domain}, add a CNAME record for "
@@ -411,10 +414,10 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     try:
         emailer.send(
             "delivery", owner_email.strip(), f"Your website is live: {name}",
-            f'<p>Your website is live: <a href="{link}">{link}</a></p>{pdf_html}'
+            f'<p>Your website is live: <a href="{link}">{link}</a></p><p>{term_text}</p>{pdf_html}'
             f"<p><b>Add it to Google:</b> put this link as the website on your Google Business Profile so customers find it.</p>"
             f"{dom_html}{edit_html}",
-            f"Your website is live: {link}{pdf_text}\n\nAdd it as the website on your Google Business Profile.\n{dom_text}"
+            f"Your website is live: {link}\n{term_text}{pdf_text}\n\nAdd it as the website on your Google Business Profile.\n{dom_text}"
             f"{edit_text}",
             order_id=order["id"])
     except Exception:  # noqa: BLE001
@@ -502,7 +505,7 @@ def site_domain_submit(tok: str, domain: str = Form(...)):
 
 @app.get("/bp/{tok}.pdf")
 def business_pdf(tok: str):
-    """Check-up + 30-day plan for a paid website order (re-fetches Google details; nothing from Google is stored)."""
+    """1-page getting-seen plan for a paid website order (re-fetches Google details; nothing from Google is stored)."""
     order = db.q1(_WEB_ORDER, (tok,))
     if not order or order["status"] == "refunded" or not order["business_id"]:
         raise HTTPException(404)
@@ -517,11 +520,12 @@ def business_pdf(tok: str):
     site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
     url = config.link(f"/s/{site['slug']}") if site and site["status"] == "live" else None
     from . import bizpdf
-    data = bizpdf.render(d["name"], d.get("address") or "", ctx["score"], ctx["insights"], local.plan_30(ctx["insights"]),
-                         url, order["tier"] == "website_pro")
+    theme = local.theme_for(d.get("type", ""), b["category"] or "")["key"]
+    data = bizpdf.render(d["name"], d.get("address") or "", local.seen_plan(theme, ctx["insights"]), url,
+                         order["tier"] == "website_pro", (d.get("type_label") or b["category"] or "").lower())
     fname = re.sub(r"[^A-Za-z0-9]+", "-", d["name"]).strip("-")[:40] or "check-up"
     return Response(data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}-30-day-plan.pdf"',
+                    headers={"Content-Disposition": f'attachment; filename="{fname}-getting-seen-plan.pdf"',
                              "X-Robots-Tag": "noindex, nofollow"})
 
 

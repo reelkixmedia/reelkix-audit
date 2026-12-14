@@ -78,7 +78,7 @@ details p,details ul{margin:8px 0 2px}
       {% if offer and offer.holiday %}<span class="hol">Holiday price · through {{ offer_short }}</span><br>
       {% elif offer and offer_until %}<span class="hol">Your price · until {{ offer_until }}</span><br>{% endif %}
       <span class="big">{{ price|money }}</span>{% if offer %}<s>{{ full_price|money }}</s>{% endif %}
-      <span class="small">One time. No monthly fee.{% if cfg.DOMAIN_INCLUDED %} Web address and setup included.{% endif %}<br>It's already built, so you're not paying for design hours.</span>
+      <span class="small">One time: online for a full year. No monthly fee.{% if cfg.DOMAIN_INCLUDED %} Your own web address and setup included.{% endif %}<br>It's already built, so you're not paying for design hours.</span>
     </div>
     <form method="post" action="/checkout" id="buy"><input type="hidden" name="tier" value="website"><input type="hidden" name="ref" value="{{ b.token }}">
     {% if domain_price %}<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 8px"><input type="checkbox" name="addon" value="domain" style="width:auto;margin:0">
@@ -116,7 +116,8 @@ details p,details ul{margin:8px 0 2px}
 <section class="psec">
   <h2>Questions</h2>
   <details open><summary>Is this real? Who made it?</summary><p>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }} before reaching out, so you can see it before paying anything. You only pay through Stripe, here on reelkix.com, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></details>
-  <details><summary>Is there really no monthly fee?</summary><p>No monthly fee.</p></details>
+  <details><summary>Is there really no monthly fee?</summary><p>No monthly fee. You pay once and I keep your site online for a full year{% if cfg.DOMAIN_INCLUDED %}, on your own web address that's yours to keep{% endif %}. Before the year is up I'll email you about the next one; nothing is charged without your OK.</p></details>
+  <details><summary>I'm not good with computers. Is this hard?</summary><p>No. I do the technical part: the web address, putting it online and keeping it there. You check your details on a short form, and that's it. Stuck anywhere? Reply to my email.</p></details>
   {% if site %}<details><summary>I already have a website. What happens to it?</summary><p>The new site goes on your current address only when you say so. Until then nothing changes.</p></details>{% endif %}
   <details><summary>Can I change things later?</summary><p>Yes.{% if cfg.FREE_EDITS %} You get one free round of changes after it's live, and{% else %} And{% endif %} you can ask for changes on this preview before you buy.</p></details>
   {% if whats_new or listing_tips %}
