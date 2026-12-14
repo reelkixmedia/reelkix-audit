@@ -63,7 +63,34 @@ def _parts(c: dict) -> list[tuple[str, str, bool]]:
         out += [("step title", p["title"], True), ("step", p["text"], True)]
     for f in c["faqs"]:
         out += [("faq", f["q"], True), ("faq", f["a"], True)]
+    out += [("quote", q["text"], False) for q in c.get("quotes") or []]  # real Google reviews, word for word
+    out += [("final title", c.get("final_title") or "", True)]
     return [(w, t or "", us) for w, t, us in out]
+
+
+# 2026-12-13 filler limits. The template shows the rating in the hero line and the reviews section; the captions may
+# carry it once (the hero line). The town, in the lines WE write: the line above the headline and at most one more
+# (the About line and "Find us in <town>" on the page come on top).
+MAX_RATING_IN_COPY = 1
+MAX_TOWN_IN_COPY = 2
+
+
+def rating_mentions(c: dict) -> int:
+    r = c.get("rating")
+    if not r:
+        return 0
+    pat = re.compile(rf"(?<![\d.]){re.escape(f'{r:.1f}')}(?![\d])")
+    return sum(len(pat.findall(t)) for _, t, ours in _parts(c) if ours)
+
+
+def town_mentions(c: dict) -> int:
+    town = (c.get("city") or "").strip()
+    if not town:
+        return 0
+    pat = re.compile(rf"\b{re.escape(town)}\b", re.I)
+    name = c.get("name") or ""
+    return sum(len(pat.findall(re.sub(re.escape(name), "", t, flags=re.I) if name else t))
+               for _, t, ours in _parts(c) if ours)  # their own quoted words may name their town
 
 
 # where each caption sits on the mock site, in plain words
@@ -71,7 +98,7 @@ SPOT = {"eyebrow": "The small line above the headline", "headline": "The headlin
         "about": "The About section", "final": "The closing line at the bottom", "proof": "A badge under the headline",
         "trust": "A badge under the headline", "service": "The services list", "why title": "The 'Why us' section",
         "why": "The 'Why us' section", "step title": "The 'How it works' steps", "step": "The 'How it works' steps",
-        "faq": "The FAQ"}
+        "faq": "The FAQ", "quote": "A Google review quoted on the page", "final title": "The closing heading"}
 
 
 def check(c: dict) -> list[str]:
@@ -111,6 +138,10 @@ def check(c: dict) -> list[str]:
         wrong = [s["name"] for s in c["services"] if s["name"] not in allowed]
         if wrong and not c.get("owner_services"):
             probs.append(f"The services list shows {', '.join(wrong)}, which a {c['subtrade']} business may not offer")
+    if rating_mentions(c) > MAX_RATING_IN_COPY:
+        probs.append("The Google rating is repeated more than twice on the page")
+    if town_mentions(c) > MAX_TOWN_IN_COPY:
+        probs.append(f"The town name is repeated {town_mentions(c)} times in the captions (filler)")
     sents = [s.strip() for s in re.split(r"(?<=[.?])\s+", c["sub"] + " " + c["about"]) if len(s.strip()) > 25]
     if len(sents) != len(set(sents)):
         probs.append("The same sentence appears twice on the mock site")

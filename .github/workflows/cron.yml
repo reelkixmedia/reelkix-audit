@@ -97,4 +97,8 @@ jobs:
           # "Nikko at Reelkix <nikko@notify.reelkix.com>" with replies to SUPPORT_EMAIL
           ZOHO_APP_PASSWORD: ${{ secrets.ZOHO_APP_PASSWORD }}
           PITCH_ZOHO_DAILY: "10"
+          # 2026-12-13 (Nikko approved): pitches also go out through Resend as Nikko, ~15 a day, taking turns with Zoho:
+          # ~25 website emails a weekday, inside OUTREACH_DAILY_SEND_LIMIT (Resend free plan: 100/day for everything)
+          PITCH_RESEND_DAILY: "15"
+          LOCAL_MIN_REVIEWS: "8"   # new scans skip businesses with fewer Google reviews (barely trading)
           EMAIL_SHOTS: "true"

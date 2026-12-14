@@ -411,7 +411,7 @@ def test_wording_check():
     lock = copywriter.build(name="Ace Locks", theme_key="trades", city="Naples", category="locksmith", type_label="Locksmith",
                             site={"paragraphs": ["We are a family-owned locksmith serving Naples and Bonita Springs since 2009, and we answer our own phone."]})
     assert copycheck.check(lock) == [], copycheck.check(lock)
-    assert "clean" not in lock["sub"].lower() and lock["eyebrow"] == "Locksmith in Naples" and any("since 2009" in p.lower() for p in lock["proof"])
+    assert "clean" not in lock["sub"].lower() and lock["eyebrow"] == "Locksmith in Naples" and lock["headline"] == "Locksmith since 2009."  # 2026-12-13: their year leads
     assert copywriter._label("Car Repair And Maintenance Service", "auto repair", "x") == "Car repair and maintenance service"
     assert copywriter._label("Services", "painter", "x") == "Painter" and copywriter._place("OR 97501", "Hilo HI") == "Hilo"
     for junk in ("Check our location pages for the details on specific numbers to call or fill out our form.",
@@ -1222,8 +1222,11 @@ def test_pitch_rewrite_2026_12_11():
     with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"):
         frm, smtp = local.pitch_sender()
         assert frm == "Nikko at Reelkix <nikko@getreelkix.com>" and smtp["via"] == "zoho" and smtp["port"] == 587
+        # 2026-12-13: Zoho's share used -> Resend as Nikko; both shares used -> none today
         with mock.patch.object(local, "_zoho_sent_today", return_value=config.PITCH_ZOHO_DAILY):
-            assert local.pitch_sender() is None
+            assert local.pitch_sender() == ("Nikko at Reelkix <nikko@notify.reelkix.com>", None)
+            with mock.patch.object(local, "_resend_pitches_today", return_value=config.PITCH_RESEND_DAILY):
+                assert local.pitch_sender() is None
     assert "Not for you? Reply \"no thanks\"" in emailer._footer_business_text("t") and "A one-time offer from" in emailer._footer_business_text("t")
 
     # the first email's Message-ID threads the rest (our own domain, so the other engine leaves replies alone)
@@ -1316,6 +1319,161 @@ def test_pitch_rewrite_2026_12_11():
     print("pitch rewrite OK")
 
 
+def _visible(html: str) -> str:
+    import re as _re
+    html = _re.sub(r"(?s)<(style|script|title)\b.*?</\1>", " ", html)
+    html = _re.sub(r"(?s)<[^>]+>", " ", html)
+    return _re.sub(r"\s+", " ", html)
+
+
+def test_upgrade_2026_12_13():
+    """Own photos on previews (live, never stored, credited, daily budget, stock fallback), less filler, real review
+    quotes, two senders, top-rated big-ticket businesses first."""
+    import re
+    from unittest import mock
+    from urllib.parse import unquote
+    from creator_audit import copycheck, copywriter, emailer, emailshots, places
+    from creator_audit.report import env
+    c = TestClient(app)
+    b = db.q1("SELECT * FROM businesses WHERE (site_json IS NULL OR site_json='') AND paid_at IS NULL "
+              "AND stage NOT IN ('optout','expired','skipped') ORDER BY id LIMIT 1")
+    db.ex("UPDATE businesses SET category='roofing contractor', city='Denver CO', preview_json=NULL, expires_at=? "
+          "WHERE id=?", (db.iso(db.now() + __import__('datetime').timedelta(days=20)), b["id"]))
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    refs = [{"name": f"places/{b['place_id']}/photos/ph{i}", "w": 1600, "h": 1200,
+             "credit": [{"name": f"Owner {i}", "uri": f"https://maps.google.com/maps/contrib/{i}"}]} for i in range(6)]
+    quotes = [
+        {"text": "They replaced our roof in two days. Honest quote, fair price and they cleaned up every nail.",
+         "author": "Karen Miller", "author_uri": "https://www.google.com/maps/contrib/7", "rating": 5, "when": "2 weeks ago", "lang": "en"},
+        {"text": "Very professional and honest. Fair price for the repair and they explained everything.",
+         "author": "James Ortega", "author_uri": "https://www.google.com/maps/contrib/8", "rating": 5, "when": "a month ago", "lang": "en"},
+        {"text": "BEST ROOFERS EVER!!! Call them now!", "author": "Sam", "author_uri": "", "rating": 5, "when": "", "lang": "en"},
+        {"text": "Terrible, never called back about the estimate after two weeks of waiting.", "author": "Pat Lee",
+         "author_uri": "", "rating": 1, "when": "", "lang": "en"},
+    ]
+    d = {"place_id": b["place_id"], "name": "Summit Peak Roofing", "address": "4410 W 38th Ave, Denver, CO 80212, USA",
+         "postal": {"city": "Denver", "state": "CO"}, "phone": "(303) 555-0142", "website": None, "rating": 4.8,
+         "reviews": 127, "hours": [f"{x}: 7:00 AM – 6:00 PM" for x in ("Monday", "Tuesday", "Wednesday", "Thursday",
+                                    "Friday", "Saturday", "Sunday")], "photos": 6, "maps_uri": "https://maps.google.com/?cid=9",
+         "type": "roofing_contractor", "type_label": "Roofing contractor", "status": "OPERATIONAL",
+         "photo_refs": refs, "review_quotes": quotes}
+
+    # Google content that must stay live: the cached/non-view copy never has photo names or reviews
+    pc = places.client()
+    assert pc.details(b["place_id"])["photo_refs"] == [] and pc.details(b["place_id"])["review_quotes"] == []
+    assert "photo_refs" in pc.details(b["place_id"], live=True)
+    assert local.site_content(b, d)["photo_source"] == "stock"  # not a view (e.g. emails, checks): stock photos only
+
+    # a view: their own Google photos through our route, each credited, plus Google Maps attribution
+    cv = local.site_content(b, d, view=True)
+    assert cv["photo_source"] == "google" and len(cv["photos"]) == 6
+    assert all(p.startswith(f"/m/{b['token']}/photo?n=") for p in cv["photos"]) and cv["photo_credits"][0][0]["name"] == "Owner 0"
+    with mock.patch.object(local, "live_details", return_value=d):
+        r = c.get(f"/m/{b['token']}")
+    assert r.status_code == 200 and 'translate="no">Google Maps' in r.text and "Owner 0" in r.text and "Owner 5" in r.text
+    assert 'property="og:image"' not in r.text  # link previews must not pull Google photos
+    # the photo route: signed names only, fetched now, never cached
+    src = cv["photos"][0].replace("&amp;", "&")
+    n, sig = re.search(r"n=([^&]+)&s=(\w+)", src).groups()
+    before = places.photos_left_today()
+    pr = c.get(src, follow_redirects=False)
+    assert pr.status_code == 302 and "googleusercontent.com" in pr.headers["location"]
+    assert pr.headers["cache-control"] == "no-store" and places.photos_left_today() == before - 1
+    assert c.get(f"/m/{b['token']}/photo?n={n}&s={'0' * 24}", follow_redirects=False).status_code == 404
+    other = unquote(n).replace("ph0", "ph9")
+    assert c.get(f"/m/{b['token']}/photo?n={other}&s={sig}", follow_redirects=False).status_code == 404
+    # budget: the day's photo calls used up -> the page uses stock photos, the route sends stock
+    with mock.patch.object(config, "PLACES_DAILY_CAP_PHOTOS", config.PLACES_DAILY_CAP_PHOTOS - places.photos_left_today()):
+        assert places.photos_left_today() == 0
+        assert local.site_content(b, d, view=True)["photo_source"] == "stock"
+        pr = c.get(src, follow_redirects=False)
+        assert pr.status_code == 302 and pr.headers["location"] == "/m/_stock/roof-1.jpg"
+    # fewer than 2 photos -> stock for the trade (roofing pictures for a roofer)
+    one = {**d, "photo_refs": refs[:1]}
+    co = local.site_content(b, one, view=True)
+    assert co["photo_source"] == "stock" and co["hero_photo"] == "/m/_stock/roof-1.jpg"
+    st = c.get("/m/_stock/roof-1.jpg")
+    assert st.status_code == 200 and st.headers["content-type"] == "image/jpeg" and st.content[:2] == b"\xff\xd8"
+    assert c.get("/m/_stock/..%2Fsecret.jpg").status_code == 404 and c.get("/m/_stock/nope-1.jpg").status_code == 404
+    for theme in local.THEMES:  # every theme has its pictures (health: only dentists, see stock_key)
+        k = local.stock_key(theme, "dentist" if theme == "health" else "")
+        assert k and (local.STOCK_DIR / f"{k}-1.jpg").is_file() and (local.STOCK_DIR / f"{k}-2.jpg").is_file(), theme
+    assert local.stock_key("health", "veterinarian") is None
+    assert local.stock_key("trades", "hvac contractor") == "hvac" and local.stock_key("food", "mexican restaurant") == "food"
+    # emailed pictures are stored files: stock only, inlined (the capture has no server)
+    html, _ = emailshots.site_html(b, d)
+    assert "/photo?" not in html and "googleusercontent" not in html and "data:image/jpeg;base64," in html
+    assert "Sample photo" in html
+    # the redesign lane keeps their own logo and photos
+    site = {"score": 40, "checks": [], "paragraphs": [], "photos": ["https://their.site/a.jpg", "https://their.site/b.jpg"],
+            "logo": "https://their.site/logo.png"}
+    rb = dict(b, site_json=json.dumps(site))
+    cr = local.site_content(rb, d, view=True)
+    assert cr["photos"] == site["photos"] and cr["photo_source"] is None and cr["logo"] == site["logo"]
+
+    # filler: the rating at most twice, the town not on every line, real reviews quoted with a first name
+    page = env.get_template("site2.html").render(c=cv, mock=True, preview_link="#", assist=None)
+    text = _visible(page)
+    assert text.count("4.8") <= 2, text.count("4.8")
+    assert text.replace(d["address"], "").count("Denver") <= 3, text.count("Denver")  # eyebrow, About, "Find us in"
+    assert "Based in" not in text and "Right here in" not in text and "Local to" not in text
+    assert len(cv["quotes"]) == 2 and {q["name"] for q in cv["quotes"]} == {"Karen", "James"}
+    assert "Karen" in text and "Miller" not in text and "BEST ROOFERS" not in text and "Terrible" not in text
+    assert "word for word" in text and "Google review" in text
+    assert cv["headline"].startswith("Roofing contractor known for") and "fair prices" in cv["headline"]
+    assert any(w["title"].startswith("Customers mention") for w in cv["why"])
+    assert copycheck.check(cv) == [], copycheck.check(cv)
+    assert copycheck.rating_mentions(cv) <= 1 and copycheck.town_mentions(cv) <= 2
+    bad = dict(cv, trust=[{"icon": "star", "text": "4.8 stars"}], why=cv["why"] + [{"icon": "home", "title": "Based in Denver",
+                                                                                     "text": "Right here in Denver."}])
+    probs = copycheck.check(bad)
+    assert any("rating is repeated" in p for p in probs) and any("town name is repeated" in p for p in probs), probs
+    # without live reviews the headline is still theirs when their own site says a year; else the trade line
+    assert copywriter.build(name="X Roofing", theme_key="trades", category="roofing contractor",
+                            site={"paragraphs": ["We have been roofing homes since 1998."]})["headline"] == "Roofing contractor since 1998."
+
+    # two senders: Zoho (10) and Resend (15) take turns, then none for the day
+    used = {"z": 0, "r": 0}
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), \
+            mock.patch.object(local, "_zoho_sent_today", side_effect=lambda: used["z"]), \
+            mock.patch.object(local, "_resend_pitches_today", side_effect=lambda: used["r"]):
+        order = []
+        while (snd := local.pitch_sender()) is not None and len(order) < 40:
+            k = "z" if snd[1] else "r"
+            used[k] += 1
+            order.append(k)
+    assert order.count("z") == config.PITCH_ZOHO_DAILY == 10 and order.count("r") == config.PITCH_RESEND_DAILY == 15
+    assert order[:2] == ["z", "r"] and "zzz" not in "".join(order)  # spread out, not one mailbox in a burst
+    assert config.PITCH_ZOHO_DAILY + config.PITCH_RESEND_DAILY <= config.OUTREACH_DAILY_SEND_LIMIT
+    # Resend count: website emails only (pitch rows carry the business), Zoho rows not counted
+    n0 = local._resend_pitches_today()
+    e1 = emailer.send("outreach", "r1@shop.test", "s", "<p>x</p>", "x", channel_id="place:r1", business=True)
+    db.update("emails", e1, {"business_id": b["id"]})
+    assert local._resend_pitches_today() == n0 + 1
+
+    # queue: 4.7+ with many reviews in a big-ticket trade first, then either one, then the rest
+    assert local.top_rated({"rating": 4.8, "reviews": 127}) and not local.top_rated({"rating": 4.6, "reviews": 300})
+    assert not local.top_rated({"rating": 4.9, "reviews": 5})
+    assert local.big_ticket("roofing contractor") and local.big_ticket("restaurant") and not local.big_ticket("nail salon")
+    rows = [{"category": "nail salon", "top_rated": 1, "site_json": None, "checks_json": "[]"},
+            {"category": "plumber", "top_rated": 0, "site_json": None, "checks_json": "[]"},
+            {"category": "barber shop", "top_rated": 0, "site_json": None, "checks_json": "[]"},
+            {"category": "roofing contractor", "top_rated": 1, "site_json": json.dumps({"checks": []}), "checks_json": "[]"},
+            {"category": "hvac contractor", "top_rated": 1, "site_json": None, "checks_json": "[]"},
+            # built before top_rated existed: the stored audit yes/no stands in
+            {"category": "electrician", "top_rated": None, "site_json": None,
+             "checks_json": json.dumps([{"key": "rating", "passed": True}, {"key": "reviews", "passed": True}])}]
+    got = [r["category"] for r in sorted(rows, key=local.queue_key)]
+    assert got == ["hvac contractor", "electrician", "roofing contractor", "nail salon", "plumber", "barber shop"], got
+    # scan stores the yes/no only (never the rating) and keeps the review floor
+    assert "top_rated" in dict(db.q1("SELECT * FROM businesses LIMIT 1")).keys()
+    assert not set(dict(db.q1("SELECT * FROM businesses LIMIT 1")).keys()) & {"rating", "reviews", "photo_refs"}
+    with mock.patch.object(config, "LOCAL_MIN_REVIEWS", 10_000):
+        st = local.daily_scan(1)
+        assert st.get("kept", 0) == 0
+    print("upgrade 2026-12-13 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1331,4 +1489,5 @@ if __name__ == "__main__":
     test_sales_qa_2026_12_09()
     test_held_about_and_queue_2026_12_10()
     test_pitch_rewrite_2026_12_11()
+    test_upgrade_2026_12_13()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

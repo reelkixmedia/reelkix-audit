@@ -558,13 +558,71 @@ def usable_own(p: str) -> bool:
     return sum(c.isupper() for c in letters) / max(len(letters), 1) < 0.25
 
 
-def why_items(facts: dict, rating, reviews: int, where: str, phone, hours) -> list[dict]:
-    """'Why choose us', built ONLY from facts their site or Google states, then plain facts about the page itself."""
+# ------------------------------------------------------------------ their Google reviews (2026-12-13)
+# What customers keep saying, as a short phrase for copy. Counted over the reviews Google returns live (up to 5);
+# a theme needs 2+ reviews saying it. No phrase here is a promise copycheck would hold (no "on time", "free", ...).
+REVIEW_THEMES = [  # (phrase, words in a review, packs it fits; None = every trade)
+    ("fair prices", r"fair price|fairly priced|reasonabl|affordab|good price|great price|fair quote|honest (?:price|quote)", None),
+    ("friendly service", r"friendl|courteous|welcoming|polite|\bkind\b", None),
+    ("honest advice", r"\bhonest|trustworth|transparen|upfront|up front", None),
+    ("careful work", r"attention to detail|thorough|meticulous|careful|quality work|\bneat\b|clean(?:ed)? up", None),
+    ("quick service", r"\bquick|\bfast\b|prompt|right away|in no time", None),
+    ("clear answers", r"explain|walked (?:me|us) through|communicat|answered (?:all )?(?:my|our) questions", None),
+    ("fresh food", r"\bfresh\b|delicious|tasty|flavou?r", ("food",)),
+    ("generous portions", r"portion|generous", ("food",)),
+]
+QUOTE_BAD = re.compile(r"https?://|www\.|@|\b\d{3}[-. )]\d{3}|\b(?:fuck|shit|damn|hell|crap|sucks?)\b", re.I)
+
+
+def review_themes(quotes: list[dict] | None, pack_key: str = "default") -> list[tuple[str, int]]:
+    """[(phrase, how many reviews say it)], most-said first, from the live Google reviews (4-5 stars only)."""
+    good = [q.get("text", "") for q in quotes or [] if (q.get("rating") or 0) >= 4]
+    out = []
+    for phrase, words, packs in REVIEW_THEMES:
+        if packs and pack_key not in packs:
+            continue
+        n = sum(bool(re.search(words, t, re.I)) for t in good)
+        if n >= 2:
+            out.append((phrase, n))
+    return sorted(out, key=lambda x: -x[1])
+
+
+def quote_ok(text: str) -> bool:
+    """A review short and clean enough to quote word for word (we never edit a review). Same rules copycheck uses on
+    the page: no exclamation marks, hype words, shouting, links, phone numbers or swearing."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    if not 40 <= len(t) <= 220 or "!" in t or HYPE.search(t) or QUOTE_BAD.search(t) or "\n" in (text or "").strip():
+        return False
+    if re.search(r"\b[A-Z]{3,}\b(?:\W+\b[A-Z]{3,}\b){1,}", t) or not re.search(r"[.?]$", t):
+        return False
+    return bool(re.match(r"[A-Z0-9\"“']", t))
+
+
+def first_name(display: str) -> str:
+    w = re.sub(r"[^\w'’ -]", "", (display or "").strip()).split()
+    return w[0][:1].upper() + w[0][1:] if w and len(w[0]) >= 2 and not w[0].isdigit() else ""
+
+
+def pick_quotes(quotes: list[dict] | None, themes: list[tuple[str, int]] | None = None, n: int = 2) -> list[dict]:
+    """1-2 short real reviews (4-5 stars, English), the ones naming what customers say most first. Text unchanged."""
+    words = [w for p, _ in themes or [] for ph, w, _ in REVIEW_THEMES if ph == p]
+    ok = [q for q in quotes or [] if (q.get("rating") or 0) >= 4 and quote_ok(q.get("text", ""))
+          and first_name(q.get("author", "")) and (q.get("lang") or "en").startswith("en")]
+    ok.sort(key=lambda q: (-sum(bool(re.search(w, q["text"], re.I)) for w in words), len(q["text"])))
+    return [{"text": re.sub(r"\s+", " ", q["text"]).strip(), "name": first_name(q["author"]),
+             "uri": q.get("author_uri") or "", "rating": q.get("rating") or 5, "when": q.get("when") or ""}
+            for q in ok[:n]]
+
+
+def why_items(facts: dict, rating, reviews: int, where: str, phone, hours,
+              themes: list[tuple[str, int]] | None = None) -> list[dict]:
+    """'Why choose us', built ONLY from facts their site or Google states, then plain facts about the page itself.
+    2026-12-13: no rating here (the hero and the reviews section show it) and no "Based in <town>" filler."""
     items = []
-    if rating and reviews >= 5:
-        items.append(("star", f"Rated {rating:.1f} on Google", f"From {reviews:,} Google reviews."))
+    for phrase, n in (themes or [])[:2]:  # what their customers keep saying, from live Google reviews
+        items.append(("star", f"Customers mention {phrase}", f"{n} recent Google reviews say so."))
     if facts["since"]:
-        items.append(("clock", f"Here since {facts['since']}", f"Serving {where or 'the area'} since {facts['since']}."))
+        items.append(("clock", f"Here since {facts['since']}", f"In business since {facts['since']}."))
     if facts["licensed"] or facts["insured"]:
         both = facts["licensed"] and facts["insured"]
         items.append(("shield", "Licensed and insured" if both else ("Licensed" if facts["licensed"] else "Insured"),
@@ -578,8 +636,6 @@ def why_items(facts: dict, rating, reviews: int, where: str, phone, hours) -> li
                            ("walk_ins", "Walk-ins welcome", "Stop by, no appointment needed.")):
         if facts[k]:
             items.append(("check", title, text))
-    if where:
-        items.append(("home", f"Based in {where}", f"Right here in {where}."))
     if phone:
         items.append(("check", "Easy to reach", "Call, or get directions in one tap."))
     if hours:
@@ -591,8 +647,12 @@ def why_items(facts: dict, rating, reviews: int, where: str, phone, hours) -> li
 def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: str | None = None,
           email: str | None = None, address: str = "", maps_uri: str | None = None, hours: list[str] | None = None,
           rating: float | None = None, reviews: int = 0, site: dict | None = None, owner: dict | None = None,
-          type_label: str = "", category: str = "", scan_city: str = "") -> dict:
-    """Everything the page template renders. owner = what the business confirmed in the setup form (wins)."""
+          type_label: str = "", category: str = "", scan_city: str = "", photos: list[str] | None = None,
+          photo_credits: list[list[dict]] | None = None, photo_source: str | None = None,
+          review_quotes: list[dict] | None = None) -> dict:
+    """photos: the preview's pictures when they aren't the owner's or their own site's (their Google photos, fetched
+    when the page is viewed, with photo_credits; or our stock photos). review_quotes: live Google reviews, never stored."""
+    # Everything the page template renders. owner = what the business confirmed in the setup form (wins).
     pack = dict(TRADES.get(theme_key) or TRADES["default"])
     pack["key"] = theme_key if theme_key in TRADES else "default"
     sub_key = _subtrade(category, type_label) if pack["key"] in ("trades", "beauty", "food", "default") else None
@@ -613,23 +673,33 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     services = _services(pack, site_text, owner.get("services"))
     in_where = f" in {where}" if where else ""
 
-    headline = owner.get("tagline") or _pick(pack["headlines"], seed)
+    themes = review_themes(review_quotes, pack["key"])
+    quotes = pick_quotes(review_quotes, themes)
+    # 2026-12-13: the headline uses THEIR details first (the year their site says they started, then what their
+    # Google reviews keep saying); the trade lines are the fallback.
+    if facts["since"]:
+        own_head = f"{label} since {facts['since']}."
+    elif themes:
+        own_head = f"{label} known for {' and '.join(p for p, _ in themes[:2])}."
+    else:
+        own_head = None
+    headline = owner.get("tagline") or own_head or _pick(pack["headlines"], seed)
+    head_since = bool(facts["since"]) and headline == own_head  # the year is in the headline: not again below it
     eyebrow = f"{label}{in_where}"
     proof = []
     if rating and reviews >= 5:
         proof.append(f"{rating:.1f} from {reviews:,} Google reviews")
-    if facts["since"]:
-        proof.append(f"Serving {where or 'the area'} since {facts['since']}")
+    if facts["since"] and not head_since:
+        proof.append(f"In business since {facts['since']}")
     elif facts["family"]:
         proof.append("Family-owned")
     svc_names = [s["name"] for s in services if s["name"] != "Our services"][:3]
     svc_line = (", ".join(svc_names[:-1]) + " and " + svc_names[-1].lower() if len(svc_names) > 1
                 else (svc_names[0] if svc_names else label))
-    # The hero line is OURS (clean, checked); their own words go in the About section.
-    sub = owner.get("blurb") or pack["promise"].format(**{"in": in_where, "services": svc_line})
-    trust = []
-    if rating and reviews >= 5:
-        trust.append({"icon": "star", "text": f"{rating:.1f} stars · {reviews:,} reviews"})
+    # The hero line is OURS (clean, checked); their own words go in the About section. No town here: the line above
+    # the headline already says it (2026-12-13: the town was on the page 6-8 times).
+    sub = owner.get("blurb") or pack["promise"].format(**{"in": "", "services": svc_line})
+    trust = []  # 2026-12-13: no rating badge (shown twice already) and no "Local to <town>"
     for k, lab in (("licensed", "Licensed"), ("insured", "Insured"), ("family", "Family-owned"),
                    ("veteran", "Veteran-owned"), ("woman", "Woman-owned"), ("free_estimates", "Free estimates"),
                    ("emergency", "Emergency service"), ("walk_ins", "Walk-ins welcome"), ("warranty", "Work guaranteed")):
@@ -637,14 +707,11 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
             trust.append({"icon": "shield" if k in ("licensed", "insured", "warranty") else "check", "text": lab})
     if facts["since"]:
         trust.append({"icon": "clock", "text": f"Since {facts['since']}"})
-    if where:
-        trust.append({"icon": "home", "text": f"Local to {where}"})
 
     primary_label = pack["primary"][0] if phone else "Get directions"
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
-    rated = f"Our customers rate us {rating:.1f} stars on Google. " if rating and reviews >= 5 else ""
-    our_about = f"{name} is a local {label.lower()}{in_where}. {rated}Call us with any questions."
+    our_about = f"{name} is a local {label.lower()}{in_where}. Call us with any questions."
     about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
                                         for a in [_sentence(p, 180, whole=True)] if a and usable_own(a)), "")  # short quote; check what is SHOWN
     about = about or our_about
@@ -654,6 +721,10 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     title = f"{name}{' | ' + label + in_where if where else ''}"
     desc = _sentence(f"{name}: {sub}", 155)
     pal = PALETTES[pack["key"]]
+    rated_proof = bool(rating and reviews >= 5)
+    extra_proof = proof[1:] if rated_proof else proof  # everything but the rating (it's shown twice, no more)
+    own_photos = owner.get("photos") or site.get("photos") or []
+    pics = own_photos or photos or []
     accent, accent_ink = readable_accent(owner.get("color") or site.get("color") or pal[0], pal[0])
     c = tidy_content({
         "name": name, "eyebrow": eyebrow, "headline": _sentence(headline, 80), "sub": sub, "proof": proof,
@@ -662,17 +733,20 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "primary": {"label": primary_label, "href": _phone_href(phone) or maps_uri or "#visit"},
         "secondary": {"label": "Get directions", "href": maps_uri} if maps_uri and phone else None,
         "trust": trust[:5], "services": services, "services_title": "What we offer",
-        "why": why_items(facts, rating, reviews, where, phone, hours),
+        "why": why_items({**facts, "since": None} if head_since else facts, rating, reviews, where, phone, hours, themes),
         "process": [{"n": i + 1, "title": t, "text": x} for i, (t, x) in enumerate(pack["process"])],
         "about": about, "faqs": faqs[:5],
         "logo": owner.get("logo") or site.get("logo"),
-        "photos": (owner.get("photos") or site.get("photos") or [])[:7],
-        "hero_photo": (owner.get("photos") or site.get("photos") or [None])[0] or site.get("og_image"),
+        "photos": pics[:7],
+        "hero_photo": (pics or [None])[0] or site.get("og_image"),
+        "photo_source": None if own_photos else photo_source,  # "google" (credits shown), "stock", or theirs
+        "photo_credits": [] if own_photos else (photo_credits or []),
+        "quotes": quotes, "about_note": " · ".join(extra_proof),
         "socials": {**(site.get("socials") or {}), **(owner.get("socials") or {})},
         "accent": accent, "accent_ink": accent_ink, "deep": pal[1], "soft": pal[2], "font_display": pal[3], "font_body": pal[4],
         "icon": TRADE_ICON.get(pack["key"], "check"), "icons": ICONS, "social_svg": SOCIAL_SVG,
-        "final_title": f"Ready when you are{', ' + where if where else ''}.",
-        "final_text": ("Give us a call. " if phone else "") + (proof[0] + "." if proof else "We'd love to hear from you."),
+        "final_title": "Ready when you are.",
+        "final_text": ("Give us a call. " if phone else "") + (extra_proof[0] + "." if extra_proof else "We'd love to hear from you."),
         "seo": {"title": title[:65], "description": desc, "type": "LocalBusiness"},
         "theme": pack["key"], "subtrade": sub_key, "source_text": source,
     })

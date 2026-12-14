@@ -222,9 +222,19 @@ LOCAL_SEARCHES_PER_DAY = _i("LOCAL_SEARCHES_PER_DAY", 25)  # scan budget; self-s
 PLACES_MONTHLY_CAP_SEARCH = _i("PLACES_MONTHLY_CAP_SEARCH", 900)
 PLACES_MONTHLY_CAP_DETAILS = _i("PLACES_MONTHLY_CAP_DETAILS", 900)
 PLACES_MONTHLY_CAP_DETAILS_LITE = _i("PLACES_MONTHLY_CAP_DETAILS_LITE", 4500)  # name-level calls (Pro SKU, 5,000 free)
+# 2026-12-13: the business's own Google photos on its preview, fetched when the page is viewed (never stored).
+# Place Details Photos SKU: 1,000 free a month. 30 a day x 31 days = 930; past either cap, the page uses stock photos.
+PLACES_MONTHLY_CAP_PHOTOS = _i("PLACES_MONTHLY_CAP_PHOTOS", 900)
+PLACES_DAILY_CAP_PHOTOS = _i("PLACES_DAILY_CAP_PHOTOS", 30)
+PREVIEW_GOOGLE_PHOTOS = _b("PREVIEW_GOOGLE_PHOTOS", True)
 DETAILS_VISIT_RESERVE = _i("DETAILS_VISIT_RESERVE", 150)  # full calls kept for preview visits; emails use lite below it
 # Established businesses only: a listing with this many Google reviews has real customers and money coming in
 LOCAL_MIN_REVIEWS = _i("LOCAL_MIN_REVIEWS", 8)
+# 2026-12-13: first emails go to these first: 4.7+ on Google with many reviews, in trades where a job is worth a lot
+LOCAL_TOP_RATING = float(_s("LOCAL_TOP_RATING", "4.7"))
+LOCAL_TOP_MIN_REVIEWS = _i("LOCAL_TOP_MIN_REVIEWS", 40)
+BIG_TICKET_WORDS = tuple(w.strip() for w in _s("BIG_TICKET_WORDS", "roof,hvac,heating,air condition,plumb,electric,"
+                                                 "landscap,lawn care,remodel,renovat,restaurant").split(",") if w.strip())
 LOCAL_TARGET = _s("LOCAL_TARGET", "no_website")  # no_website | no_website_or_weak
 # Redesigns: businesses that HAVE a website get it read (sitecheck.py); weak ones get a redesigned preview,
 # and the email they publish on their own site is used automatically (Nikko, 2026-11-23: "fully automatic").
@@ -295,6 +305,9 @@ ZOHO_ADDR = _s("ZOHO_ADDR", "nikko@getreelkix.com")
 ZOHO_SMTP_HOST = _s("ZOHO_SMTP_HOST", "smtppro.zoho.com")
 ZOHO_IMAP_HOST = _s("ZOHO_IMAP_HOST", "imappro.zoho.com")
 PITCH_ZOHO_DAILY = _i("PITCH_ZOHO_DAILY", 10)
+# 2026-12-13 (Nikko: more sends): with Zoho set up, website pitches also go out through Resend as Nikko, at most this
+# many a day (Resend free plan: 100 a day for everything). Both inside OUTREACH_DAILY_SEND_LIMIT.
+PITCH_RESEND_DAILY = _i("PITCH_RESEND_DAILY", 15)
 PITCH_MSGID_DOMAIN = "websites.reelkix.com"  # Message-IDs of website pitches (the other engine leaves those replies alone)
 # Their new site inside the email (Nikko 2026-12-11): a phone screenshot in email 1 and the page scrolling as a GIF in
 # email 2, made per business with Playwright on the scheduler and hosted on a Cloudflare Pages project that

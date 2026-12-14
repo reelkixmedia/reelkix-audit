@@ -6,8 +6,9 @@ done-for-you, or consult) -> owner fills setup form
 
 Online only (owner decision 2026-11-16): no postcards, no texts, no calls.
 
-Guardrails from the spec: only place IDs are stored (details are re-fetched), no Google photos on
-mock sites, "Concept by Reelkix, not affiliated" banner, noindex + private link, expiry, no
+Guardrails from the spec: only place IDs are stored (details are re-fetched). Google photos and reviews (2026-12-13)
+are only fetched while someone views a preview and never stored or cached, with the authors credited; emailed
+pictures (stored files) use our stock photos. "Concept by Reelkix, not affiliated" banner, noindex + private link, expiry, no
 booking/ordering/payment forms acting as the business, no automated texts, no calls.
 """
 from __future__ import annotations
@@ -127,7 +128,7 @@ def ai_mention_check(name: str, category: str, city: str) -> bool | None:
         return None
 
 
-# ------------------------------------------------------------------ mock site themes (stock, no Google photos)
+# ------------------------------------------------------------------ mock site themes
 THEMES = {
     "beauty": {"types": ["nail_salon", "beauty_salon", "hair_salon", "hair_care", "spa", "barber_shop"],
                "accent": "#c2477a", "bg": "#fff6f9", "tagline": "Look good. Feel better.",
@@ -194,19 +195,90 @@ def _chain_site(url: str) -> bool:
                                (f"%://{host}%", f"%://www.{host}%")))
 
 
-def site_content(b, d: dict, owner: dict | None = None) -> dict:
+# ------------------------------------------------------------------ preview photos (2026-12-13)
+# Previews of businesses with no website used to show an icon on a gradient. Now: their own Google photos while
+# someone is looking (photo_route in app_local.py fetches each one live; nothing is stored), else hand-picked stock
+# photos for the trade (Pexels License, hosted with the site: creator_audit/static/stock, sources in CREDITS.json).
+STOCK_DIR = __import__("pathlib").Path(__file__).parent / "static" / "stock"
+_STOCK_SUB = {"roof", "plumb", "electric", "hvac", "landscap", "remodel", "clean", "paint", "hair"}
+GOOGLE_PHOTOS_MAX = 6  # hero + About + up to 4 in the gallery
+
+
+def stock_key(theme_key: str, category: str = "", type_label: str = "") -> str | None:
+    text = f"{category} {type_label}".lower()
+    sub = copywriter._subtrade(category, type_label) if theme_key in ("trades", "beauty", "food", "default") else None
+    if sub in _STOCK_SUB:
+        return sub
+    if theme_key == "health":  # a dentist's chair on a vet's or chiropractor's page would be wrong: no stock there
+        return "dental" if "dent" in text else None
+    return theme_key if (STOCK_DIR / f"{theme_key}-1.jpg").exists() else None
+
+
+def stock_photos(theme_key: str, category: str = "", type_label: str = "") -> list[str]:
+    k = stock_key(theme_key, category, type_label)
+    return [f"/m/_stock/{k}-{i}.jpg" for i in (1, 2)] if k else []
+
+
+def _photo_sig(token: str, name: str) -> str:
+    import hmac
+    key = hashlib.sha256(f"photos|{config.ADMIN_PASSWORD}|{config.GOOGLE_PLACES_API_KEY}".encode()).digest()
+    return hmac.new(key, f"{token}|{name}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def photo_sig_ok(token: str, name: str, sig: str) -> bool:
+    import hmac
+    return bool(sig) and hmac.compare_digest(_photo_sig(token, name), sig)
+
+
+def google_photos(b, d: dict) -> list[dict]:
+    """[{src, credit}] for the preview being viewed: the business's own Google photos through our photo route, or []
+    (fewer than 2, switched off, or not enough of today's photo budget left for the whole page)."""
+    from urllib.parse import quote
+    refs = [r for r in d.get("photo_refs") or [] if r.get("name")][:GOOGLE_PHOTOS_MAX]
+    if not config.PREVIEW_GOOGLE_PHOTOS or len(refs) < 2 or not b or not _col(b, "token"):
+        return []
+    if places.photos_left_today() < len(refs):
+        return []
+    return [{"src": f"/m/{b['token']}/photo?n={quote(r['name'], safe='')}&s={_photo_sig(b['token'], r['name'])}",
+             "credit": r.get("credit") or []} for r in refs]
+
+
+def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> dict:
     """Everything the premium site template renders: live Google details + what their own site says
-    (redesigns) + what the owner confirmed (paid sites). See copywriter.py for the research behind it."""
+    (redesigns) + what the owner confirmed (paid sites). See copywriter.py for the research behind it.
+    view=True: someone is looking at the page right now (/m/<token>), so their Google photos and reviews may be used
+    (d must come from live_details(b, view=True)). Otherwise the page uses stock photos and no reviews."""
     site = json.loads(b["site_json"]) if b and b["site_json"] else None
     if owner is None and b is not None and _col(b, "preview_json"):  # changes the owner asked for on their preview
         owner = json.loads(b["preview_json"])
     pc = d.get("postal") or {}
-    return copywriter.build(
-        name=d["name"], theme_key=theme_for(d.get("type", ""), b["category"] if b else "")["key"],
-        city=pc.get("city", ""), state=pc.get("state", ""), phone=d.get("phone"), address=d.get("address", ""),
-        maps_uri=d.get("maps_uri"), hours=d.get("hours"), rating=d.get("rating"), reviews=d.get("reviews") or 0,
-        site=site, owner=owner, type_label=d.get("type_label", ""), category=b["category"] if b else "",
-        scan_city=b["city"] if b else "")
+    theme_key = theme_for(d.get("type", ""), b["category"] if b else "")["key"]
+    category = b["category"] if b else ""
+    photos = credits = source = None
+    if not site and not (owner or {}).get("photos"):  # the redesign lane keeps their own logo and photos
+        g = google_photos(b, d) if view else []
+        if g:
+            photos, credits, source = [x["src"] for x in g], [x["credit"] for x in g], "google"
+        else:
+            photos = stock_photos(theme_key, category, d.get("type_label", "")) or None
+            source = "stock" if photos else None
+    quotes = (d.get("review_quotes") or []) if view else []
+
+    def build(review_quotes):
+        return copywriter.build(
+            name=d["name"], theme_key=theme_key,
+            city=pc.get("city", ""), state=pc.get("state", ""), phone=d.get("phone"), address=d.get("address", ""),
+            maps_uri=d.get("maps_uri"), hours=d.get("hours"), rating=d.get("rating"), reviews=d.get("reviews") or 0,
+            site=site, owner=owner, type_label=d.get("type_label", ""), category=category,
+            scan_city=b["city"] if b else "", photos=photos, photo_credits=credits, photo_source=source,
+            review_quotes=review_quotes)
+    c = build(quotes)
+    if quotes:  # the review-based lines get the same wording check; if they add a problem, the page goes without them
+        from . import copycheck
+        plain = build([])
+        if len(copycheck.check(c)) > len(copycheck.check(plain)):
+            c = plain
+    return c
 
 
 def copy_problems(b, d: dict) -> list[str]:
@@ -325,7 +397,7 @@ def build_business(d: dict, category: str, city: str, site: dict | None = None, 
     now = db.now()
     bid = db.insert("businesses", {
         "place_id": d["place_id"], "category": category, "city": city, "stage": "built", "token": db.token(),
-        "score": score, "checks_json": json.dumps(checks), "ai_mentioned": None if ai is None else int(ai),
+        "score": score, "top_rated": int(top_rated(d)), "checks_json": json.dumps(checks), "ai_mentioned": None if ai is None else int(ai),
         "kind": "redesign" if site else "no_website", "site_url": (site or {}).get("final_url"),
         "site_json": json.dumps(site) if site else None, "site_score": (site or {}).get("score"),
         "expires_at": db.iso(now + timedelta(days=config.MOCK_EXPIRY_DAYS)),
@@ -549,13 +621,14 @@ def get(token: str):
     return db.q1("SELECT * FROM businesses WHERE token=?", (token,))
 
 
-def live_details(b) -> dict | None:
-    """Fresh details from Google, or None (no key, outage, or the monthly free cap is used up)."""
+def live_details(b, view: bool = False) -> dict | None:
+    """Fresh details from Google, or None (no key, outage, or the monthly free cap is used up).
+    view=True: for a page someone is viewing now: a fresh call with photo names and reviews (never cached)."""
     pc = places.client()
     if not pc:
         return None
     try:
-        return pc.details(b["place_id"])
+        return pc.details(b["place_id"], live=view)
     except places.PlacesError as e:
         log.warning("place details unavailable: %s", e)
         return None
@@ -1150,17 +1223,35 @@ def _zoho_sent_today() -> int:
     return r["n"] if r else 0
 
 
+def _resend_pitches_today() -> int:
+    """Website emails sent through Resend today (pitch rows carry the business; Zoho rows say via='zoho')."""
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    r = db.q1("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND (via IS NULL OR via<>'zoho') "
+              "AND kind IN ('outreach','outreach_followup') AND created_at>=? AND status IN ('sent','pending')", (start,))
+    return r["n"] if r else 0
+
+
 def pitch_sender() -> tuple[str, dict | None] | None:
-    """(From, smtp) for the next website pitch: the Zoho mailbox as Nikko when its app password is set (at most
-    PITCH_ZOHO_DAILY a day; the other outreach engine uses the same mailbox), else Resend as Nikko.
-    None = Zoho's share for today is used up: no more pitches today."""
-    if config.ZOHO_APP_PASSWORD:
-        if _zoho_sent_today() >= config.PITCH_ZOHO_DAILY:
-            return None
-        return (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
-                {"host": config.ZOHO_SMTP_HOST, "port": 587, "user": config.ZOHO_ADDR,
-                 "password": config.ZOHO_APP_PASSWORD, "via": "zoho"})
-    return f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None
+    """(From, smtp) for the next website pitch. With the Zoho app password set (2026-12-13): BOTH the Zoho mailbox
+    (at most PITCH_ZOHO_DAILY a day; the other outreach engine uses it too) and Resend as Nikko (at most
+    PITCH_RESEND_DAILY), taking turns by how much of each one's share is used. Without Zoho: Resend only.
+    None = both shares for today are used up: no more pitches today."""
+    resend = (f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None)
+    if not config.ZOHO_APP_PASSWORD:
+        return resend
+    z_used, r_used = _zoho_sent_today(), _resend_pitches_today()
+    z_left, r_left = config.PITCH_ZOHO_DAILY - z_used, config.PITCH_RESEND_DAILY - r_used
+    if z_left <= 0 and r_left <= 0:
+        return None
+    zoho = (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
+            {"host": config.ZOHO_SMTP_HOST, "port": 587, "user": config.ZOHO_ADDR,
+             "password": config.ZOHO_APP_PASSWORD, "via": "zoho"})
+    if r_left <= 0:
+        return zoho
+    if z_left <= 0:
+        return resend
+    # the one with the smaller share used goes next (Zoho on a tie), so the day's emails alternate
+    return zoho if z_used / max(config.PITCH_ZOHO_DAILY, 1) <= r_used / max(config.PITCH_RESEND_DAILY, 1) else resend
 
 
 def _thread(b) -> tuple[str | None, str | None]:
@@ -1180,6 +1271,36 @@ def shot_url(b, step: int) -> str | None:
     if not key or step > 1 or not config.EMAIL_SHOTS:
         return None
     return f"{config.BASE_URL}/i/{key}.{'jpg' if step == 0 else 'gif'}"
+
+
+def top_rated(d: dict) -> bool:
+    """4.7+ on Google with many reviews (2026-12-13). Stored as this yes/no only (like the audit score), never the
+    rating itself."""
+    return (d.get("rating") or 0) >= config.LOCAL_TOP_RATING and (d.get("reviews") or 0) >= config.LOCAL_TOP_MIN_REVIEWS
+
+
+def big_ticket(category: str, type_label: str = "") -> bool:
+    """Trades where one job is worth a lot (roofing, HVAC, plumbing, electrical, landscaping, remodeling, restaurants)."""
+    text = f"{category} {type_label}".lower().replace("_", " ")
+    return any(w in text for w in config.BIG_TICKET_WORDS)
+
+
+def _top(b) -> bool:
+    v = _col(b, "top_rated")
+    if v is not None:
+        return bool(v)
+    try:  # built before 2026-12-13: the audit's own yes/no (4.3+ and 25+ reviews) is the nearest stored signal
+        ok = {c["key"]: c["passed"] for c in json.loads(_col(b, "checks_json") or "[]")}
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(ok.get("rating") and ok.get("reviews"))
+
+
+def queue_key(b) -> tuple[int, int]:
+    """First-email order: highly rated businesses in big-ticket trades first, then either one, then the rest; inside
+    each, no website first, then visibly broken sites, then modern ones (_tier). Stable sort keeps approved_at order."""
+    big, top = big_ticket(b["category"] or ""), _top(b)
+    return (0 if big and top else 1 if big or top else 2), _tier(b)
 
 
 def _tier(b) -> int:
@@ -1219,7 +1340,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
     res["visitor"] = 0
     # Warmest first (2026-12-10): with 100+ first emails waiting, a first-emails-first queue filled every pass, so no
     # follow-up went out after Dec 4 and no preview visitor ever got their note.
-    first = sorted(first, key=_tier)  # stable: no-site and visibly broken sites first, approved_at order within
+    first = sorted(first, key=queue_key)  # stable: top-rated big-ticket first, then no-site/broken sites, approved_at within
     queue = [(b, "visitor") for b in visitors] + [(b, "follow") for b in follow] + [(b, "first") for b in first]
     for b, kind in queue:
         is_follow = kind == "follow"
@@ -1255,7 +1376,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 res["held"] += 1
                 continue
         sender = pitch_sender()
-        if sender is None:  # the Zoho mailbox's share for today is used: the rest wait for tomorrow
+        if sender is None:  # both mailboxes' shares for today are used: the rest wait for tomorrow
             res["zoho_cap"] = True
             break
         from_addr, smtp = sender

@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import logging
+import re
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -62,9 +63,21 @@ def key_for(token: str, version: str = "") -> str:
     return hashlib.sha256(f"shot:{token}:{version}".encode()).hexdigest()[:20]
 
 
+# Bumped when the preview design changes, so businesses not emailed yet get pictures of the new design (2026-12-13:
+# photo hero, less filler). Older keys stay valid for emails already sent.
+DESIGN = "v2"
+
+
 def _key(b) -> str:
     from . import local
-    return key_for(b["token"], local._col(b, "preview_json") or "")
+    return key_for(b["token"], (local._col(b, "preview_json") or "") + "|" + DESIGN)
+
+
+def _needs(b) -> bool:
+    """No pictures yet (never tried), or pictures of an older design."""
+    from . import local
+    key = local._col(b, "shot_key")
+    return b["shots_at"] is None or bool(key and key != _key(b))
 
 
 PROBE = "/i/ok.txt"
@@ -95,13 +108,13 @@ def due(limit: int | None = None) -> list:
     limit = limit or config.PITCH_MAX_PER_PASS or 10
     soon = db.iso(db.now() - timedelta(days=max(config.LOCAL_FOLLOWUP_DAYS - 1, 0)))
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent=1 AND last_emailed_at<=? "
-                  "AND first_visit_at IS NULL AND hold_reason IS NULL AND shots_at IS NULL AND contact_email IS NOT NULL "
-                  "ORDER BY last_emailed_at", (soon,))
+                  "AND first_visit_at IS NULL AND hold_reason IS NULL AND (shots_at IS NULL OR shot_key IS NOT NULL) "
+                  "AND contact_email IS NOT NULL ORDER BY last_emailed_at", (soon,))
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
-                 "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL AND shots_at IS NULL "
-                 "ORDER BY approved_at")
-    now_ok = [b for b in list(follow) + sorted(first, key=local._tier)
-              if local.in_local_send_hours(b["city"]) and local.local_weekday(b["city"]) < 5]
+                 "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL "
+                 "AND (shots_at IS NULL OR shot_key IS NOT NULL) ORDER BY approved_at")
+    now_ok = [b for b in list(follow) + sorted(first, key=local.queue_key)
+              if _needs(b) and local.in_local_send_hours(b["city"]) and local.local_weekday(b["city"]) < 5]
     return now_ok[:limit]
 
 
@@ -118,9 +131,17 @@ def site_html(b, d: dict) -> tuple[str, dict]:
     """The preview site exactly as /m/<token> renders it (no chat button), and its content."""
     from . import local
     from .report import env
-    c = local.site_content(b, d)
+    c = local.site_content(b, d)  # not view=True: these pictures are stored files, so never their Google photos
     html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None, assist=None)
+    html = re.sub(r'/m/_stock/([a-z]+-\d\.jpg)', lambda m: _stock_data(m.group(1)), html)  # page has no server here
     return html.replace("</head>", f"<style>{HIDE_CSS}</style></head>", 1), c
+
+
+def _stock_data(fname: str) -> str:
+    """A stock photo inlined (data: URL), since the capture renders the page from a string with no server behind it."""
+    from . import local
+    f = local.STOCK_DIR / fname
+    return "data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode() if f.is_file() else ""
 
 
 def _capture(browser, html: str) -> tuple[bytes, bytes, list[bytes]]:

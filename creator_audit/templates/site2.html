@@ -8,7 +8,7 @@
 <meta name="description" content="{{ c.seo.description }}">
 <meta property="og:title" content="{{ c.seo.title }}">
 <meta property="og:description" content="{{ c.seo.description }}">
-{% if c.hero_photo %}<meta property="og:image" content="{{ c.hero_photo }}">{% endif %}
+{% if c.hero_photo and c.photo_source != 'google' %}<meta property="og:image" content="{{ c.hero_photo }}">{% endif %}
 <meta name="theme-color" content="{{ c.deep }}">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ c.font_display|replace(' ', '+') }}:opsz,wght@9..144,500;9..144,600;9..144,700&family={{ c.font_body }}:wght@400;500;600;700&display=swap">
@@ -55,7 +55,7 @@ font:600 16px/1 var(--body);text-decoration:none;border:0;cursor:pointer;transit
 .hero{position:relative;overflow:hidden;background:radial-gradient(1200px 500px at 85% -10%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 60%),linear-gradient(180deg,var(--soft),#fff 85%)}
 .hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(32px,5vw,72px);align-items:center;padding:clamp(48px,7vw,96px) 0 clamp(56px,7vw,104px)}
 .hero h1{font-size:clamp(40px,6.2vw,72px);margin:18px 0 20px}
-.hero .lead{max-width:540px}
+.hero .lead{max-width:540px}.hero h1.long{font-size:clamp(34px,4.8vw,58px)}
 .cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
 .proof{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:28px;color:var(--ink-2);font-size:15px}
 .proof b{color:var(--ink)}.proof .dot{width:4px;height:4px;border-radius:50%;background:var(--ink-3)}
@@ -72,7 +72,14 @@ radial-gradient(circle at 75% 80%,color-mix(in srgb,var(--accent) 80%,#000) 0,tr
 .float.closed .pulse{background:#9ca3af;animation:none;box-shadow:none}
 .float .pulse{width:10px;height:10px;border-radius:50%;background:#16a34a;box-shadow:0 0 0 0 rgba(22,163,74,.5);animation:pulse 2s infinite;flex:none}
 @keyframes pulse{70%{box-shadow:0 0 0 10px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
-@media(max-width:900px){.hero .wrap{grid-template-columns:1fr}.visual{aspect-ratio:16/11;order:2}.float{left:14px;bottom:14px}}
+@media(max-width:900px){.hero .wrap{grid-template-columns:1fr;padding-top:20px}.visual{aspect-ratio:16/11}.hero-media{order:-1}.float{left:14px;bottom:14px}}
+/* photo credits (their Google photos: the author + Google Maps, as Google requires) */
+.credit{position:absolute;right:10px;bottom:10px;z-index:2;max-width:75%;padding:4px 9px;border-radius:999px;background:rgba(10,12,16,.62);color:#fff;font:500 11.5px/1.3 var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.credit a{color:#fff;text-decoration:underline}.visual .credit{top:12px;bottom:auto}
+.quotes{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-top:22px}
+.q{margin:0;padding:26px 28px;border:1px solid var(--line);border-radius:var(--radius);background:#fff}
+.q blockquote{margin:12px 0 14px;font-size:18px;line-height:1.55;color:var(--ink)}.q figcaption{color:var(--ink-3);font-size:14.5px}
+.q figcaption a{color:var(--ink-2);font-weight:600}.note{margin-top:14px;color:var(--ink-3);font-size:13.5px}
 /* trust strip */
 .trust{border-block:1px solid var(--line);background:#fff}
 .trust .wrap{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 40px;padding:22px 0}
@@ -94,7 +101,7 @@ radial-gradient(circle at 75% 80%,color-mix(in srgb,var(--accent) 80%,#000) 0,tr
 @media(max-width:860px){.why{grid-template-columns:1fr}}
 /* split (about) */
 .split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,88px);align-items:center}
-.split .photo{border-radius:24px;overflow:hidden;aspect-ratio:5/4;box-shadow:var(--shadow)}
+.split .photo{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:5/4;box-shadow:var(--shadow)}
 .split .photo img{width:100%;height:100%;object-fit:cover}
 .split .quote{border-left:3px solid var(--accent);padding-left:20px;margin-top:26px;color:var(--ink-2);font-style:italic}
 @media(max-width:860px){.split{grid-template-columns:1fr}}
@@ -107,7 +114,7 @@ radial-gradient(circle at 75% 80%,color-mix(in srgb,var(--accent) 80%,#000) 0,tr
 @media(max-width:860px){.steps{grid-template-columns:1fr}}
 /* gallery */
 .gallery{display:grid;gap:14px;grid-template-columns:repeat(4,1fr);grid-auto-rows:220px}
-.gallery figure{margin:0;border-radius:16px;overflow:hidden;background:var(--soft)}.gallery img{width:100%;height:100%;object-fit:cover;transition:transform .6s ease}
+.gallery figure{position:relative;margin:0;border-radius:16px;overflow:hidden;background:var(--soft)}.gallery img{width:100%;height:100%;object-fit:cover;transition:transform .6s ease}
 .gallery figure:hover img{transform:scale(1.04)}.gallery figure:first-child{grid-column:span 2;grid-row:span 2}
 .gallery:has(figure:nth-child(5):last-child) figure:first-child{grid-row:span 2}
 @media(max-width:760px){.gallery{grid-template-columns:repeat(2,1fr);grid-auto-rows:160px}}
@@ -153,6 +160,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 </head>
 <body>
 {% macro icon(name, cls="ico") %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.icons[name] }}"/></svg>{% endmacro %}
+{% macro credit(i) %}{% if c.photo_source == 'google' %}{% set cr = c.photo_credits[i] if c.photo_credits|length > i else [] %}<span class="credit">Photo{% if cr %}: {% for a in cr %}{% if a.uri %}<a href="{{ a.uri }}" target="_blank" rel="noopener">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <span translate="no">Google Maps</span></span>{% elif c.photo_source == 'stock' and mock %}<span class="credit">Sample photo · yours goes here</span>{% endif %}{% endmacro %}
 {% macro stars(n) %}<span class="stars" aria-label="{{ n }} out of 5 stars">{% for i in range(5) %}<svg viewBox="0 0 24 24"><path d="{{ c.icons['star'] }}" {% if n < i + 0.5 %}opacity=".25"{% endif %}/></svg>{% endfor %}</span>{% endmacro %}
 {% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Private preview.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
 
@@ -166,7 +174,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 <section class="hero"><div class="wrap">
   <div class="reveal">
     <span class="eyebrow">{{ c.eyebrow }}</span>
-    <h1>{{ c.headline }}</h1>
+    <h1{% if c.headline|length > 38 %} class="long"{% endif %}>{{ c.headline }}</h1>
     <p class="lead">{{ c.sub }}</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="{{ c.primary.href }}">{% if c.phone_href %}<svg class="ico" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>{% endif %}{{ c.primary.label }}</a>
@@ -175,11 +183,10 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
     {% if c.proof %}<div class="proof">{% if c.rating and c.reviews >= 5 %}{{ stars(c.rating) }}{% endif %}
       {% for p in c.proof %}{% if not loop.first %}<span class="dot"></span>{% endif %}<span>{% if loop.first and c.rating and c.reviews >= 5 %}<b>{{ p.split(" ", 1)[0] }}</b> {{ p.split(" ", 1)[1] }}{% else %}{{ p }}{% endif %}</span>{% endfor %}</div>{% endif %}
   </div>
-  <div class="reveal" style="position:relative">
-    {% if c.hero_photo %}<div class="visual"><img src="{{ c.hero_photo }}" alt="{{ c.name }}" fetchpriority="high" onerror="this.parentNode.classList.add('art');this.remove()"></div>
+  <div class="reveal hero-media" style="position:relative">
+    {% if c.hero_photo %}<div class="visual"><img src="{{ c.hero_photo }}" alt="{{ c.name }}" fetchpriority="high" onerror="this.parentNode.classList.add('art');this.parentNode.querySelector('.credit')?.remove();this.remove()">{{ credit(0) }}</div>
     {% else %}<div class="visual art" aria-hidden="true"><span class="ring"></span><span class="ring r2"></span>{{ icon(c.icon, "ico big") }}</div>{% endif %}
-    {% if c.hours %}<div class="float" data-open><span class="pulse"></span><div><b data-open-label>Open this week</b><span data-open-hours>{{ c.city or 'See hours below' }}</span></div></div>
-    {% elif c.rating %}<div class="float">{{ stars(c.rating) }}<div><b>{{ '%.1f'|format(c.rating) }} on Google</b>{{ c.reviews }} reviews</div></div>{% endif %}
+    {% if c.hours %}<div class="float" data-open><span class="pulse"></span><div><b data-open-label>Open this week</b><span data-open-hours>See hours below</span></div></div>{% endif %}
   </div>
 </div></section>
 
@@ -197,10 +204,10 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 </div></section>
 
 <section class="sec" id="about"><div class="wrap {{ 'split' if c.photos|length > 1 else 'solo' }}">
-  {% if c.photos|length > 1 %}<div class="photo reveal"><img src="{{ c.photos[1] }}" alt="{{ c.name }}" loading="lazy" onerror="this.parentNode.remove()"></div>{% endif %}
+  {% if c.photos|length > 1 %}<div class="photo reveal"><img src="{{ c.photos[1] }}" alt="{{ c.name }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(1) }}</div>{% endif %}
   <div class="reveal"><span class="eyebrow">About us</span><h2 style="margin:14px 0 20px">Who we are.</h2>
   <p class="lead">{{ c.about }}</p>
-  {% if c.proof %}<p class="quote">{{ c.proof|join(' · ') }}</p>{% endif %}
+  {% if c.about_note %}<p class="quote">{{ c.about_note }}</p>{% endif %}
   <div class="cta-row"><a class="btn btn-primary" href="{{ c.primary.href }}">{{ c.primary.label }}</a></div></div>
 </div></section>
 
@@ -209,14 +216,17 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
   <div class="steps">{% for s in c.process %}<div class="reveal"><span class="n">{{ s.n }}</span><h3>{{ s.title }}</h3><p>{{ s.text }}</p></div>{% endfor %}</div>
 </div></section>
 
-{% if c.photos|length >= 6 %}<section class="sec" style="padding-top:0"><div class="wrap">
-  <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>Take a look.</h2></div>
-  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ c.name }} photo {{ loop.index }}" loading="lazy" onerror="this.parentNode.remove()"></figure>{% endfor %}</div>
+{% if c.photos|length >= 5 %}<section class="sec" style="padding-top:0"><div class="wrap">
+  <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>Take a look.</h2>{% if c.photo_source == 'google' and c.maps_uri %}<p><a href="{{ c.maps_uri }}" target="_blank" rel="noopener">See every photo on <span translate="no">Google Maps</span></a></p>{% endif %}</div>
+  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ c.name }} photo {{ loop.index }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(loop.index0 + 2) }}</figure>{% endfor %}</div>
 </div></section>{% endif %}
 
 {% if c.rating and c.reviews >= 5 %}<section class="sec" id="reviews" style="padding-top:0"><div class="wrap">
   <div class="rating reveal"><div><span class="eyebrow">Reviews</span><div style="display:flex;align-items:center;gap:18px;margin-top:14px"><span class="score">{{ '%.1f'|format(c.rating) }}</span><div>{{ stars(c.rating) }}<div style="color:var(--ink-2);margin-top:6px">from {{ '{:,}'.format(c.reviews) }} Google reviews</div></div></div></div>
   {% if c.maps_uri %}<a class="btn btn-ghost" href="{{ c.maps_uri }}" target="_blank" rel="noopener">Read the reviews on Google</a>{% endif %}</div>
+  {% if c.quotes %}<div class="quotes">{% for q in c.quotes %}<figure class="q reveal">{{ stars(q.rating) }}<blockquote>“{{ q.text }}”</blockquote>
+    <figcaption>{% if q.uri %}<a href="{{ q.uri }}" target="_blank" rel="noopener">{{ q.name }}</a>{% else %}{{ q.name }}{% endif %} · Google review{% if q.when %} · {{ q.when }}{% endif %}</figcaption></figure>{% endfor %}</div>
+  <p class="note">Short 4- and 5-star reviews from the ones Google lists first, shown word for word.{% if c.maps_uri %} <a href="{{ c.maps_uri }}" target="_blank" rel="noopener">All reviews on <span translate="no">Google Maps</span></a>{% endif %}</p>{% endif %}
 </div></section>{% endif %}
 
 <section class="sec" style="padding-top:0"><div class="wrap">
@@ -244,7 +254,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;
 </div></section>
 </main>
 
-<footer><div class="wrap"><span>© {{ c.name }}{% if c.city %} · {{ c.city }}{% endif %}{% if mock %} · Concept by {{ cfg.BRAND }}{% else %} · Site by {{ cfg.BRAND }}{% endif %}</span>
+<footer><div class="wrap"><span>© {{ c.name }}{% if mock %} · Concept by {{ cfg.BRAND }}{% else %} · Site by {{ cfg.BRAND }}{% endif %}</span>
 {% if c.socials %}<div class="social">{% for k, u in c.socials.items() if k in c.social_svg %}<a href="{{ u }}" target="_blank" rel="noopener" aria-label="{{ c.name }} on {{ k|title }}"><svg viewBox="0 0 24 24">{{ c.social_svg[k]|safe }}</svg></a>{% endfor %}</div>{% endif %}
 </div></footer>
 

@@ -23,7 +23,7 @@ def _site_ctx_from_details(d: dict, theme: dict) -> dict:
             "tagline": theme["tagline"], "blurb": theme["blurb"], "type_label": d.get("type_label"), "email": None}
 
 
-def _live_business(token: str):
+def _live_business(token: str, view: bool = False):
     b = local.get(token)
     if not b:
         return None, None, msg("Not found", "This preview link isn't valid.", 404)
@@ -32,7 +32,7 @@ def _live_business(token: str):
                                f"Previews are kept for {config.MOCK_EXPIRY_DAYS} days. Email {config.SUPPORT_EMAIL} "
                                "if you'd still like a website.", 410)
     try:
-        d = local.live_details(b)
+        d = local.live_details(b, view=view)
     except Exception:  # noqa: BLE001  (Places cap reached or outage)
         d = None
     if not d:
@@ -202,10 +202,10 @@ def business_consult(token: str):
 
 @app.get("/m/{token}", response_class=HTMLResponse)
 def mock_site(token: str, staff: str = "", embed: str = ""):
-    b, d, err = _live_business(token)
+    b, d, err = _live_business(token, view=True)  # someone is looking: their Google photos + reviews, fetched now
     if err:
         return err
-    c = local.site_content(b, d)
+    c = local.site_content(b, d, view=True)
     # the website assistant, working on their preview (staff views never tell us someone tried it)
     assist = (assistant.knowledge(c, mode="staff" if staff == "1" else "preview", post=f"/m/{token}/assistant")
               if config.ASSISTANT_ENABLED else None)
@@ -213,6 +213,38 @@ def mock_site(token: str, staff: str = "", embed: str = ""):
     html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None if embed == "1" else f"/b/{token}",
                                                  assist=assist)
     return _noindex(HTMLResponse(html))
+
+
+_STOCK_FILE = re.compile(r"[a-z]+-\d\.jpg")
+
+
+@app.get("/m/_stock/{fname}")
+def stock_photo(fname: str):
+    """Our stock photos for previews (Pexels License, hosted with the site)."""
+    f = local.STOCK_DIR / fname
+    if not _STOCK_FILE.fullmatch(fname) or not f.is_file():
+        raise HTTPException(404)
+    return Response(f.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+
+@app.get("/m/{token}/photo")
+def preview_photo(token: str, n: str = "", s: str = ""):
+    """One of the business's own Google photos, fetched from Google now, for the page being viewed. Nothing is stored
+    or cached: we ask Google for a short-lived link and send the browser there. When today's photo budget is used
+    up or Google doesn't answer, the trade's stock photo is shown instead."""
+    from . import places
+    b = local.get(token)
+    if not b or not local.photo_sig_ok(token, n, s):
+        raise HTTPException(404)
+    no_store = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    pc = places.client()
+    try:
+        if not pc or local.is_expired(b):
+            raise places.PlacesError("unavailable")
+        return RedirectResponse(pc.photo_uri(n), status_code=302, headers=no_store)
+    except places.PlacesError:
+        stock = local.stock_photos(local.theme_for("", b["category"] or "")["key"], b["category"] or "")             or ["/m/_stock/default-1.jpg"]
+        return RedirectResponse(stock[0], status_code=302, headers=no_store)
 
 
 @app.post("/b/{token}/ask")
