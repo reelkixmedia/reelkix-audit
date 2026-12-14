@@ -1313,6 +1313,26 @@ def _pitch_health(days: int = 7) -> tuple[int, int, int]:
     return (sent["n"] if sent else 0), int((bad["bounces"] if bad else 0) or 0), int((bad["spam"] if bad else 0) or 0)
 
 
+def website_sends_held() -> int:
+    """Sends of today's shared OUTREACH_DAILY_SEND_LIMIT that creator and ad emails must leave for website emails
+    (2026-12-14). Weekdays only, until OUTREACH_WEBSITE_HOLD_UNTIL (Eastern), only while website emails are
+    waiting, and never more than today's website caps."""
+    if not config.OUTREACH_WEBSITE_RESERVE or local_weekday(None) >= 5 \
+            or local_hour(None) >= config.OUTREACH_WEBSITE_HOLD_UNTIL:
+        return 0
+    waiting = db.q1("SELECT COUNT(*) n FROM businesses WHERE stage IN ('approved','contacted') "
+                    "AND contact_email IS NOT NULL AND hold_reason IS NULL AND replied_at IS NULL "
+                    "AND (emails_sent=0 AND approved_at IS NOT NULL OR emails_sent BETWEEN 1 AND ?)",
+                    (config.LOCAL_MAX_FOLLOWUPS,))
+    if not waiting or not waiting["n"]:
+        return 0
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    done = db.q1("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind IN ('outreach','outreach_followup') "
+                 "AND status IN ('sent','pending') AND created_at>=?", (start,))
+    want = min(config.OUTREACH_WEBSITE_RESERVE, sum(pitch_caps()))
+    return max(0, want - (done["n"] if done else 0))
+
+
 def pitch_caps() -> tuple[int, int]:
     """Today's (Zoho, Resend) shares for website emails. From PITCH_RAMP_FROM each grows by PITCH_RAMP_STEP a week
     (first step on that day) up to PITCH_*_MAX; back to the base PITCH_*_DAILY while the last 7 days had a spam mark,

@@ -306,7 +306,8 @@ def send_due(ignore_hours: bool = False) -> dict:
     h = local_hour(None)  # US Eastern (the scheduler runs on UTC machines)
     if not ignore_hours and not (config.OUTREACH_SEND_HOURS[0] <= h < config.OUTREACH_SEND_HOURS[1]):
         return {"skipped": "outside send hours"}
-    room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today()
+    from .local import website_sends_held
+    room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today() - website_sends_held()  # website emails' share first
     res = {"sent": 0, "followups": 0, "blocked": 0, "waiting_on_teaser": 0}
     if room <= 0:
         return res

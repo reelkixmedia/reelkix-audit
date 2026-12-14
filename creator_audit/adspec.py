@@ -958,7 +958,7 @@ def send_due() -> dict:
     from . import local
     from .outreach import _sent_today
     res = {"sent": 0, "followups": 0, "blocked": 0}
-    room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today()
+    room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today() - local.website_sends_held()
     cutoff = db.iso(db.now() - timedelta(days=config.ADS_FOLLOWUP_DAYS))
     follow = db.q("SELECT * FROM ad_brands WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? "
                   "AND last_emailed_at<=? AND replied_at IS NULL AND first_visit_at IS NULL "

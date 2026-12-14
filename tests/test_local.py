@@ -1656,6 +1656,40 @@ def test_price_test_2027_01():
     print("price test 2027-01 OK")
 
 
+def test_website_share_2026_12_14():
+    """Nikko 2026-12-14 ("Yes, fix it"): creator emails took 60 of the 70 shared sends in one morning pass and no
+    website first email went out. Until 11 a.m. Pacific on weekdays, creator and ad emails leave website emails
+    their share of the day (up to 25, never more than today's website caps), and only while website emails wait."""
+    from unittest import mock
+    from creator_audit import outreach
+    tok = "share-test-" + str(db.q1("SELECT COUNT(*) n FROM businesses")["n"])
+    bid = db.insert("businesses", {"place_id": tok, "token": tok, "category": "roofing", "city": "Austin, TX", "stage": "approved",
+                                   "contact_email": "share@example.test", "approved_at": db.iso(), "emails_sent": 0,
+                                   "created_at": db.iso(), "updated_at": db.iso()})
+    try:
+        start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+        done = db.q1("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind IN ('outreach','outreach_followup') "
+                     "AND status IN ('sent','pending') AND created_at>=?", (start,))["n"]
+        with mock.patch.object(local, "pitch_caps", return_value=(10, 15)), \
+                mock.patch.object(local, "local_weekday", return_value=0):
+            with mock.patch.object(local, "local_hour", return_value=10):
+                assert local.website_sends_held() == max(0, 25 - done)
+                with mock.patch.object(config, "OUTREACH_WEBSITE_RESERVE", 0):
+                    assert local.website_sends_held() == 0
+                with mock.patch.object(local, "pitch_caps", return_value=(5, 5)):
+                    assert local.website_sends_held() == max(0, 10 - done)
+            with mock.patch.object(local, "local_hour", return_value=14):  # last website window has closed
+                assert local.website_sends_held() == 0
+        with mock.patch.object(local, "local_weekday", return_value=5), mock.patch.object(local, "local_hour", return_value=10):
+            assert local.website_sends_held() == 0  # no website emails on weekends
+        # creator emails see less room while the share is held
+        with mock.patch.object(local, "website_sends_held", return_value=config.OUTREACH_DAILY_SEND_LIMIT), \
+                mock.patch.object(outreach, "_sent_today", return_value=0):
+            assert outreach.send_due(ignore_hours=True)["sent"] == 0
+    finally:
+        db.ex("DELETE FROM businesses WHERE id=?", (bid,))
+
+
 def test_seen_plan_for_them_2026_12_14():
     """Nikko 2026-12-14: the buyer's 1-page plan is written for THEM: their old website, their area's busy season,
     what their reviews praise and complain about, who their customers are, how fresh the reviews are, their hours and
@@ -1726,4 +1760,6 @@ if __name__ == "__main__":
     test_need_first_2026_12_14()
     test_price_test_2027_01()
     test_seen_plan_for_them_2026_12_14()
+    test_website_share_2026_12_14()
+    print("website share 2026-12-14 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

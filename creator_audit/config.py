@@ -173,6 +173,11 @@ CREATOR_BACKFILL_PER_PASS = _i("CREATOR_BACKFILL_PER_PASS", 500)
 CREATOR_BACKFILL_SECONDS = _i("CREATOR_BACKFILL_SECONDS", 900)
 OUTREACH_MAX_TEASER_AGE_DAYS = _i("OUTREACH_MAX_TEASER_AGE_DAYS", 14)  # older audit numbers are too stale to quote
 OUTREACH_DAILY_SEND_LIMIT = _i("OUTREACH_DAILY_SEND_LIMIT", 40)
+# 2026-12-14 (Nikko: "Yes, fix it"): creator emails used 60 of the 70 shared sends in one morning pass, so no
+# website first email went out. On weekdays before OUTREACH_WEBSITE_HOLD_UNTIL (US Eastern hour; 14 = 11 a.m.
+# Pacific, when the last website send window closes) up to this many of the day's sends wait for website emails.
+OUTREACH_WEBSITE_RESERVE = _i("OUTREACH_WEBSITE_RESERVE", 25)
+OUTREACH_WEBSITE_HOLD_UNTIL = _i("OUTREACH_WEBSITE_HOLD_UNTIL", 14)
 # Local-business pitches: random pause between sends and a cap per pass (set in cron.yml; 0 = off, so admin clicks don't hang)
 PITCH_PAUSE_S = (_i("PITCH_PAUSE_MIN_S", 0), _i("PITCH_PAUSE_MAX_S", 0))
 PITCH_MAX_PER_PASS = _i("PITCH_MAX_PER_PASS", 0)
