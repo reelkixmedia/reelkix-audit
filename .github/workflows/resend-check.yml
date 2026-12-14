@@ -1,0 +1,21 @@
+name: resend-check
+# Manual run of the Resend bounce check (creator_audit/resend_events.py), the same step every cron pass runs before
+# sending: reads Resend's sent-email list with the RESEND_READ_API_KEY secret and puts bounced / spam-marked /
+# suppressed addresses on do-not-contact. Sends nothing. Public log: counts only.
+on:
+  workflow_dispatch: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -c "from creator_audit import db, resend_events; db.init(); print('resend_events ->', resend_events.run())"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESEND_READ_API_KEY: ${{ secrets.RESEND_READ_API_KEY }}
