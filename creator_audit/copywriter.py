@@ -408,14 +408,14 @@ TRADE_ICON = {"barber": "scissors", "beauty": "spark", "auto": "wrench", "carwas
 WHY_ICONS = ["check", "clock", "shield"]
 
 PALETTES = {  # (accent, deep, soft background, display font, body font)
-    "barber": ("#1f4e79", "#0e2238", "#f3f6fa", "Fraunces", "Inter"),
-    "beauty": ("#b8476f", "#3a1626", "#fbf4f6", "Playfair Display", "Inter"),
+    "barber": ("#1f4e79", "#0e2238", "#f3f6fa", "Bricolage Grotesque", "Inter"),
+    "beauty": ("#b8476f", "#3a1626", "#fbf4f6", "Instrument Serif", "Inter"),
     "food": ("#c0521c", "#3b1a08", "#fdf7f0", "Fraunces", "Inter"),
-    "auto": ("#0f766e", "#0b2523", "#f1f8f7", "Archivo", "Inter"),
-    "carwash": ("#0369a1", "#082f49", "#f0f7fc", "Archivo", "Inter"),
-    "health": ("#2563eb", "#0f1f44", "#f4f7fe", "Fraunces", "Inter"),
+    "auto": ("#0f766e", "#0b2523", "#f1f8f7", "Space Grotesk", "Inter"),
+    "carwash": ("#0369a1", "#082f49", "#f0f7fc", "Space Grotesk", "Inter"),
+    "health": ("#2563eb", "#0f1f44", "#f4f7fe", "Manrope", "Inter"),
     "trades": ("#c2410c", "#2b1409", "#fdf6f1", "Archivo", "Inter"),
-    "default": ("#1e5ac8", "#0f1b33", "#f5f8fd", "Fraunces", "Inter"),
+    "default": ("#1e5ac8", "#0f1b33", "#f5f8fd", "Manrope", "Inter"),
 }
 
 HYPE = re.compile(r"\b(best|world[- ]class|#1|number one|top[- ]rated|leading|premier|ultimate|amazing|awesome)\b", re.I)

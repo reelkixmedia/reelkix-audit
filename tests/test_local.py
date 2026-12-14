@@ -1275,7 +1275,7 @@ def test_pitch_rewrite_2026_12_11():
     row = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
     assert json.loads(row["preview_json"]) == {"tagline": "Fresh nails, done right.", "services": ["Gel", "Acrylic"],
                                                 "color": "#1e5ac8"} and row["shot_key"] is None
-    assert "Fresh nails, done right." in c.get(f"/m/{b['token']}?staff=1").text
+    assert "Fresh nails, done right." in _visible(c.get(f"/m/{b['token']}?staff=1").text)  # the headline may set its last words in italics
     # the note goes as a reply in their thread, from the pitch sender, and closes the request
     r = c.post(f"/admin/local/changes/{b['id']}/send", auth=AUTH, follow_redirects=False,
                data={"text": local.change_ready_text(row, {"name": "Shop"})})
@@ -1474,6 +1474,31 @@ def test_upgrade_2026_12_13():
     print("upgrade 2026-12-13 OK")
 
 
+def test_design_2026_12_14():
+    """The premium redesign: every theme loads a real Google font spec (Archivo has no opsz axis: asking for one broke
+    the font), headings set their last words in the italic serif without changing the words, their initials stand in
+    for a missing logo, and the page keeps every section the tests above rely on."""
+    import re
+    from creator_audit import copywriter
+    from creator_audit.report import env
+    for theme, pal in copywriter.PALETTES.items():
+        c = copywriter.build(name="Blue Fox & Sons Roofing", theme_key=theme, category="roofing contractor",
+                             phone="(303) 555-0100", maps_uri="https://maps.google.com/?cid=1", rating=4.8, reviews=50)
+        page = env.get_template("site2.html").render(c=c, mock=True, preview_link="#", assist=None)
+        font = re.search(r'href="(https://fonts.googleapis.com/css2\?[^"]+)"', page).group(1)
+        fam = pal[3].replace(" ", "+")
+        assert f"family={fam}:" in font and "Instrument+Serif" in font, (theme, font)
+        if pal[3] != "Fraunces":
+            assert "opsz,wght@9..144" not in font.split(f"family={fam}:")[1].split("&")[0], (theme, font)
+        assert '<span class="mono" aria-hidden="true">BF</span>' in page, theme
+        assert "<em>" in page.split("<h1")[1].split("</h1>")[0], theme
+        text = _visible(page)
+        assert c["headline"] in text and "Blue Fox & Sons Roofing" in text.replace("&amp;", "&"), theme
+        for need in ('id="services"', 'id="about"', 'id="visit"', 'class="bar"', 'class="hero', "data-open" if c["hours"] else ""):
+            assert need in page, (theme, need)
+    print("design 2026-12-14 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1490,4 +1515,5 @@ if __name__ == "__main__":
     test_held_about_and_queue_2026_12_10()
     test_pitch_rewrite_2026_12_11()
     test_upgrade_2026_12_13()
+    test_design_2026_12_14()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
