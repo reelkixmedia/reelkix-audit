@@ -113,7 +113,7 @@ def due(limit: int | None = None) -> list:
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL "
                  "AND (shots_at IS NULL OR shot_key IS NOT NULL) ORDER BY approved_at")
-    now_ok = [b for b in list(follow) + sorted(first, key=local.queue_key)
+    now_ok = [b for b in list(follow) + local.queue_order(first)
               if _needs(b) and local.in_local_send_hours(b["city"]) and local.local_weekday(b["city"]) < 5]
     return now_ok[:limit]
 

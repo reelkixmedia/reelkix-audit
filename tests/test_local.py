@@ -1435,7 +1435,7 @@ def test_upgrade_2026_12_13():
 
     # two senders: Zoho (10) and Resend (15) take turns, then none for the day
     used = {"z": 0, "r": 0}
-    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), \
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), mock.patch.object(config, "PITCH_RAMP_FROM", "2099-01-01"), \
             mock.patch.object(local, "_zoho_sent_today", side_effect=lambda: used["z"]), \
             mock.patch.object(local, "_resend_pitches_today", side_effect=lambda: used["r"]):
         order = []
@@ -1465,6 +1465,8 @@ def test_upgrade_2026_12_13():
             {"category": "electrician", "top_rated": None, "site_json": None,
              "checks_json": json.dumps([{"key": "rating", "passed": True}, {"key": "reviews", "passed": True}])}]
     got = [r["category"] for r in sorted(rows, key=local.queue_key)]
+    with mock.patch.object(config, "NEED_FIRST_FROM", "2099-01-01"):  # before need-first starts: the same order
+        assert [r["category"] for r in local.queue_order(rows)] == got
     assert got == ["hvac contractor", "electrician", "roofing contractor", "nail salon", "plumber", "barber shop"], got
     # scan stores the yes/no only (never the rating) and keeps the review floor
     assert "top_rated" in dict(db.q1("SELECT * FROM businesses LIMIT 1")).keys()
@@ -1553,6 +1555,58 @@ def test_plain_terms_2026_12_14():
     print("plain terms 2026-12-14 OK")
 
 
+def test_need_first_2026_12_14():
+    """Nikko 2026-12-14: businesses down to 2.5 stars, most in need first with the rating bands taking turns, who buys
+    counted by band, and more sends a day that grow each week and fall back after bounces or a spam mark."""
+    import datetime as dt
+    from unittest import mock
+    assert local.rating_band({"rating": 2.7}) == "low" and local.rating_band({"rating": 4.2}) == "mid"
+    assert local.rating_band({"rating": 4.8}) == "top" and local.rating_band({}) is None
+    # queue: no website first, then broken sites, then modern; inside, mid / low / top / unknown take turns
+    broken = json.dumps({"checks": [{"key": "https", "passed": False}]})
+    modern = json.dumps({"checks": [{"key": "https", "passed": True}]})
+
+    def row(n, band, site=None, cat="nail salon", top=0):
+        return {"n": n, "category": cat, "top_rated": top, "rating_band": band, "site_json": site, "checks_json": "[]"}
+    rows = [row("m-top", "top", modern), row("n-top", "top"), row("n-mid1", "mid"), row("n-mid2", "mid"),
+            row("b-low", "low", broken), row("n-low", "low"), row("n-old", None), row("n-mid-roof", "mid", cat="roofing"),
+            row("n-oldtop", None, top=1)]
+    with mock.patch.object(config, "NEED_FIRST_FROM", "2000-01-01"):
+        got = [r["n"] for r in local.queue_order(rows)]
+    assert got == ["n-mid-roof", "n-low", "n-top", "n-old", "n-mid1", "n-oldtop", "n-mid2", "b-low", "m-top"], got
+    # new scans skip under the floor
+    with mock.patch.object(config, "LOCAL_MIN_RATING", 9.0), mock.patch.object(local, "_searches_today", return_value=0):
+        st = local.daily_scan(max_searches=1)
+    assert st.get("kept", 0) == 0, st
+    assert "rating_band" in dict(db.q1("SELECT * FROM businesses LIMIT 1")).keys()
+
+    # send caps: base before the ramp, +5 a week from its first day up to the max, base again after a spam mark
+    def when(*a):
+        return mock.patch.object(db, "now", return_value=dt.datetime(*a, 15, tzinfo=dt.timezone.utc))
+    with mock.patch.object(config, "PITCH_RAMP_FROM", "2026-12-15"), \
+            mock.patch.object(local, "_pitch_health", return_value=(100, 1, 0)):
+        with when(2026, 12, 14):
+            assert local.pitch_caps() == (config.PITCH_ZOHO_DAILY, config.PITCH_RESEND_DAILY) == (10, 15)
+        with when(2026, 12, 15):
+            assert local.pitch_caps() == (15, 20)
+        with when(2026, 12, 22):
+            assert local.pitch_caps() == (20, 25)
+        with when(2027, 2, 1):
+            assert local.pitch_caps() == (25, 25)
+            assert sum(local.pitch_caps()) <= 70  # inside cron.yml's OUTREACH_DAILY_SEND_LIMIT
+            with mock.patch.object(local, "_pitch_health", return_value=(100, 0, 1)):
+                assert local.pitch_caps() == (10, 15)
+            with mock.patch.object(local, "_pitch_health", return_value=(100, 4, 0)):
+                assert local.pitch_caps() == (10, 15)
+            with mock.patch.object(local, "_pitch_health", return_value=(10, 2, 0)):  # too few sends to judge
+                assert local.pitch_caps() == (25, 25)
+    sent, bounces, spam = local._pitch_health()
+    assert sent >= 0 and bounces >= 0 and spam >= 0
+    cron = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "cron.yml"), encoding="utf-8").read()
+    assert 'OUTREACH_DAILY_SEND_LIMIT: "70"' in cron and 'LOCAL_MIN_RATING: "2.5"' in cron
+    print("need first 2026-12-14 OK")
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -1571,4 +1625,5 @@ if __name__ == "__main__":
     test_upgrade_2026_12_13()
     test_design_2026_12_14()
     test_plain_terms_2026_12_14()
+    test_need_first_2026_12_14()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

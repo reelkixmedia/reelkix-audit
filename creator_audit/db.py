@@ -607,8 +607,9 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN shot_key TEXT",  # their pictures: /i/<shot_key>.jpg (email 1) and .gif (email 2)
     "ALTER TABLE businesses ADD COLUMN shots_at TEXT",  # when the pictures were made (or last tried)
     "ALTER TABLE businesses ADD COLUMN replied_at TEXT",  # they answered one of our emails: the sequence stops
-    "ALTER TABLE businesses ADD COLUMN top_rated INTEGER",
-    "ALTER TABLE sites ADD COLUMN year_alert_at TEXT",  # Nikko told 30 days before the paid year ends  # 4.7+ with many reviews at the scan (send order only)
+    "ALTER TABLE businesses ADD COLUMN top_rated INTEGER",  # 4.7+ with many reviews at the scan (send order only)
+    "ALTER TABLE sites ADD COLUMN year_alert_at TEXT",  # Nikko told 30 days before the paid year ends
+    "ALTER TABLE businesses ADD COLUMN rating_band TEXT",  # low (<3.5) / mid / top (4.7+): a band only, never the rating
     # 2026-12-11 spec product ads
     "ALTER TABLE emails ADD COLUMN ad_brand_id INTEGER",
     "ALTER TABLE shot_files ADD COLUMN ad_brand_id INTEGER",  # the ad's video, poster and email GIF

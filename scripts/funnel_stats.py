@@ -119,6 +119,15 @@ rows = db.q("SELECT b.category, b.top_rated, b.checks_json, b.site_json FROM ema
             "WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? ORDER BY e.id", (since,))
 print(f"\n== First emails today, in send order (bucket 0 = top-rated big-ticket, 1 = one of the two, 2 = neither): {len(rows)}")
 print("  " + " ".join(str(local.queue_key(r)[0]) for r in rows))
+# 2026-12-14: from 12-15 the queue is most-in-need first with rating bands in turn: tier (0 no site, 1 broken site,
+# 2 modern) and band of each first email today, in send order
+rows = db.q("SELECT b.category, b.top_rated, b.rating_band, b.checks_json, b.site_json FROM emails e JOIN businesses b "
+            "ON b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? ORDER BY e.id", (since,))
+print(f"\n== First emails today as tier/band (tier 0 = no website, 1 = broken site, 2 = modern): {len(rows)}")
+print("  " + " ".join(f"{local._tier(r)}{local._band(r)[0]}" for r in rows))
+sent7, bounces7, spam7 = local._pitch_health()
+print(f"\n== Website send caps today (Zoho, Resend): {local.pitch_caps()}; last 7 days: {sent7} sent, "
+      f"{bounces7} hard bounces, {spam7} spam marks")
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
 show("First-email A/B since 2026-12-15 (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
@@ -126,3 +135,9 @@ show("First-email A/B since 2026-12-15 (a = control, b = plain words)", "SELECT 
      "visited, COUNT(DISTINCT CASE WHEN b.replied_at IS NOT NULL THEN b.id END) replied, COUNT(DISTINCT CASE WHEN "
      "b.paid_at IS NOT NULL THEN b.id END) paid FROM emails e JOIN businesses b ON b.id=e.business_id WHERE "
      "e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+# 2026-12-14 (Nikko: go down to 2.5 stars "and then keep track of who is actually buying"): every website business
+# ever emailed, by Google rating band (unknown = built before bands and not emailed with full details since)
+show("Who buys, by Google rating band (low = 2.5-3.4, mid = 3.5-4.6, top = 4.7+)", "SELECT COALESCE(b.rating_band, "
+     "CASE WHEN b.top_rated=1 THEN 'top' ELSE 'unknown' END) band, b.kind, COUNT(*) emailed, SUM(b.first_visit_at IS NOT "
+     "NULL) visited, SUM(b.replied_at IS NOT NULL) replied, SUM(b.paid_at IS NOT NULL) paid FROM businesses b WHERE "
+     "b.emails_sent>0 GROUP BY 1,2 ORDER BY 1,2")

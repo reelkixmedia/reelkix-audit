@@ -397,7 +397,7 @@ def build_business(d: dict, category: str, city: str, site: dict | None = None, 
     now = db.now()
     bid = db.insert("businesses", {
         "place_id": d["place_id"], "category": category, "city": city, "stage": "built", "token": db.token(),
-        "score": score, "top_rated": int(top_rated(d)), "checks_json": json.dumps(checks), "ai_mentioned": None if ai is None else int(ai),
+        "score": score, "top_rated": int(top_rated(d)), "rating_band": rating_band(d), "checks_json": json.dumps(checks), "ai_mentioned": None if ai is None else int(ai),
         "kind": "redesign" if site else "no_website", "site_url": (site or {}).get("final_url"),
         "site_json": json.dumps(site) if site else None, "site_score": (site or {}).get("score"),
         "expires_at": db.iso(now + timedelta(days=config.MOCK_EXPIRY_DAYS)),
@@ -453,6 +453,9 @@ def daily_scan(max_searches: int | None = None) -> dict:
                 continue
             if (d.get("reviews") or 0) < config.LOCAL_MIN_REVIEWS:  # brand new or barely trading: can't pay yet
                 stats["few_reviews"] = stats.get("few_reviews", 0) + 1
+                continue
+            if d.get("rating") is not None and d["rating"] < config.LOCAL_MIN_RATING:  # 2026-12-14: 2.5 stars and up
+                stats["low_rating"] = stats.get("low_rating", 0) + 1
                 continue
             if d["website"] and _chain_site(d["website"]):
                 stats["chains"] = stats.get("chains", 0) + 1
@@ -1260,7 +1263,8 @@ def pitch_sender() -> tuple[str, dict | None] | None:
     if not config.ZOHO_APP_PASSWORD:
         return resend
     z_used, r_used = _zoho_sent_today(), _resend_pitches_today()
-    z_left, r_left = config.PITCH_ZOHO_DAILY - z_used, config.PITCH_RESEND_DAILY - r_used
+    z_cap, r_cap = pitch_caps()
+    z_left, r_left = z_cap - z_used, r_cap - r_used
     if z_left <= 0 and r_left <= 0:
         return None
     zoho = (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
@@ -1271,7 +1275,41 @@ def pitch_sender() -> tuple[str, dict | None] | None:
     if z_left <= 0:
         return resend
     # the one with the smaller share used goes next (Zoho on a tie), so the day's emails alternate
-    return zoho if z_used / max(config.PITCH_ZOHO_DAILY, 1) <= r_used / max(config.PITCH_RESEND_DAILY, 1) else resend
+    return zoho if z_used / max(z_cap, 1) <= r_used / max(r_cap, 1) else resend
+
+
+def _pitch_health(days: int = 7) -> tuple[int, int, int]:
+    """(website emails sent, hard bounces, spam marks) over the last few days. Bounces and spam marks from both
+    mailboxes land on do-not-contact (Resend: webhook + resend_events; Zoho: bounce mails read over IMAP)."""
+    since = db.iso(db.now() - timedelta(days=days))
+    sent = db.q1("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind IN ('outreach','outreach_followup') "
+                 "AND status='sent' AND created_at>=?", (since,))
+    bad = db.q1("SELECT SUM(CASE WHEN lower(d.reason) LIKE '%spam%' THEN 0 ELSE 1 END) bounces, "
+                "SUM(CASE WHEN lower(d.reason) LIKE '%spam%' THEN 1 ELSE 0 END) spam FROM dnc d "
+                "WHERE d.created_at>=? AND d.email IS NOT NULL AND (lower(d.reason) LIKE '%bounce%' OR "
+                "lower(d.reason) LIKE '%spam%' OR lower(d.reason) LIKE '%suppressed%') AND lower(d.email) IN "
+                "(SELECT lower(contact_email) FROM businesses WHERE contact_email IS NOT NULL AND emails_sent>0)",
+                (since,))
+    return (sent["n"] if sent else 0), int((bad["bounces"] if bad else 0) or 0), int((bad["spam"] if bad else 0) or 0)
+
+
+def pitch_caps() -> tuple[int, int]:
+    """Today's (Zoho, Resend) shares for website emails. From PITCH_RAMP_FROM each grows by PITCH_RAMP_STEP a week
+    (first step on that day) up to PITCH_*_MAX; back to the base PITCH_*_DAILY while the last 7 days had a spam mark,
+    or (with 20+ sends to judge by) more than PITCH_RAMP_MAX_BOUNCE hard bounces."""
+    base = (config.PITCH_ZOHO_DAILY, config.PITCH_RESEND_DAILY)
+    try:
+        start = db.parse_iso(config.PITCH_RAMP_FROM + "T00:00:00+00:00")
+    except Exception:  # noqa: BLE001
+        return base
+    if not config.PITCH_RAMP_STEP or db.now() < start:
+        return base
+    sent, bounces, spam = _pitch_health()
+    if spam or (sent >= 20 and bounces / sent > config.PITCH_RAMP_MAX_BOUNCE):
+        return base
+    steps = ((db.now() - start).days // 7 + 1) * config.PITCH_RAMP_STEP
+    return (max(base[0], min(base[0] + steps, config.PITCH_ZOHO_MAX)),
+            max(base[1], min(base[1] + steps, config.PITCH_RESEND_MAX)))
 
 
 def _thread(b) -> tuple[str | None, str | None]:
@@ -1299,6 +1337,15 @@ def top_rated(d: dict) -> bool:
     return (d.get("rating") or 0) >= config.LOCAL_TOP_RATING and (d.get("reviews") or 0) >= config.LOCAL_TOP_MIN_REVIEWS
 
 
+def rating_band(d: dict) -> str | None:
+    """low (under 3.5), mid, or top (4.7+) on Google; None when unrated. Only this band is stored (2026-12-14), so the
+    funnel report can show which ratings actually buy."""
+    r = d.get("rating")
+    if r is None:
+        return None
+    return "top" if r >= config.LOCAL_TOP_RATING else "mid" if r >= 3.5 else "low"
+
+
 def big_ticket(category: str, type_label: str = "") -> bool:
     """Trades where one job is worth a lot (roofing, HVAC, plumbing, electrical, landscaping, remodeling, restaurants)."""
     text = f"{category} {type_label}".lower().replace("_", " ")
@@ -1321,6 +1368,39 @@ def queue_key(b) -> tuple[int, int]:
     each, no website first, then visibly broken sites, then modern ones (_tier). Stable sort keeps approved_at order."""
     big, top = big_ticket(b["category"] or ""), _top(b)
     return (0 if big and top else 1 if big or top else 2), _tier(b)
+
+
+def _band(b) -> str:
+    v = _col(b, "rating_band")
+    return v or ("top" if _top(b) else "unknown")
+
+
+def queue_order(rows) -> list:
+    """First-email order. From NEED_FIRST_FROM (Nikko 2026-12-14: "we are pitching at million dollar homes when they're
+    on mobile homes that actually need help"): most in need first, no website, then a visibly broken one, then
+    modern sites (_tier); inside each, the rating bands take turns (mid, low, top, then ones built before bands
+    existed) so every day reaches all of them and the funnel report can show who buys; big-ticket trades first
+    inside a band, approved_at order after that. Before that day: queue_key (top-rated big-ticket first)."""
+    rows = list(rows)
+    try:
+        need_first = db.now() >= db.parse_iso(config.NEED_FIRST_FROM + "T00:00:00+00:00")
+    except Exception:  # noqa: BLE001
+        need_first = True
+    if not need_first:
+        return sorted(rows, key=queue_key)
+    out = []
+    for tier in (0, 1, 2):
+        lanes = {k: [] for k in ("mid", "low", "top", "unknown")}
+        for b in rows:
+            if _tier(b) == tier:
+                lanes[_band(b)].append(b)
+        for k in lanes:
+            lanes[k].sort(key=lambda b: 0 if big_ticket(b["category"] or "") else 1)  # stable: approved_at within
+        while any(lanes.values()):
+            for k in lanes:
+                if lanes[k]:
+                    out.append(lanes[k].pop(0))
+    return out
 
 
 def _tier(b) -> int:
@@ -1360,7 +1440,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
     res["visitor"] = 0
     # Warmest first (2026-12-10): with 100+ first emails waiting, a first-emails-first queue filled every pass, so no
     # follow-up went out after Dec 4 and no preview visitor ever got their note.
-    first = sorted(first, key=queue_key)  # stable: top-rated big-ticket first, then no-site/broken sites, approved_at within
+    first = queue_order(first)  # most in need first, rating bands in turn (from NEED_FIRST_FROM; top-rated first before)
     queue = [(b, "visitor") for b in visitors] + [(b, "follow") for b in follow] + [(b, "first") for b in first]
     for b, kind in queue:
         is_follow = kind == "follow"
@@ -1388,6 +1468,13 @@ def send_emails(weekdays_only: bool = False) -> dict:
             db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
             res["blocked"] += 1
             continue
+        if full and d.get("rating") is not None:
+            if kind == "first" and d["rating"] < config.LOCAL_MIN_RATING:  # built before the 2.5-star floor
+                db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
+                res["blocked"] += 1
+                continue
+            if not _col(b, "rating_band"):  # built before bands: fill it in from today's details
+                db.ex("UPDATE businesses SET rating_band=? WHERE id=?", (rating_band(d), b["id"]))
         if not b["copy_reviewed"] or sitecheck.bad_email(b["contact_email"]):
             # lite details: only the address check (the wording passed on full details when it was built)
             problems = copy_problems(b, d) if full or sitecheck.bad_email(b["contact_email"]) else []

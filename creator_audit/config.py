@@ -238,6 +238,12 @@ LOCAL_MIN_REVIEWS = _i("LOCAL_MIN_REVIEWS", 8)
 # 2026-12-13: first emails go to these first: 4.7+ on Google with many reviews, in trades where a job is worth a lot
 LOCAL_TOP_RATING = float(_s("LOCAL_TOP_RATING", "4.7"))
 LOCAL_TOP_MIN_REVIEWS = _i("LOCAL_TOP_MIN_REVIEWS", 40)
+# 2026-12-14 (Nikko): reach businesses that need help, not only the ones already doing great. New scans keep
+# everyone rated LOCAL_MIN_RATING or higher (unrated ones too); from NEED_FIRST_FROM the first-email queue is
+# most-in-need first (no website, then a broken one) and takes the rating bands in turn (local.queue_order), and the
+# funnel report counts who buys by band.
+LOCAL_MIN_RATING = _f("LOCAL_MIN_RATING", 2.5)
+NEED_FIRST_FROM = _s("NEED_FIRST_FROM", "2026-12-15")
 BIG_TICKET_WORDS = tuple(w.strip() for w in _s("BIG_TICKET_WORDS", "roof,hvac,heating,air condition,plumb,electric,"
                                                  "landscap,lawn care,remodel,renovat,restaurant").split(",") if w.strip())
 LOCAL_TARGET = _s("LOCAL_TARGET", "no_website")  # no_website | no_website_or_weak
@@ -317,6 +323,14 @@ PITCH_ZOHO_DAILY = _i("PITCH_ZOHO_DAILY", 10)
 # 2026-12-13 (Nikko: more sends): with Zoho set up, website pitches also go out through Resend as Nikko, at most this
 # many a day (Resend free plan: 100 a day for everything). Both inside OUTREACH_DAILY_SEND_LIMIT.
 PITCH_RESEND_DAILY = _i("PITCH_RESEND_DAILY", 15)
+# 2026-12-14 (Nikko: "send more, the address has been sending for more than 2 weeks"): each mailbox's share grows by
+# PITCH_RAMP_STEP a day-cap every week from PITCH_RAMP_FROM (the first step on that day) up to its MAX, and drops back
+# to the base above when the last 7 days had a spam mark or more than PITCH_RAMP_MAX_BOUNCE hard bounces (pitch_caps).
+PITCH_RAMP_FROM = _s("PITCH_RAMP_FROM", "2026-12-15")
+PITCH_RAMP_STEP = _i("PITCH_RAMP_STEP", 5)
+PITCH_ZOHO_MAX = _i("PITCH_ZOHO_MAX", 25)
+PITCH_RESEND_MAX = _i("PITCH_RESEND_MAX", 25)
+PITCH_RAMP_MAX_BOUNCE = _f("PITCH_RAMP_MAX_BOUNCE", 0.03)
 PITCH_MSGID_DOMAIN = "websites.reelkix.com"  # Message-IDs of website pitches (the other engine leaves those replies alone)
 # Their new site inside the email (Nikko 2026-12-11): a phone screenshot in email 1 and the page scrolling as a GIF in
 # email 2, made per business with Playwright on the scheduler and hosted on a Cloudflare Pages project that

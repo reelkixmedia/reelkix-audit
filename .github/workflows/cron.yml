@@ -84,7 +84,9 @@ jobs:
           RESEND_READ_API_KEY: ${{ secrets.RESEND_READ_API_KEY }}
           MAIL_FROM: Reelkix Audits <audits@notify.reelkix.com>
           OUTREACH_FROM: Reelkix <hello@notify.reelkix.com>
-          OUTREACH_DAILY_SEND_LIMIT: "50"  # websites take it first (tasks.py); Resend free plan allows 100/day in all
+          # websites take it first (tasks.py); 2026-12-14: 50 -> 70 for the website ramp below (at most 50 websites:
+          # 25 Zoho + 25 Resend). Resend free plan allows 100/day in all: 25 websites + creators + clips stays under it.
+          OUTREACH_DAILY_SEND_LIMIT: "70"
           PITCH_PAUSE_MIN_S: "45"
           PITCH_PAUSE_MAX_S: "120"
           PITCH_MAX_PER_PASS: "10"
@@ -103,5 +105,9 @@ jobs:
           # 2026-12-13 (Nikko approved): pitches also go out through Resend as Nikko, ~15 a day, taking turns with Zoho:
           # ~25 website emails a weekday, inside OUTREACH_DAILY_SEND_LIMIT (Resend free plan: 100/day for everything)
           PITCH_RESEND_DAILY: "15"
+          # 2026-12-14 (Nikko: send more): from 12-15 both shares grow 5 a week (35, then 45, then 50 a day at most:
+          # Zoho 25, Resend 25) and drop back to 10 + 15 after a spam mark or 3%+ bounces in a week (local.pitch_caps)
+          PITCH_RAMP_FROM: "2026-12-15"
+          LOCAL_MIN_RATING: "2.5"   # Nikko 2026-12-14: businesses down to 2.5 stars too; who buys is counted by band
           LOCAL_MIN_REVIEWS: "8"   # new scans skip businesses with fewer Google reviews (barely trading)
           EMAIL_SHOTS: "true"
