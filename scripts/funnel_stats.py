@@ -128,6 +128,22 @@ print("  " + " ".join(f"{local._tier(r)}{local._band(r)[0]}" for r in rows))
 sent7, bounces7, spam7 = local._pitch_health()
 print(f"\n== Website send caps today (Zoho, Resend): {local.pitch_caps()}; last 7 days: {sent7} sent, "
       f"{bounces7} hard bounces, {spam7} spam marks")
+# 2026-12-15: bounced addresses among the businesses first emailed each day, by sender and by short/current arm
+BOUNCED = ("COUNT(DISTINCT CASE WHEN lower(b.contact_email) IN (SELECT lower(email) FROM dnc WHERE email IS NOT NULL AND "
+           "(lower(reason) LIKE '%bounce%' OR lower(reason) LIKE '%suppressed%')) THEN b.id END) bounced")
+show("First emails since 2026-12-08 by day and sender, with bounces", "SELECT substr(e.created_at,1,10) d, "
+     "COALESCE(e.via,'resend') via, COUNT(DISTINCT b.id) emailed, " + BOUNCED + " FROM emails e JOIN businesses b ON "
+     "b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1,2 ORDER BY 1,2",
+     ("2026-12-08",))
+show("First emails since 2026-12-15 by arm, with bounces", "SELECT CASE WHEN (b.id/4)%2=1 THEN 'short' ELSE 'current' END "
+     "arm, COUNT(DISTINCT b.id) emailed, " + BOUNCED + " FROM emails e JOIN businesses b ON b.id=e.business_id WHERE "
+     "e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+show("First emails since 2026-12-15 by inbox type, with bounces", "SELECT CASE WHEN lower(b.contact_email) LIKE '%@gmail.%' OR "
+     "lower(b.contact_email) LIKE '%@yahoo.%' OR lower(b.contact_email) LIKE '%@hotmail.%' OR lower(b.contact_email) LIKE "
+     "'%@outlook.%' OR lower(b.contact_email) LIKE '%@aol.%' OR lower(b.contact_email) LIKE '%@icloud.%' THEN 'free webmail' "
+     "ELSE 'own domain / other' END inbox, COUNT(DISTINCT b.id) emailed, " + BOUNCED + " FROM emails e JOIN businesses b ON "
+     "b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1",
+     ("2026-12-15",))
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
 show("First-email A/B since 2026-12-15, long emails only (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
@@ -155,3 +171,18 @@ show("Who buys, by Google rating band (low = 2.5-3.4, mid = 3.5-4.6, top = 4.7+)
      "CASE WHEN b.top_rated=1 THEN 'top' ELSE 'unknown' END) band, b.kind, COUNT(*) emailed, SUM(b.first_visit_at IS NOT "
      "NULL) visited, SUM(b.replied_at IS NOT NULL) replied, SUM(b.paid_at IS NOT NULL) paid FROM businesses b WHERE "
      "b.emails_sent>0 GROUP BY 1,2 ORDER BY 1,2")
+# 2026-12-15: do the links in today's emails open? Two previews as staff (never counted as a visit); status codes only.
+import urllib.error  # noqa: E402
+import urllib.request  # noqa: E402
+codes = []
+for r in db.q("SELECT b.token FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND "
+              "e.status='sent' AND e.created_at>=? ORDER BY e.id DESC LIMIT 2", (since,)):
+    try:
+        req = urllib.request.Request(f"https://reelkix.com/b/{r['token']}?staff=1", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            codes.append(str(resp.status))
+    except urllib.error.HTTPError as e:
+        codes.append(str(e.code))
+    except Exception as e:  # noqa: BLE001  the type only: the message could hold the link
+        codes.append(type(e).__name__)
+print(f"\n== Previews from today's emails, opened as staff: {' '.join(codes) or 'none sent today'}")

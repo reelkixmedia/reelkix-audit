@@ -16,3 +16,5 @@ jobs:
       - run: PYTHONPATH=. python scripts/funnel_stats.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PITCH_ZOHO_DAILY: "25"   # same as cron.yml, so "send caps today" is the real one
+          PITCH_RESEND_DAILY: "15"
