@@ -29,7 +29,8 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -r requirements.txt -r requirements-video.txt
       - name: tests (SQLite)
-        run: for t in tests/test_*.py; do echo "== $t"; python "$t" || exit 1; done
+        # test_ads.py renders with the PC's ad tools, so it only runs there
+        run: for t in $(ls tests/test_*.py | grep -v test_ads); do echo "== $t"; python "$t" || exit 1; done
       - name: tests (Postgres 16)
         run: |
           python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local','t_resend')]"
