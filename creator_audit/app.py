@@ -76,7 +76,12 @@ def landing(tier: str = "", ref: str = ""):
 
 
 @app.get("/healthz", include_in_schema=False)
-def healthz():
+def healthz(p: str = ""):
+    if p:  # the waiting page (reelkix.com/go/) names the preview someone is waiting for
+        try:
+            local.record_link_open(p)
+        except Exception:  # noqa: BLE001  counting never makes the server look down
+            pass
     return {"ok": True}
 
 

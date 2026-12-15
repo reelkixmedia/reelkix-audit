@@ -145,6 +145,10 @@ show("First emails since 2026-12-15 by inbox type, with bounces", "SELECT CASE W
      "b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1",
      ("2026-12-15",))
 # 2026-12-15 (Nikko: "check the emails sent today and if they were opened clicked or opted out")
+show("Emailed businesses whose link was opened vs whose preview loaded (counted since 2026-12-16)", "SELECT "
+     "SUM(CASE WHEN link_opened_at IS NOT NULL THEN 1 ELSE 0 END) link_opened, SUM(CASE WHEN link_opened_at IS NOT NULL AND "
+     "first_visit_at IS NULL THEN 1 ELSE 0 END) left_before_it_loaded, SUM(CASE WHEN first_visit_at IS NOT NULL THEN 1 ELSE 0 "
+     "END) previews_seen FROM businesses WHERE emails_sent>0")
 show("Today's cold emails and what happened (website emails carry no open tracking: a visit = they clicked)",
      "SELECT CASE WHEN e.business_id IS NOT NULL THEN 'website' WHEN e.clip_lead_id IS NOT NULL THEN 'clips' WHEN "
      "e.prospect_id IS NOT NULL THEN 'creator' ELSE 'other' END engine, COUNT(*) sent, COUNT(DISTINCT CASE WHEN "

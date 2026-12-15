@@ -1725,6 +1725,34 @@ def test_short_first_2026_12_15():
         assert not local.short_first(short)
 
 
+def test_a_click_always_gets_their_site_2026_12_15():
+    """The emailed link: the waiting page gets the picture of their site, opening it is counted even when they leave
+    before the preview loads, and the page opens on the name alone when Google's monthly full calls are used up."""
+    from unittest import mock
+    from creator_audit import places
+    c, tok, n = TestClient(app), "click-test-token-0123456789", db.iso()
+    bid = db.insert("businesses", {"place_id": "ChIJclicktest0123456789", "token": tok, "category": "nail salon", "city": "Tampa FL",
+                                   "stage": "contacted", "contact_email": "c@click.test", "emails_sent": 1, "created_at": n, "updated_at": n})
+    b = local.get(tok)
+    with mock.patch.object(config, "WAKE_LINKS", True):
+        assert local.preview_link(b) == f"{config.BASE_URL}/go/#/b/{tok}"
+        db.update("businesses", bid, {"shot_key": "abc123"})
+        link = local.preview_link(local.get(tok))
+        assert link == f"{config.BASE_URL}/go/?i=abc123#/b/{tok}"
+        html, text = local._compose([("link", "See it:", link, "")])
+        assert f"/b/{tok}</a>" in html and "?i=abc123#/b/" in html and "go/?i" not in html.split("</a>")[0].split(">")[-1]
+        assert link in text
+    assert c.get("/healthz?p=/b/" + tok).json() == {"ok": True} and c.get("/healthz?p=nonsense").json() == {"ok": True}
+    row = local.get(tok)
+    assert row["link_opened_at"] and not row["first_visit_at"] and row["stage"] == "contacted"
+    with mock.patch.object(local, "live_details", return_value=None):
+        r = c.get(f"/b/{tok}")
+        assert r.status_code == 200 and "ready to go live" in r.text and "opening hours" not in r.text.lower().split("questions")[0]
+        assert c.get(f"/m/{tok}").status_code == 200
+    assert local.get(tok)["first_visit_at"]
+    db.ex("DELETE FROM businesses WHERE id=?", (bid,))
+
+
 def test_dead_domains_2026_12_15():
     """Nikko 2026-12-15 ("Yes, add it"): a cold email never goes to a domain that can't receive mail. Both resolvers
     must agree; DNS trouble never drops anyone; it isn't counted as a bounce. (No network: the answers are faked.)"""
@@ -1982,6 +2010,7 @@ if __name__ == "__main__":
     print("website share 2026-12-14 OK")
     test_short_first_2026_12_15()
     print("short first email 2026-12-15 OK")
+    test_a_click_always_gets_their_site_2026_12_15()
     test_dead_domains_2026_12_15()
     print("dead domains 2026-12-15 OK")
     test_true_texts_2026_12_15()

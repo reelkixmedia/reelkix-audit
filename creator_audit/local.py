@@ -939,6 +939,21 @@ def _and(bits: list[str]) -> str:
     return bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1] if bits else ""
 
 
+def preview_link(b) -> str:
+    """Their preview's link in our emails. While the free server wakes up, the waiting page shows the picture of their
+    new site (2026-12-15), so it carries the picture's key; the key can't open anything by itself."""
+    link, key = config.link(f"/b/{b['token']}"), _col(b, "shot_key")
+    return link.replace("/go/#", f"/go/?i={key}#", 1) if key and re.fullmatch(r"[a-z0-9]+", key) else link
+
+
+def record_link_open(path: str) -> None:
+    """Someone opened the link in our email: the waiting page says so on its first ping. Counted apart from a visit,
+    which needs the preview itself to load, so people who gave up waiting aren't invisible any more."""
+    m = re.fullmatch(r"/b/([A-Za-z0-9_-]{16,64})", path or "")
+    if m:
+        db.ex("UPDATE businesses SET link_opened_at=COALESCE(link_opened_at, ?) WHERE token=?", (db.iso(), m.group(1)))
+
+
 def _possessive(name: str) -> str:
     return name + ("'" if name.endswith("s") else "'s")
 
@@ -1073,7 +1088,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
     """(subject, blocks) for email `step` (0 first, 1 day ~4, 2 last). Blocks: ("p", text), ("link", intro, url,
     after), ("img", src, alt), ("sig", lines). `shot` is the picture for this step (JPEG in email 1, GIF in email 2);
     without one the text reads on its own. `subject` = the first email's subject, so follow-ups stay in its thread."""
-    link = config.link(f"/b/{b['token']}")
+    link = preview_link(b)
     name = d["name"]
     theme = theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
     if step == 0 and short_first(b):
@@ -1140,7 +1155,7 @@ def _compose(blocks: list, link: str | None = None) -> tuple[str, str]:
             text.append(blk[1])
         elif kind == "link":
             _, intro, url, after = blk
-            shown = url.replace("https://", "").replace("/go/#/", "/")
+            shown = re.sub(r"/go/(\?i=[a-z0-9]+)?#/", "/", url.replace("https://", ""))
             parts = ([_h(intro)] if intro else []) + [f'<a href="{url}">{_h(shown)}</a>'] + ([_h(after)] if after else [])
             html.append("<p>" + "<br>".join(parts) + "</p>")
             text.append("\n".join(([intro] if intro else []) + [url] + ([after] if after else [])))
@@ -1173,14 +1188,14 @@ def _business_email(b, d: dict, ctx: dict, step: int | bool = 0, offer: dict | N
                     shot: str | None = None, subject: str | None = None) -> tuple[str, str, str]:
     """(subject, html, text) for email `step` of the sequence: 0 first email, 1 day ~4, 2 close-out day ~8."""
     subj, blocks = _pitch(b, d, ctx, int(step), offer, full, shot, subject, pitch_variant(b))
-    html, text = _compose(blocks, config.link(f"/b/{b['token']}"))
+    html, text = _compose(blocks, preview_link(b))
     return subj, html, text
 
 
 def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: str | None = None) -> tuple[str, str, str]:
     """The one email a business gets after opening its preview (2026-12-08, wording approved then). Before this, a
     visit stopped every email and nobody heard from us again. No calls: it says how the site goes live online."""
-    link = config.link(f"/b/{b['token']}")
+    link = preview_link(b)
     name, price = d["name"], _price_now(offer, b)
     ends = offer["ends"] if offer else None
     deal = f"${price} one time" + (f", ${offer['cents'] // 100} off until {offer_day(ends)}" if ends else "")
@@ -1248,7 +1263,7 @@ def save_preview_changes(b, fields: dict) -> None:
 def change_ready_text(b, d: dict) -> str:
     """The default "your change is in" note (Nikko edits it before it goes; from the research playbook)."""
     offer = _offer_for_email(b, False)
-    link = config.link(f"/b/{b['token']}")
+    link = preview_link(b)
     price = (f" If you'd like it live, it's ${_price_now(offer, b)} through {_short_day(offer['ends'])}, with your web "
              "address and setup included and no monthly fee." if offer and offer.get("holiday") else
              f" If you'd like it live, it's ${_price_now(offer, b)} one time, with your web address and setup included "
@@ -1263,7 +1278,7 @@ def send_change_ready(b, text: str, name: str) -> int:
     from_addr, smtp = sender
     subj, mid = _thread(b)
     paras = [x.strip() for x in text.replace("\r", "").split("\n\n") if x.strip()]
-    link = config.link(f"/b/{b['token']}")
+    link = preview_link(b)
     blocks = []
     for x in paras:
         if link in x and x.strip() != link:

@@ -35,6 +35,9 @@ def _live_business(token: str, view: bool = False):
         d = local.live_details(b, view=view)
     except Exception:  # noqa: BLE001  (Places cap reached or outage)
         d = None
+    if not d:  # Google's monthly full calls are used up: their name and trade still open the page
+        d = local.lite_details(b)
+        d = d and {**d, "name_only": True}
     if not d:
         return None, None, msg("Not available", "We couldn't load this business's details right now. Try again later.", 503)
     return b, d, None
@@ -156,11 +159,14 @@ def whats_new(ctx: dict) -> list[str]:
     d = ctx.get("d") or {}
     keys = [c["key"] for c in ctx.get("site_fails") or []
             if c["key"] != "reviews" or (d.get("rating") and (d.get("reviews") or 0) >= 5)]  # shown from 5 reviews on
+    keys = [k for k in keys if k != "call" or d.get("phone")]
     return [_NEW_LINES[k] for k in keys if k in _NEW_LINES][:3]
 
 
 def listing_tips(ctx: dict) -> list[str]:
     """Plain, free tips for their Google listing (folded at the bottom of the page; no score, nothing about ratings)."""
+    if (ctx.get("d") or {}).get("name_only"):  # we didn't see their listing: nothing to say about it
+        return []
     keep = ("Opening hours", "Photos", "Reviews", "Phone number")
     return [i["fix"] for i in ctx.get("insights") or [] if not i["passed"] and i.get("fix") and i["label"] in keep][:3]
 
