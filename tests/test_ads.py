@@ -6,6 +6,7 @@ box, checkout gating, the gated emails and reply routing. No network.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -253,7 +254,17 @@ def test_render_slot():
         db.ex("UPDATE ad_brands SET render_error=NULL, render_attempts=0 WHERE id=?", (bad["id"],))
         db.ex("UPDATE ad_brands SET stage='skipped' WHERE id=?", (bad["id"],))
         st = adspec.render_pending(cmd, limit=5)
+        assert st == {"rendered": 0, "failed": 0, "held": 1} and not sent, "no fact check = nothing is uploaded"
+        waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{ok['id']}.mp4"
+        first = waiting.read_bytes()
+        assert adspec.render_pending(cmd, limit=5)["held"] == 1 and waiting.read_bytes() == first, "still waiting"
+        rel = Path(TMP) / "released.json"
+        rel.write_text(json.dumps({hashlib.sha256(first).hexdigest(): {"name": "test"}}), encoding="utf-8")
+        config.VIDEO_RELEASED_LIST = str(rel)
+        st = adspec.render_pending(cmd, limit=5)
+        assert sent[next(k for k in sent if k.endswith(".mp4"))] == first, "the checked file itself goes out"
     finally:
+        config.VIDEO_RELEASED_LIST = ""
         emailshots.deploy = orig
         config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "", ""
     assert st["rendered"] == 1, st

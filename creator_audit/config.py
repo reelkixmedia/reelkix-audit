@@ -424,6 +424,9 @@ ADS_CANDIDATES_MAX = _i("ADS_CANDIDATES_MAX", 600)  # stop discovering while thi
 ADS_SECONDS = _i("ADS_SECONDS", 15)
 ADS_RENDER_CMD = _s("ADS_RENDER_CMD", "")  # the video maker, "{job}" = the job folder; blank = no videos yet
 ADS_RENDER_TIMEOUT_S = _i("ADS_RENDER_TIMEOUT_S", 1800)
+# 2026-12-15 (owner's rule): no video leaves before its fact check. This file is the PC's released list
+# (factgate/released.json, sha256 -> record); blank or missing = every ad video is held.
+VIDEO_RELEASED_LIST = _s("VIDEO_RELEASED_LIST", "")
 ADS_RENDER_PER_PASS = _i("ADS_RENDER_PER_PASS", 3)
 ADS_SEND = _b("ADS_SEND", False)  # stays off until Nikko approves the videos and the email wording
 ADS_PRICE_CENTS = _i("ADS_PRICE_CENTS", 0)  # not set yet (priced after the sample ads): no buy button until it is

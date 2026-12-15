@@ -29,6 +29,7 @@ Exit code 0 = done. Anything else, or no out/ad.mp4, = failed (tried again on a 
 """
 from __future__ import annotations
 
+import hashlib
 import html as _html
 import json
 import logging
@@ -712,6 +713,16 @@ def check_video(path: Path) -> str | None:
     return None
 
 
+def not_released(path: Path) -> str | None:
+    """Why this video may not be used yet (fact check, 2026-12-15), or None. Fails closed: no list = held."""
+    try:
+        released = json.loads(Path(config.VIDEO_RELEASED_LIST).read_text("utf-8")) if config.VIDEO_RELEASED_LIST else {}
+    except (OSError, ValueError):
+        released = {}
+    return None if hashlib.sha256(path.read_bytes()).hexdigest() in released else \
+        "not fact-checked: the video is not on the released list (VIDEO_RELEASED_LIST)"
+
+
 def stills(mp4: Path, out: Path) -> None:
     """poster.jpg (the page, before it plays) and preview.gif (the email: ~3 s loop, 280 px, under 1 MB)."""
     exe = _ff("ffmpeg")
@@ -812,20 +823,35 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
     rows = db.q("SELECT * FROM ad_brands WHERE stage='planned' AND video_key IS NULL AND render_attempts < 3 "
                 "ORDER BY created_at LIMIT ?", (limit,))
     for b in rows:
-        if upload:  # a dry run (tests) leaves the row as it was
+        waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{b['id']}.mp4"   # rendered, waits for its fact check
+        if upload and waiting.exists() and not_released(waiting):
+            stats["held"] = stats.get("held", 0) + 1
+            continue
+        if upload and not waiting.exists():  # a dry run (tests) leaves the row as it was
             db.ex("UPDATE ad_brands SET render_attempts=render_attempts+1, updated_at=? WHERE id=?",
                   (db.iso(), b["id"]))
         with tempfile.TemporaryDirectory(prefix="adjob_") as tmp:
             try:
                 job = make_job(b, Path(tmp))
-                code, tail = _run_cmd(cmd, job)
                 out = job / "out"
+                if upload and waiting.exists():            # this exact file has passed: use it, never a new render
+                    shutil.copy(waiting, out / "ad.mp4")
+                    code, tail = 0, ""
+                else:
+                    code, tail = _run_cmd(cmd, job)
                 why = f"video maker exit {code}: {tail}" if code else check_video(out / "ad.mp4")
+                if upload and not why and not_released(out / "ad.mp4"):
+                    waiting.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(out / "ad.mp4", waiting)
+                    db.update("ad_brands", b["id"], {"render_error": "waits for its fact check", "updated_at": db.iso()})
+                    stats["held"] = stats.get("held", 0) + 1
+                    continue
                 if why:
                     raise Skip(why)
                 stills(out / "ad.mp4", out)
                 if upload:
                     publish(b, out)
+                    waiting.unlink(missing_ok=True)
                 stats["rendered"] += 1
             except Skip as e:
                 db.update("ad_brands", b["id"], {"render_error": e.why[:300], "updated_at": db.iso()})
