@@ -97,6 +97,7 @@ def compute(df: pd.DataFrame, channel: dict, as_of: datetime | None = None) -> d
     days_since = (pd.Timestamp(as_of) - df["published"].max()).days if len(df) else None
     m["cadence"] = {
         "uploads_last_90_days": int(len(recent)),
+        "young": bool(len(recent)) and not older,  # the first video is less than 90 days old
         "uploads_per_week": _r(len(recent) / max((as_of - start).days / 7, 1), 1),
         "longest_gap_days": int(longest_gap),
         "days_since_last_upload": int(days_since) if days_since is not None else None,

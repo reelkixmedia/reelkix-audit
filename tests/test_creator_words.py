@@ -163,9 +163,18 @@ def test_young_and_very_busy_channels():
     assert not {"long_gap", "low_cadence"} & {p["key"] for p in probs}
     m, *_ = measure([(i / 4, 600, 1000) for i in range(200)])                  # 4 a day: the newest 200 reach back 50 days
     assert m["cadence"]["longest_gap_days"] <= 1 and 27 <= m["cadence"]["uploads_per_week"] <= 29, m["cadence"]
+    assert scoring.subscores(m)["consistency"] == 100, "no gap at all is not a 90-day gap"
     m, *_ = measure([(1, 600, 10), (200, 600, 10)])                            # an old channel: the gap is real
     assert m["cadence"]["longest_gap_days"] >= 85 and m["cadence"]["uploads_per_week"] == 0.1, m["cadence"]
     assert measure([(0, 600, 10)])[0]["cadence"]["uploads_per_week"] == 1.0
+    for videos, line in (([(2, 600, 10)], "You uploaded 1 video since your first one, about 1 per week."),
+                         ([(2, 600, 10), (200, 600, 10)], "You uploaded 1 video in the last 90 days, about 0.1 per week."),
+                         ([(100, 600, 10), (200, 600, 10)], "You uploaded no videos in the last 90 days. Our own")):
+        m, s, score, probs = measure(videos)
+        nar = narrative._template("standard", m, s, score, probs, None).data
+        said = {p["key"]: p["evidence"] for p in nar["problems"]}
+        assert said["low_cadence"].startswith(line), said
+        assert len(videos) > 1 or "Of the 1 " not in nar["format_breakdown"], nar["format_breakdown"]
 
 
 def test_good_news_is_never_called_a_problem():

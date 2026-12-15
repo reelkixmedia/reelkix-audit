@@ -1075,7 +1075,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
     without one the text reads on its own. `subject` = the first email's subject, so follow-ups stay in its thread."""
     link = config.link(f"/b/{b['token']}")
     name = d["name"]
-    theme = theme_for(d.get("type", ""), b["category"] or "")["key"]
+    theme = theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
     if step == 0 and short_first(b):
         return _short_pitch(b, d, ctx, link)
     subject = subject or subject_for(name, variant)
@@ -1201,7 +1201,7 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: st
 
 # ------------------------------------------------------------------ change requests (page box or a reply)
 def change_hint(d: dict, b) -> str:
-    theme = theme_for(d.get("type", ""), (b["category"] if b else "") or "")["key"]
+    theme = theme_for(d.get("type", ""), (b["category"] if b else "") or "", d.get("type_label") or "")["key"]
     return ("e.g. Change the headline, use our blue logo color" if theme == "food" else
             "e.g. Use our blue logo color, change the headline")
 

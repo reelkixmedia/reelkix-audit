@@ -773,7 +773,7 @@ GENERIC_LABELS = {"services", "service", "point of interest", "establishment", "
 _OTHER_KIND = re.compile(
     r"\b(?:stores?|supply|supplies|suppliers?|dealers?|dealership|rentals?|(?:self )?storage (?:facility|units?)|self storage|"
     r"schools?|college|university|academy|class(?:es)?|lessons|courses?|studios?|halls?|manufacturers?|wholesalers?|factory|"
-    r"warehouse|museum|agency|insurance|association|union|utility|charging station|parts|salvage|junkyard|parking|"
+    r"warehouse|museum|agency|insurance|association|union|utility|charging station|parts|salvage|junkyard|parking|laborator(?:y|ies)|engineers?|architects?|"
     r"dry clean\w*|food (?:bank|pantry|process\w*|produc\w*))\b|^(?:storage|(?:public )?swimming pool)$")
 _PAGE_WORDS = [  # (page, words in Google's name for them or in our search word)
     ("barber", r"\bbarber(?:s|shop)?\b"),
@@ -784,7 +784,7 @@ _PAGE_WORDS = [  # (page, words in Google's name for them or in our search word)
              r"cafeteria|desserts?|taqueria|takeout|takeaway|meal (?:takeaway|delivery))\b"),
     ("carwash", r"\b(?:car|truck) wash\b|\bdetailing\b"),
     ("auto", r"\bauto(?:motive)? (?:repair|body|glass|electric\w*|tune|air|restoration|machine|painting|spring|radiator|dent|service|"
-             r"shop|care|muffler)|\b(?:car|truck|vehicle|motorcycle|transmission|brake|muffler|radiator) (?:repair|service|shop|"
+             r"shop|care|muffler)|\b(?:car|truck|vehicle|transmission|brake|muffler|radiator) (?:repair|service|shop|"
              r"inspection)|\bmechanics?\b|\btires?\b|\boil change\b|\bcollision\b|\bwheel alignment\b|\bbody shop\b"),
     ("health", r"\b(?:dent(?:ists?|istry|al|ures?)|doctors?|chiropract\w*|physio\w*|physical therap\w*|clinics?|veterinar\w*|"
                r"mental health|health cent(?:er|re)|\w*odontist|oral surgeon|podiatr\w*|optometr\w*|dermatolog\w*|pediatric\w*|"
@@ -793,10 +793,10 @@ _PAGE_WORDS = [  # (page, words in Google's name for them or in our search word)
                r"lawn|gardeners?|clean(?:ing|ers?)|maid|janitor\w*|hvac|heating|furnace|air condition\w*|moving|movers?|"
                r"handyman|pest|exterminat\w*|pool (?:service|clean\w*|maintenance|repair|builder)|garage door|tree|arborist|"
                r"fenc(?:e|es|ing)|concrete|mason\w*|floor(?:ing|s)?|remodel\w*|renovat\w*|junk|haul\w*|(?:pressure|power) wash\w*|"
-               r"appliances?|builders?|construction|carpent\w*|gutters?|siding|insulation|septic|drainage|upholster\w*)\b"),
+               r"appliances?|builders?|construction|carpent\w*|gutters?|siding|insulation|septic|drainage|upholstery clean\w*)\b"),
 ]
 SUBTRADE_WORDS = {  # trade pack: words in Google's name for them; a special kind of cleaning comes before "cleaning"
-    "carpet": r"\bcarpet clean|\bupholster",
+    "carpet": r"\bcarpet clean|\bupholstery clean",
     "pressure": r"\b(?:pressure|power|soft) wash",
     "pool": r"\bpool (?:service|clean|maintenance|repair|contractor|company)",
     "roof": r"\broof(?:ing|ers?)\b|\broof (?:repair|replace)",
@@ -851,7 +851,7 @@ def theme_of(category: str, type_label: str = "", place_type: str = "") -> str:
         return page
     word = _kind(category)
     page = None if _OTHER_KIND.search(word) else _page_of(word)
-    if google and page != "trades":  # "Gas station" found with "car wash"
+    if google:  # "Gas station" found with "car wash", "Garden center" found with "landscaper"
         return "default"
     return page or "default"
 

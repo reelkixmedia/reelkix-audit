@@ -24,7 +24,7 @@ def subscores(m: dict) -> dict:
     s: dict[str, float | None] = {}
     c = m["cadence"]
     upw = c["uploads_per_week"] or 0
-    gap = c["longest_gap_days"] or 90
+    gap = 90 if c["longest_gap_days"] is None else c["longest_gap_days"]  # 0 = several uploads a day
     s["consistency"] = _clamp(min(1, upw / config.TARGET_UPLOADS_PER_WEEK) * 70 + max(0, 30 - max(0, gap - 7) * 1.5))
 
     mo = m["momentum"]
@@ -85,6 +85,7 @@ def problems(m: dict, subs: dict) -> list[dict]:
     if c["uploads_per_week"] < config.TARGET_UPLOADS_PER_WEEK:
         add("low_cadence", "cadence", 100 - (subs["consistency"] or 0),
             {"uploads_per_week": c["uploads_per_week"], "uploads_last_90_days": c["uploads_last_90_days"],
+             "young": bool(c.get("young")),
              "target_per_week": config.TARGET_UPLOADS_PER_WEEK})
     if c["longest_gap_days"] > 14:
         add("long_gap", "cadence", min(90, c["longest_gap_days"] * 2), {"longest_gap_days": c["longest_gap_days"]})

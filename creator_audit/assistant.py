@@ -228,8 +228,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
                  pictures, " Review quotes from Google stay on Google.")
     included = "It comes with " + "; ".join(inc) + "." + stays + " " + no_monthly
     check = "Before your site goes live you check your name, headline, text, services, hours and contact details."
-    changes = ("Yes. Tell me 1 or 2 changes in the box at the top of this page and I'll update this preview before "
-               f"you decide. {check} "
+    changes = ("For the headline, texts, services or colors, yes: tell me 1 or 2 changes in the box at the top of this page "
+               f"and I'll update this preview before you decide. {check} "
                + ("After launch you get one free round of changes: a link in your confirmation email lets you change "
                   "the text, services or hours yourself, and the site updates. " if config.FREE_EDITS else "")
                + f"For more changes after that, email {sup}.")
@@ -281,6 +281,11 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
             f"address and fix your Google profile (hours, photos, review link and QR code), ready within "
             f"{config.WEBSITE_PRO_DAYS} business days once we have your photos and access to your Google "
             "profile.")
+    add("online", ["book online", "booking", "appointment", "online order", "ordering", "shop", "store", "sell",
+                   "ecommerce", "e commerce", "cart", "take payment", "accept payment", "payment button",
+                   "online payment", "pay online"],
+        "This site is built to bring you calls and visits: tap-to-call, hours, directions and your services. It "
+        f"doesn't take online bookings or payments. If you need that, {person[0].lower() + person[1:]}", lead=True)
     add("changes", ["change", "edit", "update", "revision", "modify", "different", "wrong", "add", "remove", "tweak",
                     "customize", "color", "colour"], changes)
     add("included", ["include", "included", "come with", "comes with", "what do i get", "what do you get", "whats in",
@@ -301,10 +306,6 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         "Business Profile so customers find it.")
     add("mobile", ["mobile", "iphone", "android", "on my phone", "on phone", "responsive", "tablet", "cell"],
         "It's built for phones first, and your phone number is a tap-to-call button.")
-    add("online", ["book online", "booking", "appointment", "online order", "ordering", "shop", "store", "sell",
-                   "ecommerce", "e commerce", "cart", "take payment", "accept payment"],
-        "This site is built to bring you calls and visits: tap-to-call, hours, directions and your services. It "
-        f"doesn't take online bookings or payments. If you need that, {person[0].lower() + person[1:]}", lead=True)
     add("bizemail", ["business email", "email address", "inbox", "gmail", "outlook", "email account"], ask, lead=True)
     if config.ASSISTANT_ENABLED:
         add("assistant", ["assistant", "chat", "bot", "chatbot", "ai", "ask us"],

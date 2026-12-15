@@ -216,6 +216,10 @@ def _template(tier, metrics, subs, score, probs, goals) -> Narrative:
         ev = {k: (_fmt(v) if not isinstance(v, (list, str)) else v) for k, v in p["evidence"].items()}
         if t:
             title, evidence, fix = t
+            if p["key"] == "low_cadence" and not p["evidence"]["uploads_last_90_days"]:
+                evidence = "You uploaded no videos in the last 90 days. Our own target is {target_per_week} per week."
+            elif p["evidence"].get("young"):
+                evidence = evidence.replace("in the last 90 days, about", "since your first one, about")
             title, evidence = title.format(**ev), evidence.format(**ev)
             if ev.get("top_weekday"):
                 evidence += f" More than half of them went up on a {ev['top_weekday']} (UTC time)."
@@ -256,8 +260,9 @@ def _template(tier, metrics, subs, score, probs, goals) -> Narrative:
         else:
             data["best_videos"] = (f"None of the {looked_at} videos we looked at got more than twice your median views, "
                                    "so the next step is testing new angles.")
-        data["format_breakdown"] = (f"Of the {looked_at} videos we looked at, {fm['shorts_share_pct']}% are Shorts and "
-                                    f"{fm['longform_share_pct']}% are long videos. ")
+        data["format_breakdown"] = "" if looked_at < 2 else (
+            f"Of the {looked_at} videos we looked at, {fm['shorts_share_pct']}% are Shorts and "
+            f"{fm['longform_share_pct']}% are long videos. ")
         if fm["shorts_count"] and fm["longform_count"]:
             data["format_breakdown"] += (f"Shorts average {_fmt(fm['shorts_views_per_upload'])} views per upload, long videos "
                                          f"{_fmt(fm['longform_views_per_upload'])}. ")

@@ -93,7 +93,11 @@ def test_google_says_what_they_are():
                            ("auto repair", "Towing service", ""), ("auto parts store", "Auto parts store", ""),
                            ("auto insurance agency", "Auto insurance agency", ""), ("retirement home", "Retirement home", ""),
                            ("student housing center", "Student housing center", ""), ("car wash", "Gas station", "gas_station"),
-                           ("painter", "Store", "store"), ("moving company", "Truck rental agency", ""), ("hair salon", "Beauty school", "")):
+                           ("painter", "Store", "store"), ("moving company", "Truck rental agency", ""), ("hair salon", "Beauty school", ""),
+                           ("landscaping", "Garden center", ""), ("cleaning service", "Laundry", "laundry"),
+                           ("remodeling contractor", "Interior designer", ""), ("carpet cleaning", "Auto upholsterer", ""),
+                           ("dentist", "Dental laboratory", ""), ("electrician", "Electrical engineer", ""),
+                           ("landscaping", "Landscape architect", "")):
         assert page(scan, label, t) == ("default", None, "A local business."), (scan, label, page(scan, label, t))
     assert page("hair salon", "Nail salon", "nail_salon")[:2] == ("beauty", None)
     assert page("pressure washing service", "Car detailing service") == ("carwash", None, "A local business.")
@@ -305,6 +309,8 @@ def test_offer_page_and_qa():
             assert _pick(kb, q) == "preview", (q, _pick(kb, q))
         assert _pick(kb, "When does the offer expire?") in ("preview", "price") and _pick(kb, "what about renewal next year") == "renew"
         assert _pick(kb, "what is the price") == "price" and _pick(kb, "can you change the preview") == "changes"
+        for q in ("can you add online booking", "can you add a store?", "can you add online ordering", "can you add a payment button"):
+            assert _pick(kb, q) == "online", (q, _pick(kb, q))  # the site can't do these: never "Yes. Tell me"
         return {t["id"]: t["a"] for t in kb["topics"]}
     assert local.preview_pictures(b, _place("offer")) == "own" and local.preview_pictures(mine, _place("selfserve")) == "listing"
     assert local.preview_pictures(dict(b, site_json=json.dumps({"logo": "x"})), {}) == "logo"
