@@ -211,3 +211,14 @@ by_domain("Domain check on every address ever cold-emailed", "SELECT lower(to_em
 by_domain("Domain check on the first-email queue", "SELECT lower(contact_email) e, " + B.format(c="contact_email") +
           " FROM businesses WHERE stage='approved' AND emails_sent=0 AND contact_email IS NOT NULL GROUP BY "
           "lower(contact_email)")
+WEBMAIL = " OR ".join(f"lower(b.contact_email) LIKE '%@{d}.%'" for d in ("gmail", "yahoo", "hotmail", "outlook", "aol", "icloud"))
+show("Bounces among emailed businesses by where the address came from", "SELECT CASE WHEN b.contact_source LIKE '%listed with%' "
+     "THEN 'listed with their phone' WHEN b.contact_source IS NULL THEN 'unknown' ELSE 'their website' END src, "
+     f"CASE WHEN {WEBMAIL} THEN 'webmail' ELSE 'own domain' END inbox, COUNT(DISTINCT b.id) emailed, " + BOUNCED +
+     " FROM businesses b WHERE b.emails_sent>0 GROUP BY 1,2 ORDER BY 1,2")
+show("Bounces by reason wording and engine", "SELECT CASE WHEN lower(reason) LIKE '%zoho%' THEN 'zoho' WHEN lower(reason) LIKE "
+     "'%suppressed%' THEN 'suppressed' ELSE 'resend' END how, CASE WHEN lower(email) IN (SELECT lower(contact_email) FROM "
+     "businesses WHERE emails_sent>0 AND contact_email IS NOT NULL) THEN 'website' WHEN lower(email) IN (SELECT "
+     "lower(contact_email) FROM prospects WHERE emails_sent>0 AND contact_email IS NOT NULL) THEN 'creator' ELSE 'other' END "
+     "engine, COUNT(*) n FROM dnc WHERE lower(reason) LIKE '%bounce%' OR lower(reason) LIKE '%suppressed%' GROUP BY 1,2 "
+     "ORDER BY 1,2")
