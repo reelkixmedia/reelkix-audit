@@ -323,7 +323,7 @@ def _send(lead, kind: str, subject: str, body: str) -> bool:
     body = checked_body(lead, body)
     try:
         emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
-                     from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None,
+                     from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or None,  # blank = emailer.reply_inbox
                      track=False)
     except emailer.AlreadySent:   # it already went out once: record it, never send it again
         _set(lead["id"], stage="emailed", emails_sent=lead["emails_sent"] + 1, last_email_at=_now_iso())
@@ -399,10 +399,10 @@ def send_due(ignore_hours: bool = False) -> dict:
     return res
 
 
-def on_unsubscribe(email_row) -> None:
+def on_unsubscribe(email_row, reason: str = "unsubscribe link") -> None:
     lid = email_row["clip_lead_id"] if "clip_lead_id" in email_row.keys() else None
     if lid:
-        _set(lid, stage="unsubscribed", reason="unsubscribe link")
+        _set(lid, stage="unsubscribed", reason=reason)
 
 
 # ------------------------------------------------------------------ dashboard data

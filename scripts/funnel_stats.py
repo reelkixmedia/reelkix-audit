@@ -144,6 +144,23 @@ show("First emails since 2026-12-15 by inbox type, with bounces", "SELECT CASE W
      "ELSE 'own domain / other' END inbox, COUNT(DISTINCT b.id) emailed, " + BOUNCED + " FROM emails e JOIN businesses b ON "
      "b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1",
      ("2026-12-15",))
+# 2026-12-15 (Nikko: "check the emails sent today and if they were opened clicked or opted out")
+show("Today's cold emails and what happened (website emails carry no open tracking: a visit = they clicked)",
+     "SELECT CASE WHEN e.business_id IS NOT NULL THEN 'website' WHEN e.clip_lead_id IS NOT NULL THEN 'clips' WHEN "
+     "e.prospect_id IS NOT NULL THEN 'creator' ELSE 'other' END engine, COUNT(*) sent, COUNT(DISTINCT CASE WHEN "
+     "b.first_visit_at>=? OR p.clicked_at>=? OR e.clicked_at IS NOT NULL THEN e.id END) clicked, COUNT(DISTINCT CASE WHEN "
+     "b.replied_at>=? OR p.replied_at>=? OR c.stage='replied' THEN e.id END) replied, COUNT(DISTINCT CASE WHEN lower(e.to_email) "
+     "IN (SELECT lower(email) FROM dnc WHERE email IS NOT NULL AND (lower(reason) LIKE '%bounce%' OR lower(reason) LIKE "
+     "'%suppressed%')) THEN e.id END) bounced, COUNT(DISTINCT CASE WHEN b.stage='optout' OR p.stage='unsubscribed' OR "
+     "c.stage='unsubscribed' THEN e.id END) opted_out FROM emails e LEFT JOIN businesses b ON b.id=e.business_id LEFT JOIN "
+     "prospects p ON p.id=e.prospect_id LEFT JOIN clip_leads c ON c.id=e.clip_lead_id WHERE e.kind IN ('outreach',"
+     "'outreach_followup','clip_pitch','clip_followup') AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1",
+     (since,) * 5)
+show("Do-not-contact added today, by how", "SELECT CASE WHEN lower(reason) LIKE '%bounce%' OR lower(reason) LIKE '%suppressed%' "
+     "THEN 'bounce' WHEN lower(reason) LIKE '%spam%' THEN 'spam mark' WHEN lower(reason) LIKE '%unsubscribe%' THEN "
+     "'unsubscribe link' WHEN lower(reason) LIKE '%opt-out%' THEN 'opt-out page' WHEN lower(reason) LIKE '%no thanks%' OR "
+     "lower(reason) LIKE '%said stop%' THEN 'reply' ELSE 'other' END how, COUNT(*) n FROM dnc WHERE created_at>=? GROUP BY 1",
+     (since,))
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
 show("First-email A/B since 2026-12-15, long emails only (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "

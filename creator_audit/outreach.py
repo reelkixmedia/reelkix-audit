@@ -368,7 +368,7 @@ def send_due(ignore_hours: bool = False) -> dict:
     first = db.q("SELECT * FROM prospects WHERE stage='approved' AND contact_email IS NOT NULL AND emails_sent=0 "
                  "AND api_data_fetched_at>=? ORDER BY api_data_fetched_at", (fresh,))  # oldest first: they go stale first
     follow = db.q("SELECT * FROM prospects WHERE stage IN ('emailed','opened') AND emails_sent BETWEEN 1 AND ? "
-                  "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL "
+                  "AND last_emailed_at<=? AND clicked_at IS NULL AND paid_at IS NULL AND replied_at IS NULL "
                   # creators first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
                   "AND (emails_sent < 2 OR id IN (SELECT prospect_id FROM emails WHERE prospect_id IS NOT NULL "
                   "GROUP BY prospect_id HAVING MIN(created_at) >= ?)) ORDER BY last_emailed_at",
@@ -440,7 +440,7 @@ def advance(pid: int | None, stage: str, ts_field: str | None = None) -> None:
     db.update("prospects", pid, fields)
 
 
-def unsubscribe(email_token: str) -> str | None:
+def unsubscribe(email_token: str, reason: str = "unsubscribe link") -> str | None:
     e = db.q1("SELECT * FROM emails WHERE token=?", (email_token,))
     if not e:
         return None
@@ -454,9 +454,9 @@ def unsubscribe(email_token: str) -> str | None:
         channel_id = "place:" + b["place_id"] if b else None
         db.update("businesses", e["business_id"], {"stage": "optout", "updated_at": db.iso()})
     db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
-          (e["to_email"].lower(), channel_id, "unsubscribe link", db.iso()))
+          (e["to_email"].lower(), channel_id, reason, db.iso()))
     from . import clips
-    clips.on_unsubscribe(e)
+    clips.on_unsubscribe(e, reason)
     return e["to_email"]
 
 

@@ -604,6 +604,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN assistant_tried_at TEXT",  # first use of the chat button on their preview
     "ALTER TABLE sites ADD COLUMN assistant INTEGER",  # NULL/1 = chat button on, 0 = switched off by the admin
     # 2026-12-11 website pitch rewrite
+    "ALTER TABLE prospects ADD COLUMN replied_at TEXT",  # answered one of our emails: no more follow-ups
     "ALTER TABLE emails ADD COLUMN message_id TEXT",  # so follow-ups are real replies in the same thread
     "ALTER TABLE emails ADD COLUMN via TEXT",  # zoho = sent from the shared Zoho mailbox (counts toward PITCH_ZOHO_DAILY)
     "ALTER TABLE businesses ADD COLUMN preview_json TEXT",  # changes made to their preview on request (headline, colors...)

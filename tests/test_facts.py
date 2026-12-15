@@ -11,6 +11,7 @@ import tempfile
 from datetime import timedelta
 from email.message import EmailMessage
 from pathlib import Path
+from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="facts_test_")
 os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake",
@@ -123,6 +124,75 @@ def test_stop_to_the_other_program_counts_here_too():
     assert replies.handle(msg("STOP", refs="")) == "other" and not emailer.is_dnc("bob@roofer.test")  # not a reply to us
     assert replies.handle(msg("STOP\n\nThank you for contacting Bob's Roofing")) == "optout"
     assert emailer.is_dnc("bob@roofer.test")
+
+
+def test_creator_and_clip_replies_are_read():
+    """2026-12-15 (Nikko: "I shouldn't have to send you that information"): creator and clip emails answer to the mailbox
+    the app reads too, and a no there opts them out by itself."""
+    n = db.iso()
+
+    def prospect(tag):
+        pid = db.insert("prospects", {"channel_id": f"UCreply{tag}", "channel_title": "Chan", "stage": "emailed", "emails_sent": 1,
+                                      "contact_email": f"{tag}@creator.test", "created_at": n, "updated_at": n})
+        db.insert("emails", {"token": f"replytoken-{tag}-0123456789", "kind": "outreach", "to_email": f"{tag}@creator.test",
+                             "subject": "s", "prospect_id": pid, "status": "sent", "created_at": n})
+        return pid
+
+    def clip(tag):
+        lid = db.insert("clip_leads", {"feed_url": f"https://feeds.test/{tag}.xml", "show": "Show", "email": f"{tag}@pod.test",
+                                       "stage": "emailed", "emails_sent": 1, "created_at": n, "updated_at": n})
+        db.insert("emails", {"token": f"replytoken-{tag}-0123456789", "kind": "clip_pitch", "to_email": f"{tag}@pod.test",
+                             "subject": "s", "clip_lead_id": lid, "status": "sent", "created_at": n})
+        return lid
+
+    def msg(body, sender, tag=None, refs="<0100-x@us-east-2.amazonses.com>"):
+        m = EmailMessage()
+        m["From"], m["Subject"], m["In-Reply-To"] = sender, "Re: hi", refs
+        m.set_content(body + (f"\n\nYou got this because this address is listed online. No thanks means no.\nUnsubscribe: "
+                              f"https://reelkix.com/u/replytoken-{tag}-0123456789" if tag else ""))
+        return m
+    a, b, c, d = prospect("a"), prospect("b"), clip("c"), clip("d")
+    stage = lambda t, i: db.q1(f"SELECT stage FROM {t} WHERE id=?", (i,))["stage"]  # noqa: E731
+    with mock.patch.object(config, "ADMIN_EMAIL", ""):
+        # a manager answers for the creator: both addresses are blocked
+        assert replies.handle(msg("Thanks, but we'll have to pass.", "manager@agency.test", "a")) == "optout"
+        assert emailer.is_dnc("a@creator.test") and emailer.is_dnc("manager@agency.test") and stage("prospects", a) == "unsubscribed"
+        assert replies.handle(msg("Tell me more?", "b@creator.test", "b")) == "reply" and not emailer.is_dnc("b@creator.test")
+        assert db.q1("SELECT replied_at FROM prospects WHERE id=?", (b,))["replied_at"]
+        assert replies.handle(msg("not interested", "c@pod.test")) == "optout"   # nothing quoted: found by the sender
+        assert emailer.is_dnc("c@pod.test") and stage("clip_leads", c) == "unsubscribed"
+        assert replies.handle(msg("Sure, how much?", "d@pod.test", "d")) == "reply" and stage("clip_leads", d) == "replied"
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"):
+        assert {emailer.reply_inbox(k) for k in emailer.OUTREACH_KINDS} == {config.ZOHO_ADDR}
+        assert emailer.reply_inbox("delivery") == config.SUPPORT_EMAIL   # customers still reach Nikko
+
+
+def test_a_delay_notice_is_not_a_bounce():
+    n = db.iso()
+    for tag, code, want in (("slow", "4.4.1", "other"), ("gone", "5.1.1", "bounce")):
+        db.insert("businesses", {"place_id": f"dsn-{tag}", "token": f"dsn-{tag}", "category": "bakery", "city": "Austin, TX",
+                                 "stage": "contacted", "contact_email": f"{tag}@dsn.test", "emails_sent": 1, "created_at": n,
+                                 "updated_at": n})
+        m = EmailMessage()
+        m["From"], m["Subject"] = "mailer-daemon@mail.zoho.com", "Undelivered Mail Returned to Sender"
+        m.set_content(f"Final-Recipient: rfc822; {tag}@dsn.test\nStatus: {code}\nhost 10.4.4.1 said no")
+        assert replies.handle(m) == want and emailer.is_dnc(f"{tag}@dsn.test") == (want == "bounce")
+
+
+def test_replies_in_the_spam_folder_count():
+    class Box:
+        def __init__(self, *a, **k): self.box = None
+        def login(self, *a): pass
+        def logout(self): pass
+        def select(self, box, readonly=False):
+            self.box = box
+            return ("OK", [b"1"]) if box in self.boxes else ("NO", [b""])
+        def search(self, *a): return "OK", [b"1"]
+        def fetch(self, num, what): return "OK", [(b"1", f"Message-ID: <{self.box}@x.test>\nFrom: z@x.test\n\nhi".encode())]
+    for boxes, want in ((("INBOX", "Spam"), 2), (("INBOX",), 0)):   # no Spam folder: nothing breaks; seen mail isn't read twice
+        Box.boxes = boxes
+        with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), mock.patch.object(replies.imaplib, "IMAP4_SSL", Box):
+            assert sum(replies.run().values()) == want
 
 
 def test_clip_notes_and_pages():

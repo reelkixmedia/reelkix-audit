@@ -198,7 +198,7 @@ TEASER_EXPIRY_DAYS = _i("TEASER_EXPIRY_DAYS", 30)
 
 # ---------- podcast clip outreach (clips.py, /admin/clips) ----------
 CLIP_FROM = _s("CLIP_FROM", f"Nikko at {BRAND} <nikko@notify.reelkix.com>")
-CLIP_REPLY_TO = _s("CLIP_REPLY_TO", "")  # where "yes" replies land; blank = SUPPORT_EMAIL
+CLIP_REPLY_TO = _s("CLIP_REPLY_TO", "")  # where "yes" replies land; blank = emailer.reply_inbox()
 CLIP_DAILY_LIMIT = _i("CLIP_DAILY_LIMIT", 20)  # first emails + follow-ups per day (Resend free: 100/day shared)
 CLIP_FOLLOWUP_DAYS = tuple(int(x) for x in _list("CLIP_FOLLOWUP_DAYS", "3,8"))  # days after the first email
 CLIP_MAX_FOLLOWUPS = len(CLIP_FOLLOWUP_DAYS)

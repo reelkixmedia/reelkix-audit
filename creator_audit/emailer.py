@@ -217,6 +217,14 @@ def _cold_lane(kind: str, business: bool, channel_id: str | None) -> str | None:
     return ("ads" if (channel_id or "").startswith("ad:") else "website") if business else "creator"
 
 
+def reply_inbox(kind: str) -> str | None:
+    """Where answers to an email sent through Resend go. Cold emails: the Zoho mailbox replies.py reads, so a "no" opts
+    them out by itself (2026-12-15). Customers' emails: SUPPORT_EMAIL, which Nikko reads."""
+    if kind in OUTREACH_KINDS and config.ZOHO_APP_PASSWORD:
+        return config.ZOHO_ADDR
+    return config.SUPPORT_EMAIL or None
+
+
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
          channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
@@ -265,7 +273,7 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     if not reply_to and kind not in UNTRACKED and not smtp:  # another mailbox (Zoho) gets its own replies
         # the From domain (notify.reelkix.com) has no inbox: without this, "yes"/"no thanks" replies bounced (12-07),
         # and so did customers' answers to "reply to this email" (12-15)
-        reply_to = config.SUPPORT_EMAIL or None
+        reply_to = reply_inbox(kind)
     if reply_to:
         msg["Reply-To"] = reply_to
     msg["Subject"] = subject

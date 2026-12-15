@@ -1,4 +1,5 @@
-"""Replies to the website pitches, read from the Zoho mailbox they are sent from (only when ZOHO_APP_PASSWORD is set).
+"""Replies to every cold email (websites, ads, creators, clips), read from the Zoho mailbox they all answer to (only when
+ZOHO_APP_PASSWORD is set). Creators and clips since 2026-12-15 (Nikko: "I shouldn't have to send you that information").
 
 Nikko 2026-12-11: "a section in the email... if they want 1 or 2 changes right away". A form inside an email doesn't
 work (Outlook can't send it, Gmail warns), so email 1 says "reply with 1 or 2 changes". Here each reply becomes:
@@ -22,7 +23,7 @@ import re
 from datetime import timedelta
 from email.utils import parseaddr
 
-from . import config, db, emailer, local
+from . import clips, config, db, emailer, local, outreach
 
 log = logging.getLogger("replies")
 NO_THANKS = re.compile(r"^\W*(no,? thanks?|no thank you|not interested|unsubscribe|stop|remove( me| us)?|"
@@ -60,6 +61,26 @@ def _quoted_token(msg) -> str | None:
     return None
 
 
+def _quoted_email(msg):
+    """The `emails` row a reply answers, by the unsubscribe link quoted below it: every cold email has its own."""
+    for part in msg.walk():
+        if part.get_content_type() in ("text/plain", "text/html"):
+            try:
+                toks = re.findall(r"/u/([A-Za-z0-9_-]{16,})", part.get_content())
+            except Exception:  # noqa: BLE001
+                continue
+            for tok in dict.fromkeys(toks):
+                e = db.q1("SELECT * FROM emails WHERE token=?", (tok,))
+                if e:
+                    return e
+    return None
+
+
+def bounce_codes(body: str) -> set[str]:
+    """The delivery status codes in a bounce mail: 5.1.1 = no such mailbox, 5.7.x = refused, 4.x.x = only delayed."""
+    return set(re.findall(r"(?<![\d.])[45]\.\d\.\d{1,3}(?![\d.])", body))
+
+
 def _text(msg) -> str:
     """The new part of a reply: plain text, without the quoted email below it."""
     part = msg.get_body(preferencelist=("plain", "html")) if msg.is_multipart() else msg
@@ -73,6 +94,7 @@ def _text(msg) -> str:
         raw = html.unescape(re.sub(r"<[^>]+>", " ", raw))
     # the quote header may wrap over two lines; our own footer ('Reply "no thanks"') must never count as their words
     raw = re.split(r"(?m)^[>\s]*On [^\n]{5,160}(?:\n[^\n]{0,120})?\bwrote:|Not for you\? Reply", raw.replace("\r", ""), maxsplit=1)[0]
+    raw = re.split(r"(?m)^[>\s]*You got this because ", raw, maxsplit=1)[0]   # the creator and clip footer
     out = []
     for line in raw.replace("\r", "").split("\n"):
         s = line.strip()
@@ -87,8 +109,22 @@ def _business_for(refs: str, sender: str):
     return row if kind == "biz" else None
 
 
-def _target(refs: str, sender: str, token: str | None = None):
-    """("biz", business) | ("ad", ad_brand) | (None, None): which of our pitches this message answers."""
+def _of_email(e):
+    """The business, ad brand or creator/clip email an `emails` row was sent to."""
+    if e["business_id"]:
+        b = db.q1("SELECT * FROM businesses WHERE id=?", (e["business_id"],))
+        return ("biz", b) if b else (None, None)
+    if e["ad_brand_id"]:
+        a = db.q1("SELECT * FROM ad_brands WHERE id=?", (e["ad_brand_id"],))
+        return ("ad", a) if a else (None, None)
+    if (e["prospect_id"] or e["clip_lead_id"]) and e["kind"] in emailer.OUTREACH_KINDS:
+        return "mail", e
+    return None, None
+
+
+def _target(refs: str, sender: str, token: str | None = None, quoted=None):
+    """("biz", business) | ("ad", ad_brand) | ("mail", creator or clip email) | (None, None): which of our pitches this
+    message answers."""
     ids = re.findall(r"<[^>]+>", refs or "")
     ours = [i for i in ids if i.lower().endswith("@" + config.PITCH_MSGID_DOMAIN + ">")]
     if ours:
@@ -103,6 +139,14 @@ def _target(refs: str, sender: str, token: str | None = None):
         b = db.q1("SELECT * FROM businesses WHERE token=? AND emails_sent>0", (token,))
         if b:
             return "biz", b
+    if not sender.endswith(OWN_DOMAINS):
+        e = quoted
+        if not e and ids:
+            e = db.q1(f"SELECT * FROM emails WHERE message_id IN ({','.join('?' * len(ids))}) ORDER BY id LIMIT 1", tuple(ids))
+        if e:
+            kind, row = _of_email(e)
+            if row:
+                return kind, row
     # a reply to some other email (the other engine's): not ours to handle. Resend puts its own amazonses.com ids on
     # our emails, so those are matched by sender below.
     if ids and not ours and not all(i.lower().endswith("amazonses.com>") for i in ids):
@@ -116,16 +160,45 @@ def _target(refs: str, sender: str, token: str | None = None):
                   (sender,))
         if a:
             return "ad", a
+        e = db.q1("SELECT * FROM emails WHERE lower(to_email)=? AND status='sent' AND (prospect_id IS NOT NULL OR "
+                  "clip_lead_id IS NOT NULL) AND kind IN ('outreach','outreach_followup','clip_pitch','clip_followup') "
+                  "ORDER BY id DESC LIMIT 1", (sender,))
+        if e:
+            return "mail", e
     return None, None
 
 
+def _creator_reply(e, sender: str, text: str) -> str:
+    """A creator or a clip lead answered: a no opts them out, anything else stops their emails and goes to Nikko."""
+    who = "clip pitch" if e["clip_lead_id"] else "channel audit email"
+    if said_no(text):
+        outreach.unsubscribe(e["token"], "replied no thanks")
+        if sender and not emailer.is_dnc(sender):
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (sender, None, "replied no thanks", db.iso()))
+        emailer.alert(f"A creator said no to a {who}", f"They won't be emailed again.\n\n{text}")
+        return "optout"
+    if e["clip_lead_id"]:
+        l = db.q1("SELECT id, stage FROM clip_leads WHERE id=?", (e["clip_lead_id"],))
+        if l and l["stage"] in ("approved", "emailed"):
+            clips._set(l["id"], stage="replied", replied_at=db.iso(), reason="replied by email")
+    if e["prospect_id"]:
+        db.update("prospects", e["prospect_id"], {"replied_at": db.iso(), "updated_at": db.iso()})
+    emailer.alert(f"A creator replied to a {who}", f"Their follow-ups are stopped. Answer them at {sender} (the reply is in "
+                  f"the {config.ZOHO_ADDR} inbox).\n\n{text or '(empty reply)'}", push=f"A creator replied to a {who}")
+    return "reply"
+
+
 def handle(msg) -> str:
-    """What one incoming message was: optout | auto | bounce | change | other."""
+    """What one incoming message was: optout | auto | bounce | change | reply (a creator) | other."""
     sender = parseaddr(msg.get("From", ""))[1].lower()
     subject = str(msg.get("Subject", ""))
     refs = f"{msg.get('In-Reply-To', '')} {msg.get('References', '')}"
     if sender.startswith(("mailer-daemon", "postmaster")) or re.search(r"delivery status|undeliver", subject, re.I):
         body = str(msg)
+        codes = bounce_codes(body)
+        if codes and all(c.startswith("4") for c in codes):
+            return "other"   # "still trying": a delay, not a bad address
         hit = 0
         for addr in set(a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", body)):
             b = (db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0", (addr,))
@@ -135,7 +208,7 @@ def handle(msg) -> str:
                       (addr, None, "hard bounce (Zoho)", db.iso()))
                 hit += 1
         return "bounce" if hit else "other"
-    kind, b = _target(refs, sender, _quoted_token(msg))
+    kind, b = _target(refs, sender, _quoted_token(msg), _quoted_email(msg))
     if not b:
         # the Recovery Engine's emails (same person, same mailbox): it reads its own replies, but a "stop" to one of
         # us holds for both lists (2026-12-15). Only a plain stop in a reply: newsletters talk about unsubscribing too.
@@ -150,6 +223,8 @@ def handle(msg) -> str:
     if auto:
         return "auto"
     text = _text(msg)
+    if kind == "mail":
+        return _creator_reply(b, sender, text)
     if kind == "ad":
         from . import adspec
         if said_no(text):
@@ -180,24 +255,9 @@ def run(days: int = 14) -> dict:
     conn = imaplib.IMAP4_SSL(config.ZOHO_IMAP_HOST, 993, timeout=30)
     try:
         conn.login(config.ZOHO_ADDR, config.ZOHO_APP_PASSWORD)
-        conn.select("INBOX", readonly=True)
-        _, data = conn.search(None, f'(SINCE "{since}")')
-        for num in (data[0] or b"").split():
-            _, hdr = conn.fetch(num, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
-            head = email.message_from_bytes(hdr[0][1] if hdr and isinstance(hdr[0], tuple) else b"")
-            mid = str(head.get("Message-ID", "")).strip()
-            if not mid or db.q1("SELECT 1 FROM inbox_seen WHERE msg_id=?", (mid[:300],)):
-                continue
-            _, full = conn.fetch(num, "(BODY.PEEK[])")
-            msg = email.message_from_bytes(full[0][1], policy=email.policy.default)
-            try:
-                kind = handle(msg)
-            except Exception as e:  # noqa: BLE001  one odd message never stops the rest
-                log.warning("reply not handled: %s", type(e).__name__)
-                kind = "error"
-            stats[kind] = stats.get(kind, 0) + 1
-            if kind != "error":
-                db.ex("INSERT OR IGNORE INTO inbox_seen (msg_id, created_at) VALUES (?,?)", (mid[:300], db.iso()))
+        for box in ("INBOX", "Spam"):   # a "no" the spam filter caught is still a no
+            if conn.select(box, readonly=True)[0] == "OK":
+                _read_box(conn, since, stats)
     finally:
         try:
             conn.logout()
@@ -206,9 +266,29 @@ def run(days: int = 14) -> dict:
     return stats
 
 
+def _read_box(conn, since: str, stats: dict) -> None:
+    _, data = conn.search(None, f'(SINCE "{since}")')
+    for num in (data[0] or b"").split():
+        _, hdr = conn.fetch(num, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+        head = email.message_from_bytes(hdr[0][1] if hdr and isinstance(hdr[0], tuple) else b"")
+        mid = str(head.get("Message-ID", "")).strip()
+        if not mid or db.q1("SELECT 1 FROM inbox_seen WHERE msg_id=?", (mid[:300],)):
+            continue
+        _, full = conn.fetch(num, "(BODY.PEEK[])")
+        msg = email.message_from_bytes(full[0][1], policy=email.policy.default)
+        try:
+            kind = handle(msg)
+        except Exception as e:  # noqa: BLE001  one odd message never stops the rest
+            log.warning("reply not handled: %s", type(e).__name__)
+            kind = "error"
+        stats[kind] = stats.get(kind, 0) + 1
+        if kind != "error":
+            db.ex("INSERT OR IGNORE INTO inbox_seen (msg_id, created_at) VALUES (?,?)", (mid[:300], db.iso()))
+
+
 def check() -> dict:
-    """Go-live check for the pitch mailbox, sends nothing and reads nothing: logs in to Zoho SMTP (the sender) and
-    IMAP (the reply reader), counts the inbox. (python -m creator_audit zoho-check)"""
+    """Go-live check for the pitch mailbox, sends nothing: logs in to Zoho SMTP (the sender) and IMAP (the reply
+    reader), counts the inbox and the status codes in the last 3 days' bounce mails (codes only). (python -m creator_audit zoho-check)"""
     import smtplib
     if not config.ZOHO_APP_PASSWORD:
         return {"ok": False, "why": "ZOHO_APP_PASSWORD not set"}
@@ -226,6 +306,15 @@ def check() -> dict:
             conn.login(config.ZOHO_ADDR, config.ZOHO_APP_PASSWORD)
             _, data = conn.select("INBOX", readonly=True)
             out["imap"], out["inbox_messages"] = True, int((data or [b"0"])[0] or 0)
+            out["spam_folder"] = conn.select("Spam", readonly=True)[0] == "OK"
+            conn.select("INBOX", readonly=True)
+            since = (db.now() - timedelta(days=3)).strftime("%d-%b-%Y")
+            _, got = conn.search(None, f'(SINCE "{since}" FROM "mailer-daemon")')
+            out["bounce_codes"] = {}
+            for num in (got[0] or b"").split():
+                _, full = conn.fetch(num, "(BODY.PEEK[])")
+                k = "+".join(sorted(bounce_codes(str(email.message_from_bytes(full[0][1], policy=email.policy.default))))) or "no code"
+                out["bounce_codes"][k] = out["bounce_codes"].get(k, 0) + 1
         finally:
             try:
                 conn.logout()
