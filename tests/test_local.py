@@ -1310,6 +1310,30 @@ def test_pitch_rewrite_2026_12_11():
     assert db.q1("SELECT stage FROM businesses WHERE id=?", (other["id"],))["stage"] == "optout"
     assert replies.handle(reply("pitch2@shop.test", "Sure, call me", refs="<abc@getreelkix.com>")) == "other"
     assert replies.handle(reply("stranger@nowhere.test", "hello")) == "other"
+    # 2026-12-15 (Nikko: "make sure this constitutes as a opt out"): a polite no counts, also from a colleague's
+    # address when Resend changed our Message-ID (found by the preview link quoted below the reply)
+    polite = ("Hi Nikko,\n\nThank you for reaching out and sharing this with us! We appreciate you thinking of us, but "
+              "we'll have to pass at this time.\n\nThank you again, and we wish you all the best!")
+    for yes in (polite, polite.replace("'", "\u2019"), "Thanks, but we are not interested.", "We will pass.", "Please unsubscribe us",
+                "Appreciate it but no thank you", "We'll have to pass this time.", "Hi, please take us off your list"):
+        assert replies.said_no(yes), yes
+    for no in ("Love it! Can you use our blue logo?", "I have to pass this along to my husband first", "How much? We were not "
+               "interested before", "I will pass it on to the owner", "Call me tomorrow", "We'll pass your note to the manager"):
+        assert not replies.said_no(no), no
+    tok = "polite-no-test-token-0123456789"
+    pid = db.insert("businesses", {"place_id": tok, "token": tok, "category": "bakery", "city": "Austin, TX", "stage": "contacted",
+                                   "contact_email": "info@bakery.test", "emails_sent": 2, "created_at": db.iso(), "updated_at": db.iso()})
+    quoted = (f"\n\nOn Mon, Dec 14, 2026 at 7:52 AM Nikko at Reelkix <\nnikko@notify.reelkix.com> wrote:\n> Make it yours: "
+              f"https://reelkix.com/b/{tok}\n> Not for you? Reply \"no thanks\" and I won't write again")
+    ses = "<0100019-abc@us-east-2.amazonses.com>"
+    with mock.patch.object(config, "ADMIN_EMAIL", ""):
+        assert replies.handle(reply("nikko@getreelkix.com", "no thanks" + quoted, refs=ses)) == "other"  # our own mail
+        assert "no thanks" not in replies._text(reply("x@y.test", "Looks great" + quoted)).lower()
+        assert replies.handle(reply("faith@bakery.test", polite + quoted, refs=ses)) == "optout"
+    assert db.q1("SELECT stage FROM businesses WHERE id=?", (pid,))["stage"] == "optout"
+    assert emailer.is_dnc("info@bakery.test") and emailer.is_dnc("faith@bakery.test") and emailer.is_dnc(None, "place:" + tok)
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"):  # Resend emails answer to the mailbox that is read
+        assert local.pitch_reply_to(None) == config.ZOHO_ADDR and local.pitch_reply_to({"via": "zoho"}) is None
     assert replies.run() == {"skipped": "ZOHO_APP_PASSWORD not set (replies go to SUPPORT_EMAIL)"}
 
     # the last email names the take-down day, so sending it doesn't move the day

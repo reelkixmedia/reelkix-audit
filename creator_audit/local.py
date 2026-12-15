@@ -1274,7 +1274,7 @@ def send_change_ready(b, text: str, name: str) -> int:
     html, body = _compose(blocks, link)
     eid = emailer.send("outreach_followup", b["contact_email"], f"Re: {subj or subject_for(name)}",
                        html, body, channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,
-                       in_reply_to=mid, msgid_domain=config.PITCH_MSGID_DOMAIN)
+                       reply_to=pitch_reply_to(smtp), in_reply_to=mid, msgid_domain=config.PITCH_MSGID_DOMAIN)
     db.update("emails", eid, {"business_id": b["id"]})
     db.ex("UPDATE change_requests SET status='done', done_at=? WHERE business_id=? AND status='new'", (db.iso(), b["id"]))
     db.ex("UPDATE businesses SET last_emailed_at=?, updated_at=? WHERE id=?", (db.iso(), db.iso(), b["id"]))
@@ -1319,6 +1319,12 @@ def pitch_sender() -> tuple[str, dict | None] | None:
         return resend
     # the one with the smaller share used goes next (Zoho on a tie), so the day's emails alternate
     return zoho if z_used / max(z_cap, 1) <= r_used / max(r_cap, 1) else resend
+
+
+def pitch_reply_to(smtp: dict | None) -> str | None:
+    """Where replies to a website pitch go. Emails sent through Resend used to answer to SUPPORT_EMAIL, which nothing
+    reads, so a "no" there never stopped the follow-ups (2026-12-15). They now go to the Zoho mailbox replies.py reads."""
+    return config.ZOHO_ADDR if config.ZOHO_APP_PASSWORD and not smtp else None
 
 
 def _pitch_health(days: int = 7) -> tuple[int, int, int]:
@@ -1588,7 +1594,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
         try:
             eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,
-                               in_reply_to=thread_id, msgid_domain=config.PITCH_MSGID_DOMAIN)
+                               reply_to=pitch_reply_to(smtp), in_reply_to=thread_id, msgid_domain=config.PITCH_MSGID_DOMAIN)
         except emailer.AlreadySent:   # it already went out once: record it, never send it again
             db.ex(mark, args)
             res["duplicate_blocked"] = res.get("duplicate_blocked", 0) + 1

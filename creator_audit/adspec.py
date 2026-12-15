@@ -988,7 +988,8 @@ def send_due() -> dict:
         try:
             eid = emailer.send("outreach" if kind == "first" else "outreach_followup", b["contact_email"], subject,
                                html, text, channel_id="ad:" + b["domain"], business=True, from_addr=from_addr,
-                               smtp=smtp, in_reply_to=thread_id, msgid_domain=config.PITCH_MSGID_DOMAIN)
+                               smtp=smtp, reply_to=local.pitch_reply_to(smtp),
+                               in_reply_to=thread_id, msgid_domain=config.PITCH_MSGID_DOMAIN)
         except emailer.SendBlocked:
             res["blocked"] += 1
             continue

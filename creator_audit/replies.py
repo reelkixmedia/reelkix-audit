@@ -2,7 +2,8 @@
 
 Nikko 2026-12-11: "a section in the email... if they want 1 or 2 changes right away". A form inside an email doesn't
 work (Outlook can't send it, Gmail warns), so email 1 says "reply with 1 or 2 changes". Here each reply becomes:
-  - "no thanks" / "stop" / "unsubscribe"  -> do-not-contact, preview taken down (what the footer promises)
+  - "no thanks" / "stop" / "unsubscribe" / a polite no ("we'll have to pass")
+                                           -> do-not-contact, preview taken down (what the footer promises)
   - an out-of-office or other robot answer -> ignored (the emails continue)
   - a bounce                               -> do-not-contact
   - anything else a person wrote           -> a change request in /admin/local/changes + a phone push; their
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import email
 import email.policy
+import html
 import imaplib
 import logging
 import re
@@ -25,8 +27,37 @@ from . import config, db, emailer, local
 log = logging.getLogger("replies")
 NO_THANKS = re.compile(r"^\W*(no,? thanks?|no thank you|not interested|unsubscribe|stop|remove( me| us)?|"
                        r"please remove|take (me|us) off|do not (contact|email)|don'?t (contact|email))\b", re.I)
+# A polite no anywhere in their own words (2026-12-15: "we appreciate it, but we'll have to pass at this time" was not
+# caught). Not used when they ask something: a question goes to Nikko as a reply (which stops the emails too).
+DECLINE = re.compile(r"\b(have to|need to|going to|gonna|like to|decided to|(we|i)( will|'ll|'d)?( respectfully| kindly| just)?) "
+                     r"pass\b(?! ((this|it|that|these)( \w+)? (along|on|to)|along|your|the|to|him|her|them)\b)|"
+                     r"\bpass (on (this|the offer|your offer)|at this time|for now)\b|"
+                     r"\b(not|no longer|aren't|isn't) (currently |really )?(interested|looking for|in need of|in the market)\b|"
+                     r"\bno,? thank(s| you)\b|\b(respectfully|politely|must|have to|will|'ll) decline\b|"
+                     r"\b(stop|quit) (emailing|contacting|sending)\b|\bunsubscribe\b|"
+                     r"\b(remove|take) (me|us) (from|off)\b|\b(do not|don't) (contact|email) (me|us)\b", re.I)
+OWN_DOMAINS = ("@reelkix.com", "@getreelkix.com", "@notify.reelkix.com")  # our own mail is never a business replying
 AUTO_SUBJECT = re.compile(r"\b(out of (the )?office|automatic reply|auto(matic)?[- ]?reply|autoreply|away from|"
                           r"vacation|on leave|delivery status|undeliver|returned mail|mail delivery)\b", re.I)
+
+
+def said_no(text: str) -> bool:
+    text = text.replace("\u2019", "'")
+    return bool(NO_THANKS.search(text) or ("?" not in text and DECLINE.search(text)))
+
+
+def _quoted_token(msg) -> str | None:
+    """The preview token in the quoted email below a reply. Resend rewrites our Message-ID, and a colleague may answer
+    from another address, so this link is often the only thing that says which business replied."""
+    for part in msg.walk():
+        if part.get_content_type() in ("text/plain", "text/html"):
+            try:
+                m = re.search(r"/b/([A-Za-z0-9_-]{20,})", part.get_content())
+            except Exception:  # noqa: BLE001
+                continue
+            if m:
+                return m.group(1)
+    return None
 
 
 def _text(msg) -> str:
@@ -39,7 +70,9 @@ def _text(msg) -> str:
     if part is not None and part.get_content_type() == "text/html":
         raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
         raw = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", raw)
-        raw = re.sub(r"<[^>]+>", " ", raw)
+        raw = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+    # the quote header may wrap over two lines; our own footer ('Reply "no thanks"') must never count as their words
+    raw = re.split(r"(?m)^[>\s]*On [^\n]{5,160}(?:\n[^\n]{0,120})?\bwrote:|Not for you\? Reply", raw.replace("\r", ""), maxsplit=1)[0]
     out = []
     for line in raw.replace("\r", "").split("\n"):
         s = line.strip()
@@ -54,7 +87,7 @@ def _business_for(refs: str, sender: str):
     return row if kind == "biz" else None
 
 
-def _target(refs: str, sender: str):
+def _target(refs: str, sender: str, token: str | None = None):
     """("biz", business) | ("ad", ad_brand) | (None, None): which of our pitches this message answers."""
     ids = re.findall(r"<[^>]+>", refs or "")
     ours = [i for i in ids if i.lower().endswith("@" + config.PITCH_MSGID_DOMAIN + ">")]
@@ -66,7 +99,13 @@ def _target(refs: str, sender: str):
             return "biz", db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],))
         if r and r["ad_brand_id"]:  # a spec product ad (adspec.py)
             return "ad", db.q1("SELECT * FROM ad_brands WHERE id=?", (r["ad_brand_id"],))
-    if ids and not ours:  # a reply to some other email (the other engine's): not ours to handle
+    if token and not sender.endswith(OWN_DOMAINS):
+        b = db.q1("SELECT * FROM businesses WHERE token=? AND emails_sent>0", (token,))
+        if b:
+            return "biz", b
+    # a reply to some other email (the other engine's): not ours to handle. Resend puts its own amazonses.com ids on
+    # our emails, so those are matched by sender below.
+    if ids and not ours and not all(i.lower().endswith("amazonses.com>") for i in ids):
         return None, None
     if sender:
         b = db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0 ORDER BY id DESC LIMIT 1",
@@ -96,7 +135,7 @@ def handle(msg) -> str:
                       (addr, None, "hard bounce (Zoho)", db.iso()))
                 hit += 1
         return "bounce" if hit else "other"
-    kind, b = _target(refs, sender)
+    kind, b = _target(refs, sender, _quoted_token(msg))
     if not b:
         return "other"
     auto = (msg.get("Auto-Submitted", "no").lower() not in ("", "no") or msg.get("X-Autoreply")
@@ -106,15 +145,19 @@ def handle(msg) -> str:
     text = _text(msg)
     if kind == "ad":
         from . import adspec
-        if NO_THANKS.search(text):
+        if said_no(text):
             adspec.optout(b, "replied no thanks")
             return "optout"
         db.update("ad_brands", b["id"], {"replied_at": db.iso(), "updated_at": db.iso()})
         adspec.add_request(b, "reply", text or "(empty reply)", from_email=sender,
                            msg_id=str(msg.get("Message-ID", ""))[:300] or None)
         return "change"
-    if NO_THANKS.search(text):
+    if said_no(text):
         local.optout(b, "replied no thanks")
+        if sender and not emailer.is_dnc(sender):  # a colleague answered from another address: that one too
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (sender, None, "replied no thanks", db.iso()))
+        emailer.alert("A business said no thanks", f"They won't be emailed again and their preview is down.\n\n{text}")
         return "optout"
     db.update("businesses", b["id"], {"replied_at": db.iso(), "updated_at": db.iso()})
     local.add_change_request(b, "reply", text or "(empty reply)", from_email=sender,
