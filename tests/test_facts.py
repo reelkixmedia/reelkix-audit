@@ -169,13 +169,14 @@ def test_creator_and_clip_replies_are_read():
 
 def test_a_delay_notice_is_not_a_bounce():
     n = db.iso()
-    for tag, code, want in (("slow", "4.4.1", "other"), ("gone", "5.1.1", "bounce")):
+    for tag, code, act, want in (("slow", "4.4.1", "delayed", "other"), ("full", "4.2.2", "failed", "bounce"),
+                                 ("gone", "5.1.1", "failed", "bounce")):
         db.insert("businesses", {"place_id": f"dsn-{tag}", "token": f"dsn-{tag}", "category": "bakery", "city": "Austin, TX",
                                  "stage": "contacted", "contact_email": f"{tag}@dsn.test", "emails_sent": 1, "created_at": n,
                                  "updated_at": n})
         m = EmailMessage()
         m["From"], m["Subject"] = "mailer-daemon@mail.zoho.com", "Undelivered Mail Returned to Sender"
-        m.set_content(f"Final-Recipient: rfc822; {tag}@dsn.test\nStatus: {code}\nhost 10.4.4.1 said no")
+        m.set_content(f"Final-Recipient: rfc822; {tag}@dsn.test\nAction: {act}\nStatus: {code}\nhost 10.4.4.1 said no")
         assert replies.handle(m) == want and emailer.is_dnc(f"{tag}@dsn.test") == (want == "bounce")
 
 

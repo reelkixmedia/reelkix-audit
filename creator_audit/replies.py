@@ -76,6 +76,9 @@ def _quoted_email(msg):
     return None
 
 
+DELAYED = re.compile(r"action:\s*delayed|\bdelay(ed)?\b|\bwill (be )?(retr|keep|continue)", re.I)
+
+
 def bounce_codes(body: str) -> set[str]:
     """The delivery status codes in a bounce mail: 5.1.1 = no such mailbox, 5.7.x = refused, 4.x.x = only delayed."""
     return set(re.findall(r"(?<![\d.])[45]\.\d\.\d{1,3}(?![\d.])", body))
@@ -197,8 +200,8 @@ def handle(msg) -> str:
     if sender.startswith(("mailer-daemon", "postmaster")) or re.search(r"delivery status|undeliver", subject, re.I):
         body = str(msg)
         codes = bounce_codes(body)
-        if codes and all(c.startswith("4") for c in codes):
-            return "other"   # "still trying": a delay, not a bad address
+        if codes and all(c.startswith("4") for c in codes) and DELAYED.search(f"{subject}\n{body}"):
+            return "other"   # still being tried: not a bad address. Given up on (a full inbox) stays a bounce
         hit = 0
         for addr in set(a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", body)):
             b = (db.q1("SELECT * FROM businesses WHERE lower(contact_email)=? AND emails_sent>0", (addr,))
