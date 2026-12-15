@@ -5,12 +5,13 @@
 {% block body %}
 {% if edit %}<span class="pill">Your website · one free round of changes</span>
 <h1>Change your website</h1>
-<p class="muted">Change anything below and save: your site updates right away. This is your free round of changes, so check it all before you save.</p>
+<p class="muted">Change anything below and save: your site updates within about 15 minutes. This is your free round of changes, so check it all before you save.</p>
 {% else %}<span class="pill">Payment received · {{ 'Done-for-you website' if pro else 'Website' }}</span>
 <h1>Confirm your details</h1>
-{% if pro %}<p class="muted">Check the basics below and tell us anything else you want. Your site goes live right away with these details, then we polish the words and photos, connect your domain and tidy your Google profile within {{ cfg.WEBSITE_PRO_DAYS }} business days.</p>
-{% else %}<p class="muted">Check everything below — this is exactly what goes on your site.{% if cfg.FREE_EDITS %} After it's live you also get one free round of changes (the link is in your confirmation email).{% endif %}</p>{% endif %}{% endif %}
-{% if pdf %}<p><a href="{{ pdf }}">Download your check-up and 30-day plan (PDF) →</a></p>{% endif %}
+{% if pro %}<p class="muted">Check the basics below and tell us anything else you want. Your site goes live right away with these details, then we polish the words and photos, connect your domain and tidy your Google profile within {{ cfg.WEBSITE_PRO_DAYS }} business days. We email you the steps only you can do, like adding us as a manager on your Google profile.</p>
+{% else %}<p class="muted">Check everything below. These details go on your site.{% if cfg.FREE_EDITS %} After it's live you also get one free round of changes (the link is in your confirmation email).{% endif %}</p>{% endif %}{% endif %}
+{% if stays %}<p class="muted">{{ stays }}</p>{% endif %}
+{% if pdf %}<p><a href="{{ pdf }}">Download your 1-page plan for getting seen online (PDF) →</a></p>{% endif %}
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 <form class="card" method="post">
   <label for="name">Business name</label><input id="name" name="name" required value="{{ f.name or '' }}">
@@ -23,9 +24,9 @@
   <label for="city">City</label><input id="city" name="city" value="{{ f.city or '' }}">
   <label for="maps_uri">Google Maps link</label><input id="maps_uri" name="maps_uri" value="{{ f.maps_uri or '' }}">
   <label for="hours">Hours (one day per line, e.g. "Monday: 9 AM – 6 PM")</label><textarea id="hours" name="hours" rows="7">{{ f.hours or '' }}</textarea>
-  {% if choose %}<fieldset style="border:0;padding:0;margin:14px 0 0"><legend style="font-weight:600;margin-bottom:6px">Your web address (included, we set it up for you)</legend>
+  {% if choose %}<fieldset style="border:0;padding:0;margin:14px 0 0"><legend style="font-weight:600;margin-bottom:6px">Your web address (included)</legend>
   <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="dkind" value="new" style="width:auto;margin:0"{% if f.dkind != 'own' %} checked{% endif %}> Get me a new one: we buy it and connect it (first year included)</label>
-  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="dkind" value="own" style="width:auto;margin:0"{% if f.dkind == 'own' %} checked{% endif %}> I already have one: put the site on it</label></fieldset>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="dkind" value="own" style="width:auto;margin:0"{% if f.dkind == 'own' %} checked{% endif %}> I already have one: we put the site on it and email you what to change at your domain company</label></fieldset>
   <label for="domain">The address (e.g. yourbusiness.com)</label><input id="domain" name="domain" value="{{ f.domain or '' }}" placeholder="yourbusiness.com">
   {% elif buy_domain %}<label for="domain">Your new web address (we buy it and connect it, first year included)</label><input id="domain" name="domain" required value="{{ f.domain or '' }}" placeholder="yourbusiness.com">
   {% elif not edit %}<label for="domain">Your own domain, if you have one (optional, e.g. yourbusiness.com)</label><input id="domain" name="domain" value="{{ f.domain or '' }}">{% endif %}

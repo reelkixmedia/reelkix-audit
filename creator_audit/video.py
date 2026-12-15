@@ -1,10 +1,11 @@
-"""Premium mascot video walkthrough: the Reelkix host talks the creator through their audit and both plans.
+"""Premium mascot video walkthrough: the Reelkix host talks the creator through their audit and their plan.
 
 Free and automatic: Reelkix-style slides (Pillow) + the host's talk/point/present clips (rendered once in
 Blender, bundled in video_assets/, VIDEO_MASCOT) + the free Kokoro voice (VIDEO_VOICE) + ffmpeg. About 1.5-2 minutes, 720p,
 a few MB, stored in the database. Run by the GitHub Action (python -m creator_audit cron) or on any PC with
 `python -m creator_audit videos`. Promise to the customer: within 2 days (VIDEO_PROMISE_DAYS); an admin alert
-goes out if a video is still missing after VIDEO_ALERT_HOURS.
+goes out if a video is still missing after VIDEO_ALERT_HOURS. No video goes out unseen (Nikko 2026-12-15): a finished
+one waits with status 'review' until an admin watches and releases it on /admin.
 
 VIDEO_TTS=silent makes silent audio of the right length (tests, or a machine without the voice model).
 """
@@ -135,9 +136,9 @@ def slide_plan(kicker: str, title: str, items: list[str]) -> Image.Image:
 
 def slide_outro() -> Image.Image:
     im, d = _base("That's the walkthrough")
-    y = _text(d, (56, 160), "Your full report and both plans are in your inbox.", _font("Unbounded.ttf", 36), WHITE, 730)
-    _text(d, (56, y + 24), "Follow the plan day by day. At the end of the sixty days we'll send you a link to run a fresh "
-                           "audit and see your new score next to this one.", _font("Manrope.ttf", 23, "Medium"), TEXT2, 720)
+    y = _text(d, (56, 160), "Your full report and your 60-day plan are in your inbox.", _font("Unbounded.ttf", 36), WHITE, 730)
+    _text(d, (56, y + 24), "Follow the plan day by day. At the end of the sixty days we'll send you a link to get a new "
+                           "audit and see your new score.", _font("Manrope.ttf", 23, "Medium"), TEXT2, 720)
     d.text((56, H - 110), "reelkix.com", font=_font("Unbounded.ttf", 26), fill=AMBER)
     return im
 
@@ -170,7 +171,7 @@ def segments(job: dict, audit: dict) -> list[dict]:
     if w30:
         segs.append({"text": "Now your first thirty days. " + nar.get("plan_intro", "") + " "
                              + " ".join(f"{t}." for t in w30) + " Then on day thirty, a quick check-in.",
-                     "slide": slide_plan("Your 30-day plan: fix", "Days 1 to 30", [_theme(t) for t in w30] + ["Day 30: check-in"]),
+                     "slide": slide_plan("Your 60-day plan: fix", "Days 1 to 30", [_theme(t) for t in w30] + ["Day 30: check-in"]),
                      "gesture": "present"})
     w60 = []
     for r in nar.get("schedule60", []):
@@ -181,7 +182,7 @@ def segments(job: dict, audit: dict) -> list[dict]:
                              + " ".join(f"{t}." for t in w60),
                      "slide": slide_plan("Your 60-day plan: grow", "Days 31 to 60", [_theme(t) for t in w60] + ["Day 60: re-audit"]),
                      "gesture": "point"})
-    segs.append({"text": "That's it. Every detail, and both plans day by day, are in your report. "
+    segs.append({"text": "That's it. Every detail, and your plan day by day, is in your report. "
                          "Pin it, follow it, and I'll see you at the re-audit. Let's get to work!",
                  "slide": slide_outro(), "gesture": "present"})
     return segs
@@ -315,9 +316,11 @@ def due_date(video_job) -> str:
 def _claim():
     stale = db.iso(db.now() - timedelta(hours=1))  # a worker that died mid-render releases its job
     db.ex("UPDATE video_jobs SET status='pending' WHERE status='claimed' AND claimed_at<?", (stale,))
-    return db.q1("UPDATE video_jobs SET status='claimed', claimed_at=? WHERE id=(SELECT id FROM video_jobs "
-                 "WHERE status='pending' AND kind='walkthrough' ORDER BY id LIMIT 1) AND status='pending' RETURNING *",
-                 (db.iso(),))
+    row = db.q1("UPDATE video_jobs SET status='claimed', claimed_at=? WHERE id=(SELECT id FROM video_jobs "
+                "WHERE status='pending' AND kind='walkthrough' ORDER BY id LIMIT 1) AND status='pending' RETURNING *",
+                (db.iso(),))
+    db.conn().commit()
+    return row
 
 
 def process_one() -> bool:
@@ -333,9 +336,8 @@ def process_one() -> bool:
         with tempfile.TemporaryDirectory() as td:
             out = render(dict(job), audit, Path(td) / "walkthrough.mp4")
             ref = db.put_blob(f"video/{vj['id']}.mp4", out.read_bytes())
-        db.update("video_jobs", vj["id"], {"status": "done", "output_path": ref, "error": None})
-        _notify(dict(job))
-        log.info("video %s done", vj["id"])
+        hold(vj["id"], ref)
+        log.info("video %s waits for a check", vj["id"])
     except Exception as e:  # noqa: BLE001
         tries = (vj["attempts"] or 0) + 1
         err = f"{e}\n{traceback.format_exc()}"[-2000:]
@@ -346,6 +348,34 @@ def process_one() -> bool:
     return True
 
 
+def hold(vid: int, ref: str) -> None:
+    """A finished video waits here until a person has watched it."""
+    if not db.q1("SELECT 1 FROM video_jobs WHERE id=?", (vid,)):  # the customer deleted everything while it was made
+        db.del_blob(ref)
+        return
+    db.update("video_jobs", vid, {"status": "review", "output_path": ref, "error": None})
+    emailer.alert(f"Video walkthrough {vid} is ready to check",
+                  f"Watch it and release it here: {config.admin_link('/admin')}#videos\n\nThe customer gets it only after "
+                  f"you release it. They were promised it within {config.VIDEO_PROMISE_DAYS} days of their report.",
+                  push="A video walkthrough is ready to check", click=config.admin_link("/admin"), priority="high",
+                  tags="clapper")
+
+
+def release(vid: int) -> bool:
+    """An admin watched it: show it on the report page and email the customer. Once."""
+    if not db.q1("SELECT 1 FROM video_jobs WHERE id=? AND status='review'", (vid,)):
+        return False
+    db.update("video_jobs", vid, {"status": "done"})
+    job = db.q1("SELECT j.* FROM jobs j JOIN video_jobs v ON v.job_id=j.id WHERE v.id=? AND v.kind='walkthrough'", (vid,))
+    if job:
+        _notify(dict(job))
+    return True
+
+
+def make_again(vid: int) -> None:
+    db.ex("UPDATE video_jobs SET status='pending', attempts=0 WHERE id=? AND status='review'", (vid,))
+
+
 def _notify(job: dict) -> None:
     if not job.get("email"):
         return
@@ -353,7 +383,7 @@ def _notify(job: dict) -> None:
     title = job.get("channel_title") or "your channel"
     try:
         emailer.send("delivery", job["email"], f"Your video walkthrough is ready: {title}",
-                     f'<p>Your video walkthrough of the audit for <b>{title}</b>, including both plans, is ready.</p>'
+                     f'<p>Your video walkthrough of the audit for <b>{title}</b>, including your 60-day plan, is ready.</p>'
                      f'<p><a href="{link}">Watch it on your report page</a> (you can download it there too).</p>',
                      f"Your video walkthrough for {title} is ready: {link}", job_id=job["id"], order_id=job.get("order_id"))
     except Exception as e:  # noqa: BLE001

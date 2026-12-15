@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from . import config
+
 
 class UploadError(ValueError):
     """Raised with a creator-facing fix-it message."""
@@ -38,7 +40,7 @@ REQUIRED = ["video_id", "views", "impressions", "ctr", "avg_pct_viewed", "subs_g
 
 # What the upload guide tells creators to switch on in Studio
 REQUIRED_HUMAN = {
-    "video_id": "Content (the default first column — export from the Content tab)",
+    "video_id": "Content (the first column: set Breakdown to Content)",
     "views": "Views",
     "impressions": "Impressions",
     "ctr": "Impressions click-through rate (%)",
@@ -76,7 +78,7 @@ class ParsedUpload:
 
 def _read_bytes(filename: str, raw: bytes) -> pd.DataFrame:
     name = (filename or "").lower()
-    if name.endswith(".zip") or raw[:2] == b"PK":
+    if name.endswith(".zip") or (raw[:2] == b"PK" and not name.endswith((".xlsx", ".numbers", ".ods"))):
         try:
             zf = zipfile.ZipFile(io.BytesIO(raw))
         except zipfile.BadZipFile as e:
@@ -88,7 +90,7 @@ def _read_bytes(filename: str, raw: bytes) -> pd.DataFrame:
             raise UploadError("The ZIP has no CSV inside. Upload the ZIP that YouTube Studio's Export button gives you.")
         raw = zf.read(pick)
     elif not name.endswith(".csv"):
-        raise UploadError("Please upload the .csv (or the .zip) from YouTube Studio's export — other file types can't be read.")
+        raise UploadError("Please upload the .csv (or the .zip) from YouTube Studio's export. We can't read other file types.")
     for enc in ("utf-8-sig", "utf-16", "latin-1"):
         try:
             return pd.read_csv(io.BytesIO(raw), encoding=enc)
@@ -121,12 +123,13 @@ def parse(filename: str, raw: bytes) -> ParsedUpload:
         need = "; ".join(REQUIRED_HUMAN[m] for m in missing)
         if "video_id" in missing and len(missing) >= 4:
             raise UploadError(
-                "This doesn't look like a YouTube Studio Content export. In Studio go to "
-                "Analytics → Advanced mode → Content tab, add the metrics listed in step 2, then Export → CSV."
+                "This doesn't look like a YouTube Studio Content export. In YouTube Studio open Insights, then "
+                "Advanced Mode. Set Breakdown to Content, add the metrics listed in step 2, then click Export current "
+                "view and pick .csv."
             )
         raise UploadError(
-            f"Your export is missing these columns: {need}. In Advanced mode click the metric "
-            "picker, add them, then export again."
+            f"Your export is missing these columns: {need}. In Advanced Mode, add them under "
+            "Metrics, then export again."
         )
 
     df = df.rename(columns=rename)[list(dict.fromkeys(rename.values()))]
@@ -147,10 +150,11 @@ def parse(filename: str, raw: bytes) -> ParsedUpload:
     warnings = []
     if len(df) < 5:
         raise UploadError(
-            f"Only {len(df)} videos were in the export. Set the date range to 'Lifetime' (or at least the last 365 days) and export again."
+            f"We need at least 5 videos, and this export has {len(df)}. Set the date to 'Lifetime' and export again. "
+            f"If your channel has fewer than 5 videos, email {config.SUPPORT_EMAIL} and we'll refund you in full."
         )
     if len(df) < 20:
-        warnings.append("Fewer than 20 videos — momentum and outlier findings will be less reliable.")
+        warnings.append("Fewer than 20 videos: findings about momentum and best videos will be less reliable.")
     if df["views"].fillna(0).sum() == 0:
         raise UploadError("Every video shows 0 views. Check the date range in Studio is 'Lifetime' and export again.")
     return ParsedUpload(df=df.reset_index(drop=True), warnings=warnings)

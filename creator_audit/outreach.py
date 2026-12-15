@@ -17,7 +17,7 @@ import time
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from . import config, db, emailer, youtube
+from . import config, db, emailer, narrative, youtube
 
 log = logging.getLogger("outreach")
 
@@ -263,8 +263,48 @@ def _teaser_bits(p) -> dict | None:
         return None
     import json
     nar = json.loads(a["narrative_json"])
+    if nar.get("v") != narrative.WORDING:  # written before the fact check: the same numbers in today's wording
+        if not a["metrics_json"]:
+            return None
+        nar = narrative.current_teaser({"metrics": json.loads(a["metrics_json"]), "narrative": nar,
+                                        "subscores": json.loads(a["subscores_json"]), "score": int(a["score"])})["narrative"]
     prob = nar["problems"][0] if nar.get("problems") else None
-    return {"score": int(a["score"]), "problem": prob}
+    return {"score": int(a["score"]), "problem": prob, "read_at": a["created_at"]}
+
+
+def page_ends(p):
+    """When the free page really goes: its own end date, or the day its YouTube numbers are wiped, whichever is first."""
+    read = db.parse_iso(p["api_data_fetched_at"])
+    days = [db.parse_iso(p["teaser_expires_at"]), read and read + timedelta(days=config.API_DATA_RETENTION_DAYS)]
+    return min((d for d in days if d), default=None)
+
+
+FRESH_LOOK_DAYS = 2  # the first email quotes numbers from the channel: look again when ours are older than this
+
+
+def _still_true(yt, p) -> bool:
+    """Has the channel uploaded since we read it? Then "your last upload was X days ago" and the medians are wrong:
+    a new report is made first. 2 YouTube units (daily quota: 10,000)."""
+    read = db.parse_iso(p["api_data_fetched_at"])
+    if not yt or not read or read >= db.now() - timedelta(days=FRESH_LOOK_DAYS):
+        return True
+    try:
+        ch = yt.channels([p["channel_id"]])
+        new = yt.videos(yt.upload_ids(ch[0]["uploads_playlist"], limit=5)) if ch else []
+    except youtube.YouTubeError as e:
+        log.warning("fresh look skipped: %s", e)
+        return False                                     # can't check it: not today
+    newest = max((v["published"] for v in new), default=None)
+    seen = db.parse_iso(p["last_upload_at"]) or read
+    return bool(newest) and db.parse_iso(newest) <= seen
+
+
+def _rebuild(p) -> None:
+    """Queue a new free report from today's numbers; the email waits until it is done."""
+    jid = db.insert("jobs", {"kind": "teaser", "tier": "teaser", "teaser_id": p["id"], "channel_id": p["channel_id"],
+                             "channel_title": p["channel_title"], "status": "queued", "created_at": db.iso()})
+    db.update("prospects", p["id"], {"teaser_job_id": jid, "last_upload_at": None, "api_data_fetched_at": db.iso(),
+                                     "updated_at": db.iso()})
 
 
 def _outreach_email(p, bits: dict, followup: bool | int) -> tuple[str, str, str]:
@@ -277,15 +317,20 @@ def _outreach_email(p, bits: dict, followup: bool | int) -> tuple[str, str, str]
     fact = re.split(r"(?<=[.!?])\s", (prob.get("evidence") or "").strip())[0]
     subject = f"Idea for {title}"
     if step == 0:
+        read = db.parse_iso(bits.get("read_at"))
+        if config.CORRECTED_WORDING and read and read < db.now() - timedelta(days=1):  # the numbers are a few days old: say from when
+            fact = fact.removesuffix(".") + f" (as of {read:%B} {read.day})."
         paras = [f"Hi {title},", fact,
                  "I put together a short free report from your channel's public stats, with the one fix I'd start "
                  "with. It's private:", link, "Worth a look?", f"Nikko, {config.BRAND}"]
     elif step == 1:
-        paras = ["Hi again,", f"The fix I'd start with for {title}: {prob['fix']}", "The rest is in your report:", link,
-                 "Nikko"]
+        paras = ["Hi again,", f"The fix I'd start with for {title}: {prob['fix']}", "It's written out on your free page (the full audit is a paid extra):" if config.CORRECTED_WORDING
+                 else "The rest is in your report:", link, "Nikko"]
     else:
-        exp = db.parse_iso(p["teaser_expires_at"]) if p["teaser_expires_at"] else None
-        when = f"on {exp:%A, %B} {exp.day}" if exp and exp > db.now() + timedelta(days=1) else "this week"
+        # send_due may just have moved the end date, so it is read again; US Eastern day
+        exp = page_ends(db.q1("SELECT teaser_expires_at, api_data_fetched_at FROM prospects WHERE id=?", (p["id"],)) or p)
+        day = exp and exp - timedelta(hours=5)
+        when = f"on {day:%A, %B} {day.day}" if day else "soon"
         paras = ["Hi,", f"Your {title} report comes down {when}. Want it before then?", link,
                  "This is my last email about it.", "Nikko"]
     if step:
@@ -306,6 +351,9 @@ def send_due(ignore_hours: bool = False) -> dict:
     h = local_hour(None)  # US Eastern (the scheduler runs on UTC machines)
     if not ignore_hours and not (config.OUTREACH_SEND_HOURS[0] <= h < config.OUTREACH_SEND_HOURS[1]):
         return {"skipped": "outside send hours"}
+    why = emailer.wording_hold(*emailer.COLD_LANES["creator"])
+    if why:
+        return {"waiting_fact_check": why}
     from .local import website_sends_held
     room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today() - website_sends_held()  # website emails' share first
     start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
@@ -337,6 +385,17 @@ def send_due(ignore_hours: bool = False) -> dict:
             db.update("prospects", p["id"], {"teaser_expires_at": db.iso(db.now() + timedelta(days=config.TEASER_EXPIRY_DAYS))})
         bits = _teaser_bits(p)
         if not bits or not bits["problem"]:
+            res["waiting_on_teaser"] += 1
+            continue
+        if bits["problem"].get("key", "").startswith("opportunity_"):  # nothing real found: no email about it
+            res["nothing_to_say"] = res.get("nothing_to_say", 0) + 1
+            continue
+        read = db.parse_iso(p["api_data_fetched_at"])
+        if is_follow and (not read or read < db.now() - timedelta(days=config.API_DATA_RETENTION_DAYS - 2)):
+            res["report_gone"] = res.get("report_gone", 0) + 1      # its numbers are about to be wiped: no link to it
+            continue
+        if not is_follow and not _still_true(youtube.client(), p):
+            _rebuild(p)
             res["waiting_on_teaser"] += 1
             continue
         subject, html, text = _outreach_email(p, bits, p["emails_sent"] if is_follow else 0)

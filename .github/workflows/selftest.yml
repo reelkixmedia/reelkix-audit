@@ -29,7 +29,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -r requirements.txt -r requirements-video.txt
       - name: tests (SQLite)
-        run: python tests/test_e2e.py && python tests/test_local.py && python tests/test_resend_events.py
+        run: for t in tests/test_*.py; do echo "== $t"; python "$t" || exit 1; done
       - name: tests (Postgres 16)
         run: |
           python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local','t_resend')]"

@@ -84,6 +84,8 @@ def run_job(job: dict) -> None:
     goals = json.loads(job["goals_json"]) if job.get("goals_json") else None
 
     nar, tin, tout, fails = _write_checked(tier, m, subs, score, probs, goals)
+    if db.q1("SELECT status FROM jobs WHERE id=?", (job["id"],))["status"] == "deleted":
+        return  # they deleted everything while it was being built
 
     audit_id = db.insert("audit_log", {
         "job_id": job["id"], "channel_id": channel.get("id"), "tier": tier, "metrics_json": db.dumps(m),
@@ -136,10 +138,10 @@ UPSELL = {
                "The Standard audit adds your click-through, retention and subscriber data from YouTube Studio.",
                "/audit?tier=standard"),
     "standard": ("Want a plan, not just a diagnosis?",
-                 "Premium adds a 30-day fix plan, a 60-day grow plan built around your goals, title and thumbnail fixes, and a mascot video walkthrough within 2 days.",
+                 "Premium adds a 60-day plan built around your goals (30 days to fix, 30 days to grow), title and thumbnail fixes, and a mascot video walkthrough within 2 days.",
                  "/audit?tier=premium"),
     "premium": ("Want someone to do the editing?",
-                f"{config.BRAND} edits videos and manages channels for creators. Reply to this email to talk.",
+                f"{config.BRAND} edits videos for creators. Reply to this email to talk.",
                 f"{config.SITE_URL}/editing.html"),
 }
 
@@ -159,12 +161,13 @@ def _deliver(job: dict, audit: dict, pdf_path: Path | None) -> None:
             f"<p><a href='{link}' style='display:inline-block;background:#1e5ac8;color:#fff;padding:12px 20px;"
             f"border-radius:8px;text-decoration:none'>Open your report</a></p>"
             f"<p>The PDF is attached too.</p>"
-            + (f"<p><b>Your mascot video walkthrough</b>, covering this audit and your 30- and 60-day plans, arrives "
-               f"by email within {config.VIDEO_PROMISE_DAYS} days.</p>" if job["tier"] == "premium" else "")
+            + (f"<p><b>Your mascot video walkthrough</b>, covering this audit and your 60-day plan, follows in "
+               f"a separate email within {config.VIDEO_PROMISE_DAYS} days. A person checks it first.</p>" if job["tier"] == "premium" else "")
             + f"<p><b>{h}</b><br>{body} <a href='{up}'>See how</a></p>")
     text = (f"Your {config.PRODUCT_NAME} for {title} is ready.\nScore: {audit['score']}/100\n"
             f"Biggest issue: {first}\n\nOpen your report: {link}\n\n"
-            + (f"Your video walkthrough arrives by email within {config.VIDEO_PROMISE_DAYS} days.\n\n" if job["tier"] == "premium" else "")
+            + (f"Your video walkthrough follows in a separate email within {config.VIDEO_PROMISE_DAYS} days. A person "
+               f"checks it first.\n\n" if job["tier"] == "premium" else "")
             + f"{h}\n{body} {up}")
     emailer.send("delivery", job["email"], f"Your channel audit is ready: {audit['score']}/100",
                  html.replace("'", '"'), text, attachments=[pdf_path] if pdf_path else None,
@@ -180,6 +183,36 @@ def claim() -> dict | None:
     return dict(row) if row else None
 
 
+def _end(job: dict, fields: dict) -> None:
+    if db.q1("SELECT status FROM jobs WHERE id=?", (job["id"],))["status"] != "deleted":
+        db.update("jobs", job["id"], fields)
+
+
+def problem_jobs() -> dict:
+    """Once a day. A failed or flagged audit that someone paid for: remind the admin until the customer has a report or
+    a refund, and delete its uploaded file within 7 days (the upload link then works again)."""
+    rows = db.q("SELECT j.*, o.status AS pay FROM jobs j JOIN orders o ON o.id=j.order_id "
+                "WHERE j.kind='audit' AND j.status IN ('failed','flagged') AND j.csv_path IS NOT NULL")
+    old = db.iso(db.now() - timedelta(days=config.FAILED_UPLOAD_KEEP_DAYS))
+    left = []
+    for j in rows:
+        if j["created_at"] < old or j["pay"] != "paid":
+            db.del_blob(j["csv_path"])
+            db.update("jobs", j["id"], {"csv_path": None})
+            if j["pay"] == "paid":
+                db.update("orders", j["order_id"], {"token_used": 0})
+        if j["pay"] == "paid":
+            left.append(j)
+    if left:
+        emailer.alert(f"{len(left)} paid audit(s) still without a report",
+                      "These customers were told they'd hear from us within one business day:\n\n" + "\n".join(
+                          f"Job {j['id']} ({j['tier']}, {j['status']}), paid {j['created_at'][:10]}" for j in left)
+                      + f"\n\nRetry or refund: {config.admin_link('/admin')}",
+                      push=f"{len(left)} paid audit(s) still without a report", click=config.admin_link("/admin"),
+                      priority="high", tags="warning")
+    return {"open": len(left), "files_deleted": sum(j["created_at"] < old or j["pay"] != "paid" for j in rows)}
+
+
 def process_one() -> bool:
     job = claim()
     if not job:
@@ -187,15 +220,15 @@ def process_one() -> bool:
     log.info("job %s (%s/%s) started", job["id"], job["kind"], job["tier"])
     try:
         run_job(job)
-        db.update("jobs", job["id"], {"status": "done", "finished_at": db.iso(), "error": None})
+        _end(job, {"status": "done", "finished_at": db.iso(), "error": None})
         log.info("job %s done", job["id"])
     except Flagged as e:
-        db.update("jobs", job["id"], {"status": "flagged", "error": str(e)[:2000], "finished_at": db.iso()})
+        _end(job, {"status": "flagged", "error": str(e)[:2000], "finished_at": db.iso()})
         emailer.alert(f"Job {job['id']} flagged for review", str(e))
     except Exception as e:  # noqa: BLE001
         err = f"{e}\n{traceback.format_exc()}"[-3000:]
         status = "queued" if job["attempts"] < 3 and not isinstance(e, csv_parser.UploadError) else "failed"
-        db.update("jobs", job["id"], {"status": status, "error": err})
+        _end(job, {"status": status, "error": err})
         log.exception("job %s error -> %s", job["id"], status)
         if status == "failed":
             emailer.alert(f"Job {job['id']} failed", err)

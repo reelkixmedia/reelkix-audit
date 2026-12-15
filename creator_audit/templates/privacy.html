@@ -6,13 +6,21 @@
 <p><b>YouTube API Services.</b> This site uses YouTube API Services to read public channel and video data. By using it you are also
 bound by the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. You can revoke access through the
 <a href="https://security.google.com/settings/security/permissions">Google security settings page</a> if you ever connect an account.</p>
-<p><b>What we collect.</b> Your email, your channel link, the YouTube Studio export you upload, and (Premium) your goals form.
-For outreach teasers we use only public YouTube data plus an email address the creator published on their own website or link-in-bio page.</p>
-<p><b>What we keep.</b> Uploaded CSV files are deleted as soon as your report is built; we keep only the computed metrics, your score and the
-report text. Public YouTube API data used for outreach is refreshed or deleted after {{ cfg.API_DATA_RETENTION_DAYS }} days.</p>
-<p><b>Your choices.</b> <a href="/delete-my-data">Delete your data</a> at any time, or email {{ cfg.SUPPORT_EMAIL }}. Every outreach email has a
-one-click unsubscribe, after which we never contact that address or channel again.</p>
-<p><b>Processors.</b> Stripe (payments), Anthropic (report writing — receives computed metrics, not your raw file), our email provider.</p>
+<p><b>What we collect.</b> For an audit: your email, your channel link, the YouTube Studio export you upload, and (Premium) your goals form.
+30, 60 and 90 days later we look up your channel's public numbers again, to see how it did. For a website: the details you type into our forms,
+your order and the changes you ask for. We also record whether you open or click emails about your audit, your order or a free channel report,
+your IP address when you search for a free website preview, and messages left in the chat on websites and previews.
+For free channel reports we use public YouTube data and an email address the creator published on their channel, website or link-in-bio page.
+For website offers we use business details and contact details that are public on Google, on the business's own website or on its public pages.</p>
+<p><b>What we keep.</b> An uploaded file is deleted as soon as your report is built, or within {{ cfg.FAILED_UPLOAD_KEEP_DAYS + 1 }} days if we can't build it.
+We keep your email, channel link, goals form, order, computed metrics, score, report, PDF and video until you ask us to delete them.
+Public YouTube data behind a free channel report is deleted after {{ cfg.API_DATA_RETENTION_DAYS }} days; if we emailed the creator, we keep the text and score of that report.
+Chat messages are deleted after {{ cfg.ASSISTANT_KEEP_DAYS }} days and IP addresses after 30 days.</p>
+<p><b>Your choices.</b> <a href="/delete-my-data">Delete your audit data</a> at any time, or email {{ cfg.SUPPORT_EMAIL }}. We then keep only your payment record,
+and your email address and channel ID so we don't email you again. Every outreach email has a one-click unsubscribe, after which we stop emailing that address about it.</p>
+<p><b>Processors.</b> Stripe (payments), Render (runs this app), Neon (database), GitHub (runs our scheduled jobs), Resend and Zoho (email),
+Google (YouTube and business data), Tavily (web search for public contact details), Cloudflare and Netlify (websites and pictures),
+ntfy (alerts to us){% if cfg.ANTHROPIC_API_KEY %}, Anthropic (report writing; receives computed metrics, not your raw file){% endif %}.</p>
 <p>{{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}</p>
 </div>
 {% endblock %}

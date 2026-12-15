@@ -32,7 +32,7 @@ def _ctx(b, staff: bool, sent: bool = False, paid: bool = False) -> dict:
             "thanks": paid and bool(b["paid_at"]),
             "video": adspec.video_url(b, "mp4"), "poster": adspec.video_url(b, "jpg"), "extras": extras,
             "price": money(config.ADS_PRICE_CENTS) if config.ADS_PRICE_CENTS else "",
-            "product_price": adspec.money(p.get("price") or 0, p.get("currency") or "USD"),
+            "product_price": adspec.price_text(p),
             "take_down": adspec.take_down_day(b), "seconds": config.ADS_SECONDS,
             "color": store.get("color") or "#1e5ac8"}
 
@@ -77,9 +77,9 @@ def ad_delete(token: str, staff: str = Form("")):
     b = adspec.get(token)
     if not b:
         raise HTTPException(404)
-    if staff != "1":
+    if staff != "1" and not b["paid_at"]:  # a buyer's files stay
         adspec.optout(b)
-    return msg("Deleted", "Your preview is deleted and you won't get more emails from us.")
+    return msg("Deleted", "Your preview is taken down and we won't email you about it again.")
 
 
 @app.post("/ad/{token}/buy")
@@ -141,7 +141,7 @@ def admin_ads(stage: str = ""):
     items = []
     for b in rows:
         p = json.loads(b["product_json"] or "{}")
-        items.append({"b": b, "p": p, "price": adspec.money(p.get("price") or 0, p.get("currency") or "USD"),
+        items.append({"b": b, "p": p, "price": adspec.price_text(p),
                       "was": adspec.money(p["compare_at"], p.get("currency") or "USD") if p.get("compare_at") else ""})
     reqs = db.q("SELECT r.*, a.name, a.token FROM ad_requests r JOIN ad_brands a ON a.id=r.brand_id "
                 "WHERE r.status='new' ORDER BY r.id DESC LIMIT 40")

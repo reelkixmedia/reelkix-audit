@@ -26,6 +26,13 @@
 <td><form method="post" action="/admin/jobs/{{ j.id }}/retry"><button class="btn small">Retry</button></form></td></tr>
 {% else %}<tr><td colspan="6" class="muted">Nothing flagged.</td></tr>{% endfor %}</table></div>
 
+{% if videos %}<h2 id="videos">Video walkthroughs to check</h2>
+<p class="muted">Watch each one to the end. The customer gets it only after you release it.</p>
+{% for v in videos %}<div class="card"><b>{{ v.channel_title or 'Video ' ~ v.id }}</b> · <a href="/r/{{ v.report_token }}">report</a> · waiting since {{ v.created_at[:16] }}
+<video src="/admin/videos/{{ v.id }}.mp4" controls playsinline preload="metadata" style="max-width:640px;width:100%;display:block;margin:10px 0"></video>
+<form method="post" action="/admin/videos/{{ v.id }}/release"><button class="btn small">Release and email it</button>
+<button class="btn small" name="again" value="1">Make it again</button></form></div>{% endfor %}{% endif %}
+
 <h2>Recent audits</h2>
 <div class="card scroll"><table><tr><th>Job</th><th>Kind</th><th>Tier</th><th>Channel</th><th>Email</th><th>Status</th><th>Created</th></tr>
 {% for j in jobs %}<tr><td>{{ j.id }}</td><td>{{ j.kind }}</td><td>{{ j.tier }}</td>

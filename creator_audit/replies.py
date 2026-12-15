@@ -137,6 +137,13 @@ def handle(msg) -> str:
         return "bounce" if hit else "other"
     kind, b = _target(refs, sender, _quoted_token(msg))
     if not b:
+        # the Recovery Engine's emails (same person, same mailbox): it reads its own replies, but a "stop" to one of
+        # us holds for both lists (2026-12-15). Only a plain stop in a reply: newsletters talk about unsubscribing too.
+        if (re.search(r"<[^>]+>", refs) and sender and not sender.endswith(OWN_DOMAINS) and not emailer.is_dnc(sender)
+                and NO_THANKS.search(_text(msg))):
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (sender, None, "said stop to our other emails", db.iso()))
+            return "optout"
         return "other"
     auto = (msg.get("Auto-Submitted", "no").lower() not in ("", "no") or msg.get("X-Autoreply")
             or msg.get("X-Autorespond") or AUTO_SUBJECT.search(subject))

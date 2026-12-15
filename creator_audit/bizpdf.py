@@ -74,7 +74,7 @@ def _draw(name: str, address: str, plan: dict, site_url: str | None, pro: bool, 
     if site_url:
         head("Your website")
         text(site_url, 10.3, "B", INK, 4.9)
-        text(("We're polishing the words and photos and connecting your web address; you'll get an email when it's done. "
+        text(("With done-for-you we polish the words and photos and connect your web address, and email you when it's done. "
               if pro else "") + "It stays online for a full year. Use this link everywhere you're listed.", 9.1, "", MUTED)
 
     if plan.get("noticed"):
@@ -111,7 +111,7 @@ def _draw(name: str, address: str, plan: dict, site_url: str | None, pro: bool, 
             labelled("", INK, t, how)
 
     if habits:
-        head("Keep it going (about an hour a month)")
+        head("Keep it going")
         for hb in plan["habits"]:
             text("-  " + hb, 9.1, "", INK, 4.5)
     return pdf, pdf.get_y()

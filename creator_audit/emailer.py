@@ -17,11 +17,12 @@ from email.message import EmailMessage
 from email.utils import make_msgid
 from pathlib import Path
 
-from . import config, db
+from . import config, db, wording_lock
 
 CLIP_KINDS = {"clip_pitch", "clip_followup"}
 OUTREACH_KINDS = {"outreach", "outreach_followup"} | CLIP_KINDS
 UNTRACKED = {"weekly", "alert"}
+INVITE_KINDS = {"followup"}   # the 30/60-day re-audit invitation: an offer to a customer, so it has an opt-out
 
 
 class SendBlocked(Exception):
@@ -78,6 +79,25 @@ def duplicate_watch() -> dict:
     return {"duplicates": len(dups)}
 
 
+def wording_watch() -> dict:
+    """Once a day: tell the admin which texts in this version nobody has fact-checked yet."""
+    if not config.WORDING_GATE:
+        return {"off": True}
+    try:
+        lanes = wording_lock.load()["lanes"]
+    except Exception:  # noqa: BLE001
+        lanes = {}
+    open_ = {l: len(wording_lock.unchecked(l)) for l in lanes}
+    open_ = {l: n for l, n in open_.items() if n}
+    if open_ or not lanes:
+        lines = "\n".join(f"{l}: {n} sentences ({'emails stopped' if lanes[l]['mode'] != 'report' else 'still going out'})"
+                          for l, n in open_.items()) or "The list of checked wording is missing: all cold emails are stopped."
+        if not db.q1("SELECT 1 FROM emails WHERE kind='alert' AND subject LIKE ? AND created_at>=?",
+                     ("%not fact-checked%", db.now().date().isoformat())):
+            alert("Wording not fact-checked yet", lines)
+    return open_
+
+
 def is_dnc(email: str | None, channel_id: str | None = None) -> bool:
     if email and db.q1("SELECT 1 FROM dnc WHERE lower(email)=lower(?)", (email,)):
         return True
@@ -96,22 +116,43 @@ def _track_links(html: str, tok: str) -> str:
     return re.sub(r'href="([^"]+)"', sub, html)
 
 
+def _address_from(tok: str) -> str:
+    """Where we found the address this email goes to: twitch | kick | youtube | podcast | description | site | other."""
+    e = db.q1("SELECT prospect_id, clip_lead_id FROM emails WHERE token=?", (tok,))
+    if e and e["clip_lead_id"]:
+        l = db.q1("SELECT feed_url FROM clip_leads WHERE id=?", (e["clip_lead_id"],))
+        feed = (l["feed_url"] or "").lower() if l else ""
+        m = re.search(r"(?:^|[/.])(twitch\.tv|kick\.com|youtube\.com)/", feed)
+        return m.group(1).split(".")[0] if m else "podcast" if feed else "other"
+    p = db.q1("SELECT contact_source FROM prospects WHERE id=?", (e["prospect_id"],)) if e and e["prospect_id"] else None
+    src = ((p["contact_source"] if p else "") or "").lower()
+    return "description" if "channel description" in src else "site" if src.startswith("published on their website") else "other"
+
+
 def _footer_html(kind: str, tok: str) -> str:
     if kind in CLIP_KINDS:
+        where = {"twitch": "on your Twitch page", "kick": "on your Kick page",
+                 "youtube": "on your YouTube channel or a page linked there",
+                 "podcast": "in your podcast's public feed or on its website"}.get(_address_from(tok), "online") \
+            if config.CORRECTED_WORDING else "in your podcast's public feed"
         return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
-                f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because this address is listed in your '
-                f'podcast\'s public feed. One email plus at most {config.CLIP_MAX_FOLLOWUPS} short follow-ups, then we stop.<br>'
+                f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because this address is listed '
+                f'{where}. One email plus at most {config.CLIP_MAX_FOLLOWUPS} short follow-ups, then we stop.<br>'
                 f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">Unsubscribe</a> · {config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
     if kind in OUTREACH_KINDS:
+        where = {"description": "in your channel description",
+                 "site": "on the website linked in your channel description"}.get(_address_from(tok), "online") \
+            if config.CORRECTED_WORDING else "on your own site"
         return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
                 f'<p style="font-size:12px;color:#888;line-height:1.5">You got this because your channel came up in our '
-                f'scan of public YouTube channels and your email is published on your own site. One email plus at most '
+                f'scan of public YouTube channels and your email is published {where}. One email plus at most '
                 f'{config.OUTREACH_MAX_FOLLOWUPS} short follow-up{"s" if config.OUTREACH_MAX_FOLLOWUPS != 1 else ""}, then we stop.<br>'
                 f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">Unsubscribe</a> · {config.BRAND} · {config.BUSINESS_ADDRESS}</p>')
     if kind in UNTRACKED:
         return ""
+    stop = f'<a href="{config.link(f"/u/{tok}")}" style="color:#888">Unsubscribe</a> · ' if kind in INVITE_KINDS else ""
     return (f'<hr style="border:none;border-top:1px solid #ddd;margin:28px 0 12px">'
-            f'<p style="font-size:12px;color:#888">{config.BRAND} · {config.BUSINESS_ADDRESS} · '
+            f'<p style="font-size:12px;color:#888">{config.BRAND} · {config.BUSINESS_ADDRESS} · {stop}'
             f'<a href="{config.link("/delete-my-data")}" style="color:#888">Delete my data</a></p>')
 
 
@@ -131,13 +172,18 @@ def _footer_business_text(tok: str) -> str:
 
 def _footer_text(kind: str, tok: str) -> str:
     if kind in CLIP_KINDS:
-        return (f"\n\n--\nYou got this because this address is listed in your podcast's public feed.\n"
+        where = {"twitch": "on your Twitch page", "kick": "on your Kick page",
+                 "youtube": "on your YouTube channel or a page linked there",
+                 "podcast": "in your podcast's public feed or on its website"}.get(_address_from(tok), "online") \
+            if config.CORRECTED_WORDING else "in your podcast's public feed"
+        return (f"\n\n--\nYou got this because this address is listed {where}.\n"
                 f"Unsubscribe: {config.BASE_URL}/u/{tok}\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n")
     if kind in OUTREACH_KINDS:
         return f"\n\n--\nUnsubscribe: {config.BASE_URL}/u/{tok}\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n"
     if kind in UNTRACKED:
         return ""
-    return f"\n\n--\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n"
+    stop = f"Unsubscribe: {config.BASE_URL}/u/{tok}\n" if kind in INVITE_KINDS else ""
+    return f"\n\n--\n{stop}{config.BRAND}, {config.BUSINESS_ADDRESS}\n"
 
 
 def block_dead_domain(to: str) -> bool:
@@ -148,6 +194,27 @@ def block_dead_domain(to: str) -> bool:
     db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
           (to.strip().lower(), None, mailcheck.REASON, db.iso()))
     return True
+
+
+def wording_hold(*lanes: str) -> str:
+    """Why emails of these lanes have to wait, or "" (Nikko 2026-12-15: nothing goes out that wasn't fact-checked).
+    Only lanes set to "hold" in wording_approved.json stop; WORDING_GATE=false switches the stop off (tests)."""
+    if not config.WORDING_GATE:
+        return ""
+    return next((w for w in map(wording_lock.hold, lanes) if w), "")
+
+
+# what a cold email says, and the pages it leads to
+COLD_LANES = {"website": ("website", "preview", "assistant"), "creator": ("creator",), "clips": ("clips",),
+              "ads": ("ads",)}
+
+
+def _cold_lane(kind: str, business: bool, channel_id: str | None) -> str | None:
+    if kind not in OUTREACH_KINDS:
+        return None
+    if kind in CLIP_KINDS:
+        return "clips"
+    return ("ads" if (channel_id or "").startswith("ad:") else "website") if business else "creator"
 
 
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
@@ -161,6 +228,10 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     in_reply_to: the Message-ID of our earlier email, so a follow-up is a real reply in the same thread."""
     if kind in OUTREACH_KINDS and is_dnc(to, channel_id):
         raise SendBlocked(f"{to} is on the do-not-contact list")
+    lane = _cold_lane(kind, business, channel_id)
+    why = wording_hold(*COLD_LANES[lane]) if lane else ""
+    if why:
+        raise SendBlocked(f"waiting for the fact check: {why}")
     if not (smtp or config.SMTP_HOST) and not config.OUTBOX_ALLOWED:
         raise SendBlocked("Email is not set up yet (SMTP_HOST is blank)")
     if kind in OUTREACH_KINDS and block_dead_domain(to):
@@ -191,8 +262,9 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     msg = EmailMessage()
     msg["From"] = from_addr or (config.OUTREACH_FROM if kind in OUTREACH_KINDS else config.MAIL_FROM)
     msg["To"] = to
-    if not reply_to and kind in OUTREACH_KINDS and not smtp:  # another mailbox (Zoho) gets its own replies
-        # the From domain (notify.reelkix.com) has no inbox: without this, "yes"/"no thanks" replies bounced (12-07)
+    if not reply_to and kind not in UNTRACKED and not smtp:  # another mailbox (Zoho) gets its own replies
+        # the From domain (notify.reelkix.com) has no inbox: without this, "yes"/"no thanks" replies bounced (12-07),
+        # and so did customers' answers to "reply to this email" (12-15)
         reply_to = config.SUPPORT_EMAIL or None
     if reply_to:
         msg["Reply-To"] = reply_to
@@ -201,7 +273,7 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = in_reply_to
-    if kind in OUTREACH_KINDS:
+    if kind in OUTREACH_KINDS | INVITE_KINDS:
         msg["List-Unsubscribe"] = f"<{config.BASE_URL}/u/{tok}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     msg.set_content(text + (_footer_business_text(tok) if business else _footer_text(kind, tok)))

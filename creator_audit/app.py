@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from markupsafe import escape
 
-from . import config, csv_parser, db, emailer, local, outreach, tasks
+from . import config, csv_parser, db, emailer, local, narrative, outreach, tasks
 from .report import env, render_html
 
 app = FastAPI(title=config.PRODUCT_NAME, docs_url=None, redoc_url=None)
@@ -139,7 +139,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         line_items=[{"quantity": 1, "price_data": {"currency": "usd",
                                                    # no coupon (Stripe refused it): take the $50 off the line itself
                                                    "unit_amount": _tier_price(tier, b) - (0 if coupon else off),
-                                                   "product_data": _product(tier)}}]
+                                                   "product_data": _product(tier, b)}}]
         + ([{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": config.PRICE_DOMAIN_SETUP,
                                            "product_data": {"name": "New .com + setup",
                                                             "description": "We buy your new web address (first year "
@@ -150,7 +150,8 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         customer_email=email or None,
         metadata={"app": config.STRIPE_APP_TAG, "tier": tier, "ref": ref, "addon": addon, "off": str(off)},
         # websites: no refunds (Nikko 2026-12-09), said here right above the pay button
-        custom_text={"submit": {"message": "All sales are final: we start building your site as soon as you pay. "
+        custom_text={"submit": {"message": "All website sales are final, with no refunds. You see the preview before you "
+                                           "buy, and you check your details before your site goes live. "
                                            "Websites and check-ups are advice, not a guarantee of rankings or sales."
                                 if tier in WEBSITE_TIERS else
                                 "Refunds: if your audit can't be built from your data we refund in full. "
@@ -204,21 +205,46 @@ def _tier_price(tier: str, b=None) -> int:
     return local.website_price(b) if tier == "website" and b is not None else PRICES[tier]
 
 
-def _product(tier: str) -> dict:
+def google_stays(b, d: dict | None) -> str | None:
+    """What a preview shows from Google and the buyer's own site can't have: Google's photos and reviews may only be
+    shown live, never copied (places.py LIVE_ONLY). Stock photos are promised only where the site really gets them
+    (local.stock_photos has none for a vet or a chiropractor); d = their live details, None when Google can't be read."""
+    if b is None:
+        return None
+    if b["site_json"]:  # a redesign keeps their own photos
+        return "Review quotes the preview shows from Google stay on Google."
+    if d and local.preview_pictures(b, d) == "listing":
+        return "Photos and review quotes the preview shows from Google stay on Google; your site starts with stock photos."
+    return "Photos and review quotes the preview shows from Google stay on Google."
+
+
+def _type_of(b) -> dict | None:
+    """Their kind of business from Google, for google_stays. A checkout never fails on it."""
+    try:
+        return local.lite_details(b)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _product(tier: str, b=None) -> dict:
     """What the buyer sees on the Stripe page. Websites are sold to local businesses, so no "Creator Audit" there."""
     web = config.DOMAIN_INCLUDED
     if tier == "website":
+        stays = google_stays(b, None if b is None or b["site_json"] else _type_of(b))  # said before they pay
         return {"name": f"{config.BRAND} business website" + (" + your web address" if web else ""),
-                "description": ("Your website from the preview, live today, with your web address set up for you (a "
-                                "new .com, first year included, or your own). You confirm your details, then it goes live."
+                "description": ("Your website from the preview, live today once you confirm your details. Your web address "
+                                "comes next: a new .com we buy and connect (first year included), or your own, with the "
+                                "steps for your domain company."
                                 if web else
-                                "Your website from the preview, live today. You confirm your details, then it goes live.")}
+                                "Your website from the preview, live today once you confirm your details.")
+                + (f" {stays}" if stays else "")}
     if tier == "website_pro":
         return {"name": f"{config.BRAND} done-for-you business website",
                 "description": ("We write it, set up your photos, set up your web address (a new .com or your own) and "
-                                "tidy your Google profile. Ready within 3 business days." if web else
-                                "We write it, set up your photos, connect your domain and tidy your Google profile. "
-                                "Ready within 3 business days.")}
+                                "tidy your Google profile. " if web else
+                                "We write it, set up your photos, connect your domain and tidy your Google profile. ")
+                + f"Ready within {config.WEBSITE_PRO_DAYS} business days after you send your details. We email you the "
+                  "steps only you can do, like adding us as a manager on your Google profile."}
     return {"name": f"{config.PRODUCT_NAME} — {TIER_NAMES[tier]}"}
 
 
@@ -285,8 +311,9 @@ def _fulfill_website(session_id: str, email: str | None, ref: str, tier: str = "
     from . import emailer
     link = config.link(f"/site-setup/{order['upload_token']}")
     if email:
-        intro = ("Thanks! Send us your details and anything you'd like on the site (logo, photos, your domain). "
-                 f"We'll build it, connect your domain and tidy your Google profile within {config.WEBSITE_PRO_DAYS} business days:"
+        intro = ("Thanks! Send us your details and anything you'd like on the site (links to your logo and photos, your "
+                 f"domain). We'll finish it, connect your domain and tidy your Google profile within {config.WEBSITE_PRO_DAYS} "
+                 "business days, and email you the steps only you can do:"
                  if pro else "Thanks! Confirm your details and your site goes live right away:")
         try:
             emailer.send("upload_link", email, "Next step: confirm your website details",
@@ -444,6 +471,8 @@ def status(rtok: str):
         return msg("Not found", "We couldn't find that audit.", 404)
     if job["status"] == "done":
         return RedirectResponse(f"/r/{rtok}", status_code=303)
+    if job["status"] == "deleted":
+        return msg("Report removed", "This report's data was deleted.", 410)
     ahead = db.q1("SELECT COUNT(*) n FROM jobs WHERE status IN ('queued','running') AND id<?", (job["id"],))["n"]
     return page("status.html", job=job, ahead=ahead)
 
@@ -499,7 +528,7 @@ def teaser_page(tok: str, staff: str = ""):
     p = _teaser_by_token(tok)
     if not p:
         return msg("Not found", "This teaser link isn't valid.", 404)
-    exp = db.parse_iso(p["teaser_expires_at"])
+    exp = outreach.page_ends(p)  # the day our last email names
     job = db.q1("SELECT * FROM jobs WHERE id=?", (p["teaser_job_id"],)) if p["teaser_job_id"] else None
     audit = _load_audit(job) if job and job["status"] == "done" else None
     if not audit or (exp and exp < db.now()):
@@ -507,6 +536,7 @@ def teaser_page(tok: str, staff: str = ""):
                    f"<a href='/audit'>Get a full audit</a> any time.", 410)
     if staff != "1" and p["emails_sent"]:  # the visit stops follow-ups (pitch emails carry no click redirect now)
         outreach.advance(p["id"], "clicked", "clicked_at")
+    audit = narrative.current_teaser(audit)
     resp = HTMLResponse(render_html(dict(job), audit, video=_video_for(job["id"]), teaser=True, teaser_token=tok,
                                     prices=PRICES, unlock_enabled=config.UNLOCK_ENABLED))
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -557,7 +587,7 @@ def unsubscribe(tok: str):
     email = outreach.unsubscribe(tok)
     if not email:
         return msg("Unsubscribe", "That link isn't valid, but you can email us and we'll remove you.", 404)
-    return msg("You're unsubscribed", f"{escape(email)} won't get any more emails from {config.BRAND}.")
+    return msg("You're unsubscribed", f"{escape(email)} won't get any more of these emails from {config.BRAND}.")
 
 
 # ------------------------------------------------------------------ data deletion
@@ -575,16 +605,32 @@ def delete_submit(email: str = Form(""), report_link: str = Form("")):
     if not jobs:
         return page("delete.html", 400, done=False)
     for j in jobs:
-        _purge_job(j)
-        for other in db.q("SELECT * FROM jobs WHERE lower(email)=lower(?)", (j["email"] or "",)):
+        _never_email(j["email"], j["channel_id"])
+        for other in db.q("SELECT * FROM jobs WHERE lower(email)=lower(?) AND id!=?", (j["email"] or "", j["id"])):
+            _never_email(None, other["channel_id"])
             _purge_job(other)
-    db.insert("deletion_requests", {"email": email or (jobs[0]["email"] if jobs else None), "report_token": rtok,
-                                    "created_at": db.iso()})
+        _purge_job(j)
+    if outreach.EMAIL_RE.match(email.strip()):
+        _never_email(email, None)
+    db.insert("deletion_requests", {"report_token": rtok, "created_at": db.iso()})  # no address: it's on the dnc list
     return page("delete.html", done=True)
 
 
+def _never_email(email: str | None, channel_id: str | None) -> None:
+    """Deleted on request: the address and the channel ID stay on the do-not-email list, so we don't write again."""
+    for e, ch in ((email, None), (None, channel_id)):
+        if (e or ch) and not emailer.is_dnc(e, ch):
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (e.strip().lower() if e else None, ch, "deleted their data", db.iso()))
+
+
+# every table with rows about one audit; what stays is the order (our payment record) and the do-not-email entry
+PURGE_TABLES = ("audit_log", "advice", "outcome_checks", "followups", "video_jobs", "emails")
+
+
 def _purge_job(j) -> None:
-    db.ex("DELETE FROM audit_log WHERE job_id=?", (j["id"],))
+    """Delete an audit: numbers, advice, uploaded file, PDF, video, channel name, the 30/60/90-day checks and our email
+    log. The job row stays as an empty shell, so the old report link can say that the report was removed."""
     if j["csv_path"]:
         db.del_blob(j["csv_path"])
     if j["report_token"]:
@@ -592,8 +638,25 @@ def _purge_job(j) -> None:
     for v in db.q("SELECT output_path FROM video_jobs WHERE job_id=?", (j["id"],)):
         if v["output_path"]:
             db.del_blob(v["output_path"])
-    db.ex("DELETE FROM video_jobs WHERE job_id=?", (j["id"],))
-    db.ex("UPDATE jobs SET channel_url=NULL, csv_path=NULL, goals_json=NULL, email=NULL WHERE id=?", (j["id"],))
+    for t in PURGE_TABLES:
+        db.ex(f"DELETE FROM {t} WHERE job_id=?", (j["id"],))
+    if j["order_id"]:
+        db.ex("DELETE FROM emails WHERE order_id=?", (j["order_id"],))
+    db.ex("UPDATE jobs SET channel_url=NULL, channel_id=NULL, channel_title=NULL, csv_path=NULL, goals_json=NULL, "
+          "email=NULL, error=NULL, status=CASE WHEN status='done' THEN 'done' ELSE 'deleted' END WHERE id=?", (j["id"],))
+    order = db.q1("SELECT teaser_id FROM orders WHERE id=?", (j["order_id"],)) if j["order_id"] else None
+    for p in db.q("SELECT * FROM prospects WHERE id IN (?,?) OR channel_id=?",
+                  (j["teaser_id"] or 0, (order["teaser_id"] if order else None) or 0, j["channel_id"] or "")):
+        # we also sent this channel a free report: that one goes too
+        _never_email(p["contact_email"], p["channel_id"])
+        db.update("prospects", p["id"], {"stage": "unsubscribed", "channel_title": None, "contact_email": None,
+                                         "contact_source": None, "subscribers": None, "recent_median": None,
+                                         "earlier_median": None, "teaser_score": None, "teaser_job_id": None,
+                                         "updated_at": db.iso()})
+        db.ex("DELETE FROM emails WHERE prospect_id=?", (p["id"],))
+        tj = db.q1("SELECT * FROM jobs WHERE id=?", (p["teaser_job_id"],)) if p["teaser_job_id"] else None
+        if tj and tj["id"] != j["id"]:
+            _purge_job(tj)
 
 
 # ------------------------------------------------------------------ mascot render worker API
@@ -613,8 +676,8 @@ def video_claim():
 
 @app.post("/api/video-jobs/{vid}/done", dependencies=[Depends(_worker)])
 async def video_done(vid: int, file: UploadFile = File(...)):
-    ref = db.put_blob(f"video/{vid}.mp4", await file.read())
-    db.update("video_jobs", vid, {"status": "done", "output_path": ref})
+    from .video import hold
+    hold(vid, db.put_blob(f"video/{vid}.mp4", await file.read()))
     return {"ok": True}
 
 
@@ -629,9 +692,29 @@ def admin(creds: HTTPBasicCredentials = Depends(security)):
 def admin_home():
     jobs = db.q("SELECT * FROM jobs WHERE kind!='teaser' ORDER BY id DESC LIMIT 50")
     flagged = db.q("SELECT * FROM jobs WHERE status IN ('flagged','failed') ORDER BY id DESC LIMIT 50")
+    videos = db.q("SELECT v.id, v.kind, v.created_at, j.report_token, j.channel_title FROM video_jobs v "
+                  "JOIN jobs j ON j.id=v.job_id WHERE v.status='review' ORDER BY v.id")
     tokens = db.q1("SELECT COUNT(*) n, AVG(input_tokens) ti, AVG(output_tokens) tout FROM audit_log WHERE model!='template'")
-    return page("admin.html", stats=tasks.weekly_stats(), lifetime=tasks.weekly_stats(36500), jobs=jobs, flagged=flagged,
+    return page("admin.html", stats=tasks.weekly_stats(), lifetime=tasks.weekly_stats(36500), jobs=jobs, flagged=flagged, videos=videos,
                 grades=tasks.advice_grades(), tokens=tokens, cfg=config)
+
+
+@app.get("/admin/videos/{vid}.mp4", dependencies=[Depends(admin)])
+def admin_video(vid: int):
+    """Watch a held walkthrough before it goes out."""
+    v = db.q1("SELECT output_path FROM video_jobs WHERE id=?", (vid,))
+    data = db.get_blob(v["output_path"]) if v and v["output_path"] else None
+    if not data:
+        raise HTTPException(404)
+    return Response(data, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/admin/videos/{vid}/release", dependencies=[Depends(admin)])
+def admin_video_release(vid: int, again: str = Form("")):
+    """A person watched it: email it to the customer, or have it made again."""
+    from . import video as walkthrough
+    (walkthrough.make_again if again else walkthrough.release)(vid)
+    return RedirectResponse("/admin#videos", status_code=303)
 
 
 @app.post("/admin/jobs/{jid}/retry", dependencies=[Depends(admin)])

@@ -36,8 +36,8 @@ footer{padding:30px 0;color:var(--muted);font-size:14px}
 </head>
 <body>
 {% if mock %}
-<div class="banner">Concept by {{ cfg.BRAND }}, not affiliated with {{ s.name }}. This is a private preview.
-{% if preview_link %} <a href="{{ preview_link }}" target="_top">See your listing check-up &amp; make this site yours →</a>{% endif %}</div>
+<div class="banner">Concept by {{ cfg.BRAND }}, not affiliated with {{ s.name }}. This is a preview.
+{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make this site yours →</a>{% endif %}</div>
 {% endif %}
 <header class="wrap"><nav><b>{{ s.name }}</b>{% if s.phone %}<a class="call" href="tel:{{ s.phone|replace(' ','')|replace('(','')|replace(')','')|replace('-','') }}">Call {{ s.phone }}</a>{% endif %}</nav></header>
 
@@ -55,7 +55,7 @@ footer{padding:30px 0;color:var(--muted);font-size:14px}
 <section class="wrap">
   <h2>What we offer</h2>
   <div class="grid">{% for sv in s.services %}<div class="card"><b>{{ sv }}</b><span class="muted">Call us for details and pricing.</span></div>{% endfor %}</div>
-  {% if mock %}<p class="sample">Sample services for a {{ s.type_label or 'local business' }} — the owner sets the real list.</p>{% endif %}
+  {% if mock %}<p class="sample">Sample services for a {{ s.type_label or 'local business' }}. The owner sets the real list.</p>{% endif %}
 </section>
 
 <section class="visit"><div class="wrap grid" style="align-items:start">

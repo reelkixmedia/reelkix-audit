@@ -1,0 +1,168 @@
+{
+ "note": "Written by factgate/wording/wording_v1.py on the PC. Do not edit by hand.",
+ "lanes": {
+  "website": {
+   "mode": "report",
+   "sources": {
+    "local.py": [
+     "subject_for",
+     "_short_pitch",
+     "plain_terms",
+     "_PEOPLE",
+     "_built_with",
+     "tip",
+     "_ps",
+     "_covers",
+     "_price_line",
+     "_pitch",
+     "_ask_line",
+     "_visitor_email",
+     "_take_down",
+     "change_ready_text",
+     "SIGN",
+     "SIGN_LINES"
+    ],
+    "emailer.py": [
+     "_footer_business_html",
+     "_footer_business_text"
+    ]
+   },
+   "approved": {}
+  },
+  "creator": {
+   "mode": "report",
+   "sources": {
+    "outreach.py": [
+     "_outreach_email"
+    ],
+    "emailer.py": [
+     "_footer_html",
+     "_footer_text"
+    ],
+    "narrative.py": [
+     "TEMPLATES",
+     "_template"
+    ],
+    "templates/report.html": "*",
+    "report.py": [
+     "SUB_LABELS",
+     "render_pdf"
+    ]
+   },
+   "approved": {}
+  },
+  "clips": {
+   "mode": "report",
+   "sources": {
+    "clips.py": [
+     "NOTES",
+     "SHORTS_PROOF",
+     "SHORTS_PROOF_GAMING",
+     "draft",
+     "followup_body",
+     "_greet",
+     "_short"
+    ],
+    "config.py": [
+     "CLIP_OFFER"
+    ]
+   },
+   "approved": {}
+  },
+  "preview": {
+   "mode": "report",
+   "sources": {
+    "copywriter.py": [
+     "TRADES",
+     "SUBTRADES",
+     "REVIEW_THEMES",
+     "why_items",
+     "build",
+     "_services",
+     "_label"
+    ],
+    "templates/biz_preview.html": "*",
+    "templates/_assist.html": "*",
+    "templates/self_serve.html": "*",
+    "templates/site.html": "*",
+    "templates/site2.html": "*",
+    "templates/optout.html": "*",
+    "sitecheck.py": [
+     "_checks"
+    ],
+    "planner.py": "*",
+    "bizpdf.py": [
+     "_draw"
+    ]
+   },
+   "approved": {}
+  },
+  "assistant": {
+   "mode": "report",
+   "sources": {
+    "assistant.py": [
+     "knowledge",
+     "sales_knowledge",
+     "take_question",
+     "take_lead",
+     "_lead_mail",
+     "GENERIC_BLURBS"
+    ]
+   },
+   "approved": {}
+  },
+  "customer": {
+   "mode": "report",
+   "sources": {
+    "app.py": "*",
+    "app_local.py": "*",
+    "pipeline.py": [
+     "UPSELL",
+     "_deliver"
+    ],
+    "tasks.py": [
+     "send_followups"
+    ],
+    "video.py": [
+     "slide_intro",
+     "slide_problem",
+     "slide_plan",
+     "slide_outro",
+     "segments",
+     "_notify",
+     "due_date"
+    ],
+    "templates/landing.html": "*",
+    "templates/site_setup.html": "*",
+    "templates/status.html": "*",
+    "templates/upload.html": "*",
+    "templates/terms.html": "*",
+    "templates/privacy.html": "*",
+    "templates/delete.html": "*",
+    "templates/base.html": "*"
+   },
+   "approved": {}
+  },
+  "ads": {
+   "mode": "report",
+   "sources": {
+    "adspec.py": "*",
+    "app_ads.py": "*",
+    "templates/ad_preview.html": "*"
+   },
+   "approved": {}
+  },
+  "igbot": {
+   "mode": "report",
+   "sources": {
+    "igbot.py": "*",
+    "config.py": [
+     "IGBOT_PREVIEW_TEXT",
+     "IGBOT_ASK_TEXT",
+     "IGBOT_PUBLIC_REPLY"
+    ]
+   },
+   "approved": {}
+  }
+ }
+}

@@ -84,7 +84,7 @@ def link(path: str) -> str:
 PRODUCT_NAME = _s("PRODUCT_NAME", "Creator Audit")  # open decision in the spec
 BRAND = _s("BRAND", "Reelkix")
 BUSINESS_ADDRESS = _s("BUSINESS_ADDRESS", "Reelkix, 123 Example St, Tampa, FL 33602, USA")
-SUPPORT_EMAIL = _s("SUPPORT_EMAIL", "support@reelkix.com")
+SUPPORT_EMAIL = _s("SUPPORT_EMAIL", "hello@reelkix.com")
 ADMIN_EMAIL = _s("ADMIN_EMAIL", "")  # weekly summary + flagged-job alerts
 ADMIN_USER = _s("ADMIN_USER", "admin")
 ADMIN_PASSWORD = _s("ADMIN_PASSWORD", "change-me")
@@ -386,6 +386,7 @@ SELF_SERVE_PER_IP_PER_DAY = _i("SELF_SERVE_PER_IP_PER_DAY", 5)
 SELF_SERVE_PER_DAY = _i("SELF_SERVE_PER_DAY", 15)  # all visitors together; keeps Places inside the free tier
 
 # ---------- retention / schedule ----------
+FAILED_UPLOAD_KEEP_DAYS = _i("FAILED_UPLOAD_KEEP_DAYS", 6)  # upload of an audit we couldn't build (checked daily: gone within 7)
 API_DATA_RETENTION_DAYS = _i("API_DATA_RETENTION_DAYS", 30)  # confirm vs YouTube Developer Policies
 SCANNER_HOUR = _i("SCANNER_HOUR", 6)
 WEEKLY_SUMMARY_WEEKDAY = _i("WEEKLY_SUMMARY_WEEKDAY", 0)  # Monday
@@ -427,6 +428,14 @@ ADS_RENDER_TIMEOUT_S = _i("ADS_RENDER_TIMEOUT_S", 1800)
 # 2026-12-15 (owner's rule): no video leaves before its fact check. This file is the PC's released list
 # (factgate/released.json, sha256 -> record); blank or missing = every ad video is held.
 VIDEO_RELEASED_LIST = _s("VIDEO_RELEASED_LIST", "")
+# Nikko 2026-12-15: every sentence that goes out is fact-checked first (wording_lock.py, wording_approved.json)
+WORDING_GATE = _b("WORDING_GATE", True)
+# The corrected lines in creator and clip emails (fact check 2026-12-15). Nikko approved the old ones, so the new ones
+# wait for their yes; then this switch and the old lines go.
+CORRECTED_WORDING = _b("CORRECTED_WORDING", False)
+# Daily clean-up of what is already stored: website copies of businesses that opted out, preview searches (IP address)
+# older than 30 days. Deletes for good, so it waits for Nikko's yes. A new opt-out on the preview page empties its copy.
+OLD_DATA_CLEANUP = _b("OLD_DATA_CLEANUP", False)
 ADS_RENDER_PER_PASS = _i("ADS_RENDER_PER_PASS", 3)
 ADS_SEND = _b("ADS_SEND", False)  # stays off until Nikko approves the videos and the email wording
 ADS_PRICE_CENTS = _i("ADS_PRICE_CENTS", 0)  # not set yet (priced after the sample ads): no buy button until it is

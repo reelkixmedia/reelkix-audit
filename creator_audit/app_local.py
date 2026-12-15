@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from markupsafe import escape
 
 from . import assistant, config, db, domains, emailer, local, outreach, sitepub
-from .app import PRICES, admin, app, env, msg, page
+from .app import PRICES, admin, app, env, google_stays, msg, page
 
 _WEB_ORDER = "SELECT * FROM orders WHERE upload_token=? AND tier IN ('website','website_pro')"
 
@@ -113,6 +113,7 @@ def business_preview(token: str, staff: str = "", sent: str = ""):
     assist = (assistant.sales_knowledge(b, name=d["name"], price=price, full_price=full_price,
                                         offer_until=offer_until, pro_price=pro_price, expires=local._take_down(b),
                                         redesign=bool(ctx.get("site")), staff=staff == "1",
+                                        pictures=local.preview_pictures(b, d),
                                         holiday=local._short_day(offer["ends"]) if offer and offer["holiday"] else None)
               if config.ASSISTANT_ENABLED and config.LOCAL_GATE != "consult" else None)
     return _noindex(page("biz_preview.html", **ctx, gate=config.LOCAL_GATE, staff=staff == "1",
@@ -125,8 +126,8 @@ def business_preview(token: str, staff: str = "", sent: str = ""):
                          change_sent=sent == "1"))
 
 
-_NEW_LINES = {"mobile": "Built for phones first", "call": "Calls in one tap", "speed": "Loads fast on phones",
-              "reviews": "Your Google reviews up front", "https": "Secure (https), no \"Not secure\" warning",
+_NEW_LINES = {"mobile": "Built for phones first", "call": "Calls in one tap",
+              "reviews": "Your Google rating up front", "https": "Secure (https), no \"Not secure\" warning",
               "cta": "A clear button to call or get directions", "fresh": "Up to date, with this year's details",
               "headline": "Says what you do and where, in one line", "modern": "Built with modern code"}
 
@@ -136,15 +137,15 @@ def preview_bullets(d: dict, ctx: dict) -> list[str]:
     out = []
     if d.get("phone"):
         out.append("One-tap Call and Directions on every screen")
-    n = d.get("reviews") or 0
-    if d.get("hours") and n >= 5:
-        out.append(f"Your hours and {n:,} Google reviews up front")
+    rated = d.get("rating") and (d.get("reviews") or 0) >= 5  # shown from 5 reviews on (copywriter.build)
+    if d.get("hours") and rated:
+        out.append("Your opening hours and your Google rating on the page")
     elif d.get("hours"):
-        out.append("Your hours up front")
-    elif n >= 5:
-        out.append(f"Your {n:,} Google reviews up front")
+        out.append("Your opening hours on the page")
+    elif rated:
+        out.append("Your Google rating on the page")
     if config.DOMAIN_INCLUDED:
-        out.append("On your own web address, set up for you")
+        out.append("On your own web address: a new .com we set up for you, or the one you have")
     if config.FREE_EDITS:
         out.append("One free round of changes after it's live")
     return out
@@ -152,7 +153,9 @@ def preview_bullets(d: dict, ctx: dict) -> list[str]:
 
 def whats_new(ctx: dict) -> list[str]:
     """Up to three neutral lines on what the new site does that theirs doesn't (no score, no "errors")."""
-    keys = [c["key"] for c in ctx.get("site_fails") or []]
+    d = ctx.get("d") or {}
+    keys = [c["key"] for c in ctx.get("site_fails") or []
+            if c["key"] != "reviews" or (d.get("rating") and (d.get("reviews") or 0) >= 5)]  # shown from 5 reviews on
     return [_NEW_LINES[k] for k in keys if k in _NEW_LINES][:3]
 
 
@@ -308,7 +311,7 @@ def site_setup_form(tok: str):
         elif buy_domain or choose:
             f["domain"] = domains.suggest(c["name"])
     return page("site_setup.html", f=f, error=None, pro=pro, buy_domain=buy_domain, choose=choose, edit=False,
-                pdf=f"/bp/{tok}.pdf" if b else None)
+                pdf=f"/bp/{tok}.pdf" if b else None, stays=google_stays(b, d))
 
 
 @app.post("/site-setup/{tok}", response_class=HTMLResponse)
@@ -360,6 +363,7 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
         slug = f"{base}-{n}"
     b = db.q1("SELECT * FROM businesses WHERE id=?", (order["business_id"],)) if order["business_id"] else None
     d = local.live_details(b) if b else None
+    changed = json.loads(b["preview_json"] or "{}") if b else {}
     content = {"name": name.strip(), "tagline": tagline.strip(), "blurb": blurb.strip(),
                "services": [s.strip() for s in services.splitlines() if s.strip()][:12], "phone": phone.strip(),
                "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
@@ -370,6 +374,8 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                "theme": local.theme_for((d or {}).get("type", ""), b["category"] if b else "")["key"],
                "site": json.loads(b["site_json"]) if b and b["site_json"] else None,
                "rating": (d or {}).get("rating"), "reviews": (d or {}).get("reviews") or 0,
+               # changes they asked for on their preview that the form doesn't show
+               "about": changed.get("about"), "color": changed.get("color"),
                "type_label": (d or {}).get("type_label", ""), "category": b["category"] if b else "", "state": ((d or {}).get("postal") or {}).get("state", "")}
     if domain and not buy_domain and not pro and domains.enabled():  # their own domain: add it to our host now
         try:
@@ -379,7 +385,7 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     elif domain and not buy_domain and not pro:
         dom_status = "manual"
     db.update("sites", site["id"], {"slug": slug, "content_json": json.dumps(content), "status": "live",
-                                    "category": content["type"], "live_at": db.iso(),
+                                    "category": content["type"], "live_at": db.iso(), "first_live_at": db.iso(),
                                     "domain": domain if dom_status else None, "domain_status": dom_status})
     db.update("orders", order["id"], {"token_used": 1, "email": owner_email.strip()})
     sitepub.publish_safely()
@@ -393,11 +399,12 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                  "about the next year; nothing is charged without your OK.")
     if pro:
         dom_text = (f"We're now polishing the words and photos{', connecting ' + domain if domain else ''} and tidying your "
-                    f"Google profile. You'll hear from us within {config.WEBSITE_PRO_DAYS} business days.")
+                    f"Google profile. You'll hear from us within {config.WEBSITE_PRO_DAYS} business days, with the steps "
+                    "only you can do, like adding us as a manager on your Google profile.")
         dom_html = f"<p>{dom_text}</p>"
     elif buy_domain:
-        dom_text = (f"Your new web address {domain} is being set up for you, and it's yours to keep. It usually works "
-                    "within a day, and we'll email you when it's live. Nothing for you to do.")
+        dom_text = (f"Your new web address {domain} is being set up for you, and we'll email you when it's live. Nothing "
+                    "for you to do. It's yours to keep, and after 60 days you can move it to another company.")
         dom_html = f"<p><b>Your domain:</b> {dom_text}</p>"
     elif domain:
         dom_text = (f"To show the site on {domain}: at the company where you bought {domain}, add a CNAME record for "
@@ -433,7 +440,10 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     emailer.alert(f"Website setup received ({'done-for-you' if pro else 'DIY'}): {name.strip()}",
                   f"Site: {link}\nOwner: {owner_email.strip()}\nDomain: {domain or '-'} "
                   f"({('new .com add-on' if paid_addon else 'new .com, in the price') if buy_domain else 'their own'}): {todo}\n"
-                  f"Notes: {notes.strip()[:2000] or '-'}\nSales (approve / deny the domain): {sales}",
+                  f"Notes: {notes.strip()[:2000] or '-'}\n"
+                  + ("Send them the steps to add us as a manager on their Google profile"
+                     f"{' and to point ' + domain + ' here' if domain and not buy_domain else ''}.\n" if pro else "")
+                  + f"Sales (approve / deny the domain): {sales}",
                   push=f"Site live: {name.strip()}" + (f" - buy {domain} (new .com)" if buy_domain and dom_status == "manual"
                                                        else " - domain needs you" if dom_status == "manual"
                                                        else " - done-for-you: you build it" if pro else ""),
@@ -501,8 +511,8 @@ def site_domain_submit(tok: str, domain: str = Form(...)):
                   f"Buy it and connect it, then tap Approve in Sales: {sales}",
                   push=f"{name} picked {dom}: buy it and connect it", click=sales, priority="high", tags="globe_with_meridians",
                   actions=[("Open sales", sales)])
-    return _noindex(msg("Thanks!", f"We're setting up <b>{escape(dom)}</b> for your site now. It usually works within a "
-                                   "day, and we'll email you when it's live. Nothing else for you to do."))
+    return _noindex(msg("Thanks!", f"We're setting up <b>{escape(dom)}</b> for your site now, and we'll email you when "
+                                   "it's live. Nothing else for you to do."))
 
 
 @app.get("/bp/{tok}.pdf")

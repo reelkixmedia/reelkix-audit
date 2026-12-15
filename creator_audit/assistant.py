@@ -68,7 +68,12 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
                      "weekend", "holiday", "what time", "when are you", "late", "early"),
         "" if hours else (f"Call {phone} for today's hours." if phone else
                           "Leave a message and we'll get back to you with today's hours."), lead=not hours and not phone)
-    if services:
+    if services and c.get("services_sample"):  # 2026-12-15: a sample list is never told as "we offer"
+        add("services", _kw("service", "offer", "provide", "what do you do", "menu", "option", "specialize",
+                            "specialty", "kind of work", "type of work"),
+            "The services on this preview are a sample list. You set the real one before your site goes live, and "
+            "then I answer with that list.")
+    elif services:
         names = [s["name"] for s in services]
         listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1].lower()
         add("services", _kw("service", "offer", "provide", "what do you do", "menu", "option", "specialize",
@@ -132,7 +137,7 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
     if since or fam:
         add("story", _kw("how long", "since", "year", "experience", "established", "history", "family", "owned",
                          "who are you", "about you", "tell me about"),
-            " ".join(x for x in [f"We've been serving the area since {since[6:]}." if since else "",
+            " ".join(x for x in [f"We've been in business since {since[6:]}." if since else "",
                                  "We're family-owned." if fam else ""] if x))
     add("pay", _kw("pay", "payment", "card", "cash", "credit", "debit", "venmo", "zelle", "financing", "finance",
                    "pay you"), ask, lead=True)
@@ -181,12 +186,15 @@ def _money(cents: int) -> str:
 
 
 def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: str | None, pro_price: int | None,
-                    expires: str | None, redesign: bool, staff: bool, holiday: str | None = None) -> dict:
+                    expires: str | None, redesign: bool, staff: bool, holiday: str | None = None,
+                    pictures: str = "") -> dict:
     """The Q&A on the offer page (/b/<token>), for the owner deciding whether to buy (Nikko 2026-12-09: "answer
     right then and there ... how much the website costs, what comes with it, can they make changes").
     Every answer comes from the real settings (config + this page). Questions we have no settled answer for
     (renewal after year one, who owns it) go to a person: the owner leaves an email, Nikko gets it.
-    Refunds: none on websites (Nikko 2026-12-09: "there are no refunds, the amount of work ... is astronomical")."""
+    Refunds: none on websites (Nikko 2026-12-09: "there are no refunds, the amount of work ... is astronomical").
+    pictures: what this preview shows (local.preview_pictures): own | logo | none (redesigns), listing (their Google
+    photos while someone looks, else stock), "" (the same, but we have no stock photos for their kind of business)."""
     p, full, sup = _money(price), _money(full_price), config.SUPPORT_EMAIL
     off = full_price - price
     if holiday and off > 0:  # 2026-12-11: the email price is the holiday price through Dec 31
@@ -198,29 +206,36 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     person = f"Leave your email and question here and a person will email you back, or write to {sup}."
     ask = f"That's a good one for a person. {person}"
     no_monthly = "There's no monthly fee: you pay once and your site stays online for a full year, hosting included."
-    web = ("Your web address is included and set up for you: we buy a new .com for you and connect it (the first "
-           "year is included), or we put the site on the address you already have." if config.DOMAIN_INCLUDED else
+    web = ("Your web address is included: we buy a new .com for you and connect it (the first year is included), or "
+           "we put the site on the address you already have. For your own address there's a small change to make at "
+           "the company where you bought it, and we send you the exact steps." if config.DOMAIN_INCLUDED else
            f"It can go on the web address you already have, or add a new .com at checkout "
            f"(+{_money(config.PRICE_DOMAIN_SETUP)}) and we buy and connect it for you." if config.DOMAIN_SETUP_ENABLED
            else "It can go on the web address you already have.")
     inc = ["the site you see here with your details, live in minutes once you confirm them"]
     if config.DOMAIN_INCLUDED:
-        inc.append("your web address, bought or connected for you (a new .com's first year is included)")
+        inc.append("your web address: a new .com we buy and connect for you (first year included), or the one you have")
     if config.FREE_EDITS:
         inc.append("one free round of changes after launch, done online")
     if config.ASSISTANT_ENABLED:
         inc.append("the 24/7 website assistant, which answers your customers and emails you their messages")
     inc.append("a 1-page plan (PDF) for getting your business seen more online")
-    included = "It comes with " + "; ".join(inc) + ". " + no_monthly
+    # what a preview shows from Google can't be copied to the site (sitepub.site_content)
+    stays = {"listing": " Photos and review quotes from Google stay on Google, so your site starts with stock photos.",
+             "": " Photos and review quotes from Google stay on Google."}.get(
+                 pictures, " Review quotes from Google stay on Google.")
+    included = "It comes with " + "; ".join(inc) + "." + stays + " " + no_monthly
+    check = "Before your site goes live you check your name, headline, text, services, hours and contact details."
     changes = ("Yes. Tell me 1 or 2 changes in the box at the top of this page and I'll update this preview before "
-               "you decide. Before it goes live you check every detail and change anything you like. "
+               f"you decide. {check} "
                + ("After launch you get one free round of changes: a link in your confirmation email lets you change "
-                  "the text, services or hours yourself, and the site updates right away. " if config.FREE_EDITS else "")
+                  "the text, services or hours yourself, and the site updates. " if config.FREE_EDITS else "")
                + f"For more changes after that, email {sup}.")
     fast = ("It's live in minutes: tap \"Get my website\", pay, check your details and publish."
             + (" A new .com is bought and connected for you after that; your site works on its own reelkix.com link "
                "in the meantime." if config.DOMAIN_INCLUDED else "")
-            + (f" Done-for-you ({pro}) is ready within {config.WEBSITE_PRO_DAYS} business days." if pro else ""))
+            + (f" Done-for-you ({pro}) is ready within {config.WEBSITE_PRO_DAYS} business days once we have your "
+               "photos and access to your Google profile." if pro else ""))
     topics: list[dict] = []
 
     def add(tid, kw, answer, *, lead=False, link=None, form=False):
@@ -231,9 +246,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         link=["Delete this preview", f"/optout/{b['token']}"])
     add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied", "final",
                    "guarantee", "risk"],
-        "All sales are final, because we start building your site as soon as you pay. That's why you see the whole "
-        "site first: check every detail before you buy, and change anything before it goes live"
-        + (", plus one free round of changes after launch." if config.FREE_EDITS else "."))
+        f"All sales are final. That's why you see a preview first. {check} Want something else changed? Ask me "
+        "before you buy, it's free." + (" After launch you get one free round of changes." if config.FREE_EDITS else ""))
     # Nikko 2026-12-14: the price is a year online; the web address is theirs. The next year's price isn't set yet,
     # so that part still goes to a person.
     add("renew", ["renew", "renewal", "second year", "next year", "after the first year", "after a year", "yearly",
@@ -243,8 +257,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         f"For the second-year price, {person[0].lower() + person[1:]}", lead=True)
     add("domain", ["domain", "web address", "url", "dot com", "com", "already have", "godaddy", "my own address"], web)
     add("own", ["ownership", "who own", "do i own", "belong", "transfer", "if i leave", "move it"],
-        ("The web address is yours to keep. If you ever want to move it, I send you what you need to move it to any "
-         "company. " if config.DOMAIN_INCLUDED else "") + "The words, photos and logo on your site are yours too. "
+        ("The web address is yours to keep. A new .com can move to another company after its first 60 days, and I "
+         "send you what you need for that. " if config.DOMAIN_INCLUDED else "") + "Your own photos and logo stay yours. "
         + f"Anything else about it? {person}", lead=True)
     add("monthly", ["monthly", "month", "subscription", "recurring", "contract", "hosting", "host", "ongoing",
                     "hidden", "extra fee", "catch", "cancel"], no_monthly + " No contract, nothing to cancel.")
@@ -252,14 +266,19 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
                   "deal", "offer", "coupon", "total", "dollar"],
         f"The website is {deal}, with {('your web address and setup included' if config.DOMAIN_INCLUDED else 'setup included')}. "
         + no_monthly + (f" Or {pro} and we do all of it for you." if pro else ""))
-    photos = ("On this site we use the logo and photos from your current website." if redesign else
-              "This site doesn't use photos of your business yet.")
+    photos = {"own": "This preview uses photos from your current website.",
+              "logo": "This preview uses the logo from your current website, and no photos yet.",
+              "none": "This preview doesn't use photos yet.",
+              "listing": "Photos on this preview come from your Google listing or are sample photos."}.get(
+                  pictures, "Any photos on this preview come from your Google listing.")
+    photos += " "
     if pro:
         add("pro", ["done for you", "do it for me", "you do it", "pro", "write it", "photo", "logo", "picture",
                     "image", "google profile", "google business"],
-            f"{photos} With done-for-you ({pro}) we write the words and set up your logo and photos, connect your web "
+            f"{photos}With done-for-you ({pro}) we write the words and set up your logo and photos, connect your web "
             f"address and fix your Google profile (hours, photos, review link and QR code), ready within "
-            f"{config.WEBSITE_PRO_DAYS} business days.")
+            f"{config.WEBSITE_PRO_DAYS} business days once we have your photos and access to your Google "
+            "profile.")
     add("changes", ["change", "edit", "update", "revision", "modify", "different", "wrong", "add", "remove", "tweak",
                     "customize", "color", "colour"], changes)
     add("included", ["include", "included", "come with", "comes with", "what do i get", "what do you get", "whats in",
@@ -272,8 +291,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         "details and publish.", link=["Go to Get my website", "#buy"])
     add("content", ["who wrote", "where did", "information", "detail", "correct", "accurate", "info", "wording",
                     "words", "text"],
-        f"We built it from your Google listing{' and your current website' if redesign else ''}. You check every "
-        "detail and change anything before it goes live.")
+        f"We built it from your Google listing{' and your current website' if redesign else ''}. {check}")
     add("seo", ["google", "seo", "rank", "ranking", "search", "first page", "traffic", "more customer", "more call",
                 "lead", "found"],
         "We can't promise a ranking (nobody honest can), but the site covers the basics Google and customers look "
@@ -292,8 +310,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
             "services and location, and emails you their name, number and message right away. You can try it on "
             "the preview above (tap \"Ask us\").")
     add("who", ["who are you", "reelkix", "legit", "scam", "real", "trust", "company", "why me", "how did you find"],
-        "Reelkix builds websites for local businesses. We found your business on Google Maps. This preview is free "
-        "and private, and nothing is charged unless you choose to buy.")
+        "Reelkix builds websites for local businesses. Your business details here come from Google Maps. This preview "
+        "is free and hidden from search engines, and nothing is charged unless you choose to buy.")
     add("preview", ["expire", "take down", "deadline", "still be here", "how long is", "keep the preview"],
         (f"This preview comes down {expires}." if expires else "This preview stays up for a few weeks.")
         + (f" The {p} price runs until {offer_until}." if off > 0 and offer_until else ""))

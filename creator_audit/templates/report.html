@@ -14,7 +14,7 @@ background:conic-gradient(var(--accent) calc(var(--v)*1%),var(--line) 0)}
 .prob{border-left:3px solid var(--accent);padding-left:16px;margin:18px 0}
 .prob .fix{background:var(--soft);border-radius:10px;padding:10px 14px;margin-top:8px}
 .blur{filter:blur(6px);user-select:none;pointer-events:none}
-.lock{position:relative}
+.lock{position:relative;min-height:400px}
 .lock .cta{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
 .lock .cta>div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:420px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
@@ -26,7 +26,7 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 {% endblock %}
 {% block nav %}{% if pdf %}<a class="btn small ghost noprint" href="{{ pdf }}">Download PDF</a>{% endif %}{% endblock %}
 {% block body %}
-<span class="pill">{% if teaser %}Free teaser · public data{% else %}{{ tier|title }} audit{% endif %}</span>
+<span class="pill">{% if teaser %}Free teaser · public data from {{ as_of }}{% else %}{{ tier|title }} audit · numbers from {{ as_of }}{% endif %}</span>
 <h1>{{ m.channel.title or 'Your channel' }}</h1>
 
 <div class="hero card">
@@ -37,7 +37,7 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
     {% for k,label in sub_labels.items() %}
       <div class="sub"><span>{{ label }}</span>
         {% if subs[k] is not none %}<div class="bar"><i style="width:{{ subs[k] }}%"></i></div><b>{{ subs[k] }}</b>
-        {% else %}<span class="muted" style="grid-column:span 2;font-size:13px">needs Studio data</span>{% endif %}
+        {% else %}<span class="muted" style="grid-column:span 2;font-size:13px">{% if k == 'momentum' %}not enough videos yet{% else %}needs Studio data{% endif %}</span>{% endif %}
       </div>
     {% endfor %}
     {% endif %}
@@ -47,9 +47,9 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 {% if video %}<div class="card"><h3>Your video walkthrough</h3><video src="{{ video }}" controls playsinline preload="metadata" style="max-width:640px"></video>
 <p class="muted" style="font-size:14px;margin-bottom:0"><a href="{{ video }}" download>Download the video</a></p></div>
 {% elif tier == 'premium' and video_due %}<div class="card"><h3>Your video walkthrough is being made</h3>
-<p class="muted" style="margin:0">Our mascot is recording a walkthrough of this audit and both plans. It arrives by email by <b>{{ video_due }}</b> (within 2 days) and will also show up right here.</p></div>{% endif %}
+<p class="muted" style="margin:0">Our mascot is recording a walkthrough of this audit and your 60-day plan. A person checks it, then we email you. Expect it by <b>{{ video_due }}</b>. It will also show up right here.</p></div>{% endif %}
 
-<h2>{% if teaser %}The biggest problem{% else %}Top problems and fixes{% endif %}</h2>
+{% if nar.problems %}<h2>{% if teaser and nar.problems[0].key.startswith('opportunity_') %}Where to start{% elif teaser %}The biggest problem{% else %}Top problems and fixes{% endif %}</h2>{% endif %}
 {% for p in nar.problems %}
 <div class="prob">
   <h3>{{ loop.index }}. {{ p.title }}</h3>
@@ -58,18 +58,18 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 </div>
 {% endfor %}
 
-{% if teaser %}
+{% if teaser and more %}
 <div class="lock">
   <div class="blur" aria-hidden="true">
-    {% for i in range(4) %}<div class="prob"><h3>{{ i+2 }}. Hidden problem title goes here</h3>
+    {% for i in range(more) %}<div class="prob"><h3>{{ i+2 }}. Hidden problem title goes here</h3>
     <div class="muted">Evidence from your channel's numbers lives in this line of the full audit.</div>
     <div class="fix"><b>Fix:</b> The specific fix for this problem is written here in the full audit report.</div></div>{% endfor %}
-    <h2>Your best-performing videos</h2><div class="card">What your outliers share and why they worked.</div>
-    <h2>Shorts vs long-form</h2><div class="card">Views per upload by format and what to post more of.</div>
+    {% if m.outliers.count %}<h2>Your best-performing videos</h2><div class="card">Which videos got more than twice your median views.</div>{% endif %}
+    <h2>Shorts vs long-form</h2><div class="card">How many of your videos are Shorts, and views per upload by format.</div>
   </div>
   <div class="cta"><div>
-    <h3>See the other problems and their fixes</h3>
-    <p class="muted" style="font-size:14px">Five sub-scores, your best videos and why, and the Shorts vs long-form breakdown.</p>
+    <h3>{% if more == 1 %}See the other problem and its fix{% else %}See the other problems and their fixes{% endif %}</h3>
+    <p class="muted" style="font-size:14px">Also in it: your public scores{% if m.outliers.count %}, your best videos{% endif %} and your numbers per format.</p>
     {% if unlock_enabled %}
     <form method="post" action="/checkout" style="margin:10px 0"><input type="hidden" name="tier" value="unlock">
       <input type="hidden" name="ref" value="{{ teaser_token }}"><button class="btn" style="width:100%">Unlock full public audit · {{ prices.unlock|money }}</button></form>
@@ -77,6 +77,13 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
     <form method="post" action="/checkout"><input type="hidden" name="tier" value="standard">
       <input type="hidden" name="ref" value="{{ teaser_token }}"><button class="btn ghost" style="width:100%">Full audit with your Studio data · {{ prices.standard|money }}</button></form>
   </div></div>
+</div>
+{% elif teaser %}
+<div class="card">
+  <h3>Nothing else stood out in your public data</h3>
+  <p class="muted">The full audit adds the numbers only YouTube Studio has: click-through, retention and subscriber conversion.</p>
+  <form method="post" action="/checkout"><input type="hidden" name="tier" value="standard">
+    <input type="hidden" name="ref" value="{{ teaser_token }}"><button class="btn">Full audit with your Studio data · {{ prices.standard|money }}</button></form>
 </div>
 {% else %}
 
@@ -107,7 +114,7 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 <h3 style="margin:.3em 0">{{ r.new_title }}</h3>{% else %}<h3 style="margin:0 0 .3em">{{ titles.get(r.video_id, r.video_id) }}</h3>{% endif %}
 <div><b>{{ 'Why' if r.new_title else 'Title' }}:</b> {{ r.why }}</div><div><b>Thumbnail:</b> {{ r.thumbnail_idea }}</div></div>
 {% endfor %}
-{% for plan in [('Your 30-day plan: fix', nar.plan_intro, nar.schedule), ('Your 60-day plan: grow', nar.plan60_intro, nar.schedule60)] %}
+{% for plan in [('Your 60-day plan, days 1 to 30: fix', nar.plan_intro, nar.schedule), ('Your 60-day plan, days 31 to 60: grow', nar.plan60_intro, nar.schedule60)] %}
 {% if plan[2] %}
 <h2>{{ plan[0] }}</h2>
 <p>{{ plan[1] }}</p>
@@ -123,8 +130,8 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 <div class="kv">
   <div><span class="muted">Uploads / week (90 days)</span><b>{{ m.cadence.uploads_per_week|n }}</b></div>
   <div><span class="muted">Longest gap</span><b>{{ m.cadence.longest_gap_days|n }} days</b></div>
-  <div><span class="muted">Median views, last 10</span><b>{{ m.momentum.recent_median_views|n }}</b></div>
-  <div><span class="muted">Median views, 10 before</span><b>{{ m.momentum.previous_median_views|n }}</b></div>
+  <div><span class="muted">Median views so far, last {{ m.momentum.recent_count }}</span><b>{{ m.momentum.recent_median_views|n }}</b></div>
+  <div><span class="muted">Median views so far, {{ m.momentum.previous_count }} before</span><b>{{ m.momentum.previous_median_views|n }}</b></div>
   {% if m.packaging %}
   <div><span class="muted">Avg click-through</span><b>{{ m.packaging.avg_ctr_pct|n }}%</b></div>
   <div><span class="muted">Long-form % viewed</span><b>{{ m.retention.longform_avg_pct_viewed|n }}%</b></div>
@@ -136,9 +143,9 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 <div class="card noprint" style="margin-top:28px">
 {% if tier in ('unlock',) %}<b>Want the numbers only YouTube Studio has?</b> The Standard audit adds click-through, retention and subscriber conversion.
  <form method="post" action="/checkout" style="margin-top:10px"><input type="hidden" name="tier" value="standard"><button class="btn">Get the Standard audit · {{ prices.standard|money }}</button></form>
-{% elif tier == 'standard' and cfg.PREMIUM_ENABLED %}<b>Want a plan, not just a diagnosis?</b> Premium adds a 30-day fix plan, a 60-day grow plan built around your goals, title and thumbnail fixes, and a mascot video walkthrough within 2 days.
+{% elif tier == 'standard' and cfg.PREMIUM_ENABLED %}<b>Want a plan, not just a diagnosis?</b> Premium adds a 60-day plan built around your goals (30 days to fix, 30 days to grow), title and thumbnail fixes, and a mascot video walkthrough within 2 days.
  <form method="post" action="/checkout" style="margin-top:10px"><input type="hidden" name="tier" value="premium"><button class="btn">Upgrade to Premium · {{ prices.premium|money }}</button></form>
-{% else %}<b>Want someone to handle the editing?</b> {{ cfg.BRAND }} edits videos and manages channels for creators. <a href="{{ cfg.SITE_URL }}/editing.html">See video editing</a>.{% endif %}
+{% else %}<b>Want someone to handle the editing?</b> {{ cfg.BRAND }} edits videos for creators. <a href="{{ cfg.SITE_URL }}/editing.html">See video editing</a>.{% endif %}
 </div>
 {% endif %}
 {% endblock %}

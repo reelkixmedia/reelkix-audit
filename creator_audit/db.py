@@ -593,6 +593,9 @@ MIGRATIONS = [
     # 2026-12-08 website engine fixes
     "ALTER TABLE businesses ADD COLUMN visit_followup_at TEXT",  # the one "how it goes live" email after a preview visit
     "ALTER TABLE sites ADD COLUMN edits_used INTEGER DEFAULT 0",  # free rounds of changes the owner has used
+    "ALTER TABLE sites ADD COLUMN first_live_at TEXT",  # the paid year counts from here (live_at moves with every edit)
+    "ALTER TABLE ad_requests ADD COLUMN reminded_at TEXT",
+    "ALTER TABLE sites ADD COLUMN pro_alert_at TEXT",  # done-for-you: the "due tomorrow" reminder went out
     "ALTER TABLE sites ADD COLUMN domain_status TEXT",  # registering | connected | waiting_dns | manual | failed: <why>
     "ALTER TABLE orders ADD COLUMN addon TEXT",  # domain = a new .com bought and connected for them
     # NULL with emails sent = emailed before the $50 email offer existed: their emails said $249, so that holds

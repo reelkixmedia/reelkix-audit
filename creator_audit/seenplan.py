@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import copywriter
+from . import copywriter, sitecheck
 
 # ------------------------------------------------------------------ area
 HOT = {"FL", "TX", "AZ", "NV", "LA", "MS", "AL", "GA", "SC", "HI", "NM"}
@@ -56,13 +56,13 @@ def season(sub: str | None, theme: str, state: str) -> tuple[str, str] | None:
     hot, cold = state in HOT, state in COLD
     if sub == "hvac":
         if hot:
-            return ("Get ahead of the cooling season", f"In {st} most AC calls come May to September. Post AC tune-up "
+            return ("Get ahead of the cooling season", f"In {st} the hot months run from about May to September. Post AC tune-up "
                     "reminders on Google and Facebook in March and April, before the rush, and keep posting through summer.")
         if cold:
             return ("Post before each season starts", f"In {st} heating calls come in fall and winter and AC calls in "
                     "late spring. Post furnace check reminders in September and AC tune-ups in April.")
         return ("Post before each season starts", "Post furnace check reminders in September and AC tune-ups in April, "
-                "so you're the name people remember when the weather turns.")
+                "so people have your name when the weather turns.")
     if sub == "roof":
         if state in HURRICANE:
             return ("Be ready for storm season", f"Hurricane season (June to November) brings roof calls in {st}. In May, "
@@ -71,7 +71,7 @@ def season(sub: str | None, theme: str, state: str) -> tuple[str, str] | None:
             return ("Be ready for hail season", f"Spring and early summer bring hail damage in {st}. Post what hail "
                     "damage looks like and that you'll inspect, in March and right after each storm.")
         if cold:
-            return ("Get ahead of winter", "Ice dams and snow load bring winter calls. In September and October, post "
+            return ("Get ahead of winter", "Ice dams and heavy snow can bring winter calls. In September and October, post "
                     "a short fall roof check offer and photos of recent jobs.")
         return None
     if sub in ("landscap", "tree"):
@@ -90,7 +90,7 @@ def season(sub: str | None, theme: str, state: str) -> tuple[str, str] | None:
         return ("Post before bugs show up", "Spring is when calls start. Post what you treat and a seasonal tip in "
                 "February and March, and again before fall when pests move indoors.")
     if sub == "plumb" and cold:
-        return ("Winter is your busy season", f"Frozen and burst pipes bring calls in {st}. In November, post how to "
+        return ("Get ready for frozen pipes", f"Frozen and burst pipes bring winter calls in {st}. In November, post how to "
                 "keep pipes from freezing and that you take emergency calls.")
     if sub in ("pressure", "carpet", "clean"):
         return ("Spring and the holidays", "People clean up for spring and before hosting the holidays. Post "
@@ -113,22 +113,22 @@ def season(sub: str | None, theme: str, state: str) -> tuple[str, str] | None:
 # ------------------------------------------------------------------ reviews
 COMPLAINTS = [  # (what, words in a 1-3 star review)
     ("waiting or late arrivals", r"\bwait|\blate\b|never showed|no[- ]show|took forever|slow"),
-    ("prices or surprise charges", r"overcharg|too expensive|price|hidden fee|charged me"),
+    ("prices or surprise charges", r"overcharg|expensive|overpriced|high price|hidden fee|charged me"),
     ("not calling back", r"call(?:ed)? (?:me )?back|never answered|no response|didn'?t return|voicemail"),
     ("staff attitude", r"\brude\b|unprofessional|attitude|disrespect"),
-    ("work that had to be redone", r"redo|re-do|had to come back|still broken|didn'?t fix|sloppy|mess"),
+    ("work that had to be redone", r"redo|re-do|had to come back|still broken|didn'?t fix|sloppy|\bmess(?:y|ed)?\b"),
 ]
 CUSTOMERS = [  # (who, words, what helps with them)
-    ("families", r"\bmy (?:kids?|son|daughter|family|children|husband|wife)\b|\bfamily\b",
-     "Show your team and your space in photos: families pick places that feel safe and friendly."),
-    ("visitors from out of town", r"\bvisiting\b|vacation|\btrip\b|in town for|tourist|passing through",
-     "People who don't live nearby find you only on Google Maps: keep hours and photos current there."),
+    ("families", r"\b(?:my|our) (?:kids?|son|daughter|family|children)\b|\bwhole family\b",
+     "Show your team and your space in photos, so families know what to expect."),
+    ("visitors from out of town", r"\bvisiting (?:from|the area|town)\b|\bon vacation\b|\b(?:road|business|our|my) trip\b|in town for|tourist|passing through",
+     "People who don't live nearby often look on Google Maps: keep hours and photos current there."),
     ("older customers", r"\bmy (?:mom|dad|mother|father|parents|grandm\w*|grandp\w*)\b|senior|elderly",
-     "Make the phone number big and easy to tap: many will call rather than book online."),
+     "Make the phone number easy to tap: some people would rather call than book online."),
     ("other businesses", r"\bour (?:office|business|store|restaurant|building)\b|commercial|property manag",
      "Say on your site and Google that you work for businesses too: they look for it."),
-    ("regulars", r"\bfor (?:years|\d+ years)\b|\bregular\b|keep coming back|every time|always go",
-     "Regulars are your best source of new reviews and referrals: ask them first."),
+    ("regulars", r"\bfor (?:years|\d+ years)\b|\bregular (?:customer|client|here)\b|keep coming back|always go",
+     "Regulars know you well: ask them for a Google review and to tell a friend."),
 ]
 
 
@@ -143,19 +143,24 @@ def _age_months(when: str) -> int | None:
 
 
 def _services_mentioned(quotes: list[dict], theme: str, sub: str | None, site: dict | None) -> list[str]:
-    """Their services named in the reviews, most-mentioned first (their own site's service names, then the trade's)."""
-    text = " ".join((q.get("text") or "") for q in quotes).lower()
+    """Their services named in the reviews, most-mentioned first (their own site's service names, then the trade's).
+    Whole words only (2026-12-15): "entire" is not a tire, "space" is not a spa."""
+    text = "\n".join(s for q in quotes for s in copywriter._sentences(q.get("text") or ""))
     if not text:
         return []
+
+    def times(phrases: tuple[str, ...]) -> int:
+        return len(copywriter._words(phrases).findall(text))
     found: list[tuple[int, str]] = []
     for s in (site or {}).get("services") or []:
-        w = s.strip().lower()
-        if 3 <= len(w) <= 30 and w in text and s.strip() not in [f[1] for f in found]:
-            found.append((text.count(w), s.strip()))
+        w = " ".join(copywriter._sentences(s))  # written the way the review text is: no hyphens, "&" as "and"
+        n = times((w,)) if 3 <= len(w) <= 30 else 0
+        if n and s.strip() not in [f[1] for f in found]:
+            found.append((n, s.strip()))
     pack = copywriter.TRADES.get(theme) or {}
     subpack = getattr(copywriter, "SUBTRADES", {}).get(sub) if sub else None
     for keys, label, _ in (subpack or {}).get("services", []) + pack.get("services", []):
-        n = sum(text.count(k) for k in keys)
+        n = times(tuple(keys))
         if n and label not in [f[1] for f in found]:
             found.append((n, label))
     return [label for n, label in sorted(found, key=lambda x: -x[0])][:3]
@@ -189,13 +194,13 @@ def _hours(hours: list[str] | None) -> dict:
 
 # ------------------------------------------------------------------ socials
 _SOCIAL_FIT = {  # theme -> (the platform that matters most, why)
-    "beauty": ("Instagram", "clients browse your work there before they book"),
-    "barber": ("Instagram", "guys look at your cuts there before they come in"),
-    "food": ("Instagram", "people decide where to eat from food photos there"),
+    "beauty": ("Instagram", "many clients browse your work there before they book"),
+    "barber": ("Instagram", "many clients look at your cuts there before they come in"),
+    "food": ("Instagram", "many people pick where to eat from food photos there"),
     "carwash": ("Instagram", "before-and-after shine photos get shared there"),
     "trades": ("Facebook", "neighbors ask 'who do you use?' in local Facebook groups"),
     "auto": ("Facebook", "people ask for an honest mechanic in local Facebook groups"),
-    "health": ("Facebook", "patients check a practice's page to see that it's real and current"),
+    "health": ("Facebook", "some patients check a practice's page to see that it's current"),
     "default": ("Facebook", "locals ask for recommendations in community groups there"),
 }
 
@@ -229,16 +234,18 @@ def build(theme: str, insights_list: list[dict], b=None, d: dict | None = None, 
         if label in _SEEN_FIX:
             cands.append((weights.get(label, 40), *_SEEN_FIX[label]))
     if kind == "no_website":
-        noticed.append(("Online until now", f"Your Google listing had no website, so people who found {name} on "
-                        "their phone had nothing to tap. That's fixed: your new site is the link to share everywhere."))
+        noticed.append(("Online until now", f"Your Google listing had no website, so people who found {name} "
+                        "there had no site to open. Now you have one: share its link everywhere."))
         if "Website" not in failed:
             cands.append((100, *_SEEN_FIX["Website"]))
 
     # their old website
     if site:
-        bad = [c for c in site.get("checks") or [] if not c.get("passed")]
-        labels = {"mobile": "was hard to use on a phone", "https": "wasn't secure (no https)", "speed": "was slow to load",
-                  "call": "had no tap-to-call button", "headline": "didn't say clearly what you do",
+        bad = sitecheck.trusted_fails(site)
+        if not d.get("phone"):  # no number: the new site has no call button either
+            bad = [c for c in bad if c.get("key") != "call"]
+        labels = {"mobile": "wasn't set up for phones", "https": "didn't open securely (no https)",
+                  "call": "had no tap-to-call button", "headline": "had no main headline",
                   "modern": "was built with old code", "fresh": "showed an old year"}
         probs = [labels[c["key"]] for c in bad if c.get("key") in labels][:3]
         dom = site.get("domain") or "your old website"
@@ -256,33 +263,33 @@ def build(theme: str, insights_list: list[dict], b=None, d: dict | None = None, 
         what = " and ".join(p for p, _ in praise[:2])
         noticed.append(("What customers say", f"The reviews Google shows first keep mentioning {what}."))
         cands.append((48, f"Say it the way customers do: {what}",
-                      f"Use those words in your Google profile description and your posts. It's why people pick {name}."))
+                      "Use those words in your Google profile description and your posts. It's what your customers praise."))
     low = [q.get("text") or "" for q in quotes if 0 < (q.get("rating") or 0) <= 3]
     issues = [w for w, rx in COMPLAINTS if any(re.search(rx, t, re.I) for t in low)]
     if issues:
         noticed.append(("What to watch", f"The lower reviews Google shows mention {' and '.join(issues[:2])}."))
         cands.append((88 if (d.get("rating") or 5) < 3.5 else 64, "Answer the complaints, then fix the cause",
-                      f"Reply calmly to the reviews about {issues[0]}, say what you changed, and ask happy customers "
-                      "for a review this week so the newest reviews tell the real story."))
+                      f"Reply calmly to the reviews about {issues[0]}, say what you changed, and ask every customer "
+                      "for a review, so people see how you work now."))
     elif (d.get("rating") or 5) < 3.5 and d.get("rating"):
         cands.append((88, "Turn your rating around", "Reply to every review, fix what the low ones point to, and "
-                      "ask every happy customer for a review: new reviews count the most."))
+                      "ask every customer for a review."))
     text = " ".join(q.get("text") or "" for q in quotes)
     who = [(w, tip) for w, rx, tip in CUSTOMERS if len(re.findall(rx, text, re.I)) >= 1]
     if who:
-        noticed.append(("Who your customers are", f"Some of your reviews come from {' and '.join(w for w, _ in who[:2])}. "
+        noticed.append(("Who your customers are", f"Going by your reviews, your customers include {' and '.join(w for w, _ in who[:2])}. "
                         + who[0][1]))
     ages = [a for a in (_age_months(q.get("when", "")) for q in quotes) if a is not None]
     if ages and min(ages) >= 3:
         newest = next(q.get("when") for q in quotes if _age_months(q.get("when", "")) == min(ages))
-        noticed.append(("Review freshness", f"The newest review Google shows is from {newest}. People trust recent "
-                        "reviews most."))
+        noticed.append(("Review freshness", f"Of the reviews Google shows first, the newest is from {newest}. "
+                        "Recent reviews help people decide."))
         cands.append((72, "Get a few fresh reviews this month",
-                      "Ask 5 happy customers this week, with your review link by text or a QR code at the counter."))
+                      "Ask every customer this week, with your review link by text or a QR code at the counter."))
     svc = _services_mentioned(quotes, pack, sub, site)
     if svc:
         cands.append((44, f"Lead with {svc[0].lower()}",
-                      f"It's what your reviews mention most. Put it first in your Google services and in your posts."))
+                      "It comes up most in the reviews Google shows first. Put it first in your Google services and in your posts."))
 
     # hours against how their kind of business gets searched
     hrs = _hours(d.get("hours"))
@@ -299,7 +306,7 @@ def build(theme: str, insights_list: list[dict], b=None, d: dict | None = None, 
         if sub in EMERGENCY and not hrs["h24"]:
             cands.append((52, "Say whether you take emergency calls",
                           "If you answer after hours or on weekends, add it to your Google description and site: "
-                          "emergency searches happen at night."))
+                          "emergencies don't keep office hours."))
 
     # Facebook / Instagram
     fb = _col(b, "facebook_url") if b is not None else None
@@ -334,8 +341,8 @@ def build(theme: str, insights_list: list[dict], b=None, d: dict | None = None, 
     if theme == "food":
         dishes = [s for s in (site or {}).get("services") or [] if 3 <= len(s) <= 30][:3]
         if dishes:
-            noticed.append(("Your menu", f"Your old site lists {', '.join(dishes)}. Add the same dishes, with a photo "
-                            "each, to the menu on your Google profile."))
+            noticed.append(("Your menu", f"Your old site lists {', '.join(dishes)}. Add the same, with a photo "
+                            "each, to your Google profile."))
         cands.append((58, "Put your menu one tap away", "Your menu belongs on your new site and on Google, with "
                       "prices if you can and a photo of your best dishes."))
 

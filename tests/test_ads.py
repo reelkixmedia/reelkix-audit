@@ -10,12 +10,13 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="ads_test_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
                    "ADMIN_EMAIL": "o@example.com", "ADS_FETCH_GAP_S": "0", "ADS_SEND": "false",
                    "ADS_PRICE_CENTS": "0", "ZOHO_APP_PASSWORD": ""})
@@ -102,7 +103,18 @@ def test_words_and_plan():
     texts = [s["text"] for s in plan["scenes"]]
     assert texts == ["BioCollagen Melt Mask", "Melts into skin in minutes", "Vegan and cruelty-free", "$29.99", "Glow Co"]
     assert plan["scenes"][3]["was"] == "$39.99" and plan["scenes"][-1]["sub"] == "glowco.example"
-    assert plan["scenes"][-1]["t1"] == 15.0 and plan["sizes"][0]["required"]
+    assert plan["scenes"][-1]["t1"] == 15.0 and all(s["required"] for s in plan["sizes"])
+    # options at different prices: the cheapest one is "From", never the product's price (2026-12-15 fact check)
+    p2 = _product(8, "set")
+    p2["variants"].append({"price": "59.00", "available": True})
+    two = adspec.shopify_product(p2, "glowco.example", "USD")
+    assert adspec.make_plan(store, two)["scenes"][3]["text"] == "From $29.99" and not mask["price_from"]
+    woo = {"name": "Mug", "prices": {"price": "2000", "regular_price": "2000", "currency_minor_unit": 2, "currency_code": "USD",
+                                     "price_range": {"min_amount": "2000", "max_amount": "6000"}},
+           "images": [{"src": "https://example.com/m.jpg"}]}
+    assert adspec.price_text(adspec.woo_product(woo)) == "From $20"
+    woo["prices"]["price_range"] = None
+    assert adspec.price_text(adspec.woo_product(woo)) == "$20"
     # scene times scale with ADS_SECONDS
     config.ADS_SECONDS = 20
     assert adspec.make_plan(store, mask)["scenes"][-1]["t1"] == 20.0
@@ -214,9 +226,13 @@ plan = json.loads((job / "plan.json").read_text())
 assert plan["images"][0]["file"] == "images/0.jpg" and (job / "images/0.jpg").exists()
 if plan["brand"]["name"] == "FAIL":
     sys.exit(3)
-subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=15", "-f", "lavfi",
-                "-i", "sine=frequency=440", "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                str(job / "out" / "ad.mp4")], check=True)
+for size in plan["sizes"]:
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-threads", "2", "-f", "lavfi", "-i",
+                    f"testsrc=size={size['w']}x{size['h']}:rate=4", "-f", "lavfi", "-i", "sine=frequency=440",
+                    "-t", str(plan["seconds"]), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(job / "out" / size["file"])], check=True)
+if plan["brand"]["name"] != "NO MUSIC":
+    (job / "out" / "music.txt").write_text("Test Track | our own")
 '''
 
 
@@ -255,14 +271,22 @@ def test_render_slot():
         db.ex("UPDATE ad_brands SET stage='skipped' WHERE id=?", (bad["id"],))
         st = adspec.render_pending(cmd, limit=5)
         assert st == {"rendered": 0, "failed": 0, "held": 1} and not sent, "no fact check = nothing is uploaded"
-        waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{ok['id']}.mp4"
-        first = waiting.read_bytes()
-        assert adspec.render_pending(cmd, limit=5)["held"] == 1 and waiting.read_bytes() == first, "still waiting"
+        assert adspec.render_pending(cmd, limit=5)["held"] == 1
+        old = db.q1("SELECT product_json FROM ad_brands WHERE id=?", (ok["id"],))["product_json"]
+        db.update("ad_brands", ok["id"], {"product_json": old.replace('"price_from"', '"x"')})
+        assert adspec.render_pending(cmd, limit=5) == {"rendered": 0, "failed": 0}, "a plan without the From check waits"
+        db.update("ad_brands", ok["id"], {"product_json": old})
+        waits = Path(config.DATA_DIR) / "ads_to_check"
+        three = [(waits / f"{n}_{ok['id']}.mp4").read_bytes() for n in ("ad", "ad_square", "ad_wide")]
+        assert adspec.render_pending(cmd, limit=5)["held"] == 1, "still waiting"
         rel = Path(TMP) / "released.json"
-        rel.write_text(json.dumps({hashlib.sha256(first).hexdigest(): {"name": "test"}}), encoding="utf-8")
         config.VIDEO_RELEASED_LIST = str(rel)
+        rel.write_text(json.dumps({hashlib.sha256(three[0]).hexdigest(): {}}), encoding="utf-8")
+        assert adspec.render_pending(cmd, limit=5)["held"] == 1 and not sent, "every size a buyer gets is checked"
+        rel.write_text(json.dumps({hashlib.sha256(x).hexdigest(): {"name": "test"} for x in three}), encoding="utf-8")
         st = adspec.render_pending(cmd, limit=5)
-        assert sent[next(k for k in sent if k.endswith(".mp4"))] == first, "the checked file itself goes out"
+        assert sorted(v for k, v in sent.items() if k.endswith(".mp4")) == sorted(three), "the checked files go out"
+        assert not list(waits.iterdir())
     finally:
         config.VIDEO_RELEASED_LIST = ""
         emailshots.deploy = orig
@@ -271,12 +295,43 @@ def test_render_slot():
     b = db.q1("SELECT * FROM ad_brands WHERE id=?", (ok["id"],))
     assert b["stage"] == "rendered" and b["video_key"] and b["render_attempts"] == 1
     exts = sorted(p.rsplit(".", 1)[1] for p in sent)
-    assert exts == ["gif", "jpg", "mp4"], exts
+    assert exts == ["gif", "jpg", "mp4", "mp4", "mp4"], exts
+    assert json.loads(b["plan_json"])["music"]["used"] == "Test Track | our own"
     assert len(sent[f"/i/{b['video_key']}.gif"]) <= 1_000_000
     man = emailshots.live_manifest()
     assert f"/i/{b['video_key']}.mp4" in man
+    # deleted: the files go offline right away (or on the next scheduler pass when the secrets aren't here)
     adspec.optout(b, "test")
     assert f"/i/{b['video_key']}.mp4" not in emailshots.live_manifest(), "deleted ads leave the next deployment"
+    n = db.q1("SELECT COUNT(*) AS n FROM shot_files WHERE ad_brand_id=?", (b["id"],))["n"]
+    deploys = []
+    emailshots.deploy = lambda files: deploys.append(files)
+    config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "t", "a"
+    try:
+        assert n == 5 and adspec.expire()["files_down"] == 5 and deploys == [{}]
+        assert adspec.expire()["files_down"] == 0 and len(deploys) == 1, "once"
+    finally:
+        emailshots.deploy = orig
+        config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "", ""
+    # what the page sells is enforced: exact pixels, 14-16 s, three sizes, a named music licence
+    out = Path(TMP) / "enforce"
+    out.mkdir()
+
+    def make(name, w, h, secs):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-threads", "2", "-f", "lavfi", "-i",
+                        f"testsrc=size={w}x{h}:rate=2", "-t", str(secs), "-c:v", "libx264", "-preset", "ultrafast",
+                        "-pix_fmt", "yuv420p", str(out / name)], check=True)
+    make("ad.mp4", 1080, 1920, 12)
+    assert "15 s expected" in adspec.check_ad(out)
+    make("ad.mp4", 720, 1280, 15)
+    assert "1080x1920 expected" in adspec.check_ad(out)
+    make("ad.mp4", 1080, 1920, 15)
+    assert adspec.check_video(out / "ad.mp4") is None and "ad_square.mp4" in adspec.check_ad(out)
+    make("ad_square.mp4", 1080, 1080, 15)
+    make("ad_wide.mp4", 1920, 1080, 15)
+    assert "music.txt" in adspec.check_ad(out)
+    (out / "music.txt").write_text("x | y")
+    assert adspec.check_ad(out) is None
     print("render slot OK")
 
 
@@ -324,6 +379,13 @@ def test_ad_page_and_checkout():
     d = _planned("Delete Co", "delete.example")
     r = c.post(f"/ad/{d['token']}/delete")
     assert r.status_code == 200 and db.q1("SELECT stage FROM ad_brands WHERE id=?", (d["id"],))["stage"] == "optout"
+    assert "taken down" in r.text and "more emails from us" not in r.text
+    c.post(f"/ad/{b['token']}/delete")
+    assert db.q1("SELECT stage FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "paid", "a buyer's files stay"
+    # a change request that stays open reminds Nikko once, a day later
+    assert adspec.remind_requests() == 0
+    db.ex("UPDATE ad_requests SET created_at=? WHERE brand_id=?", (db.iso(db.now() - adspec.timedelta(days=2)), b["id"]))
+    assert adspec.remind_requests() == 1 and adspec.remind_requests() == 0
     assert emailer.is_dnc("hi@delete.example") and emailer.is_dnc(None, "ad:delete.example")
     assert c.get(f"/ad/{d['token']}").status_code == 410
     # admin
@@ -353,6 +415,10 @@ def test_emails_gated_and_replies():
         assert e["subject"] == "Mail Co's new ad" and e["message_id"].endswith("@websites.reelkix.com>")
         row = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
         assert row["stage"] == "contacted" and row["emails_sent"] == 1 and row["expires_at"]
+        # no moving picture was made: none is announced
+        assert "preview:" not in json.dumps(adspec.ad_email(row, 0)[1]) and "again:" not in json.dumps(adspec.ad_email(row, 1)[1])
+        db.insert("shot_files", {"path": f"/i/{row['video_key']}.gif", "hash": "h", "ad_brand_id": b["id"], "created_at": db.iso()})
+        assert "Here it is again:" in json.dumps(adspec.ad_email(row, 1)[1])
         subject, blocks = adspec.ad_email(row, 0)
         body = json.dumps(blocks)
         assert "15-second ad for your BioCollagen Melt Mask" in body and "$" not in body, "no price in email 1"

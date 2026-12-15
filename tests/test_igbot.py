@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="igbot_test_")
-os.environ.update({"DATA_DIR": TMP, "BASE_URL": "http://testserver", "META_PAGE_TOKEN": "tok", "FB_PAGE_ID": "PAGE",
+os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "BASE_URL": "http://testserver", "META_PAGE_TOKEN": "tok", "FB_PAGE_ID": "PAGE",
                    "IG_USER_ID": "IGU", "IG_USERNAME": "reelkixmedia", "IGBOT_ENABLED": "false", "NTFY_TOPIC": ""})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

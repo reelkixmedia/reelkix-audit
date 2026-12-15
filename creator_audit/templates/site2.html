@@ -252,13 +252,13 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 {% macro icon(name, cls="ico") %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.icons[name] }}"/></svg>{% endmacro %}
 {# the last words of a heading in the italic serif: same words, a designer's emphasis #}
 {% macro em(text, n=2) %}{% set w = text.split(' ') %}{% set k = n if w|length > n + 1 else 1 %}{% if w|length > 1 %}{{ w[:-k]|join(' ') }} <em>{{ w[-k:]|join(' ') }}</em>{% else %}<em>{{ text }}</em>{% endif %}{% endmacro %}
-{% macro credit(i) %}{% if c.photo_source == 'google' %}{% set cr = c.photo_credits[i] if c.photo_credits|length > i else [] %}<span class="credit">Photo{% if cr %}: {% for a in cr %}{% if a.uri %}<a href="{{ a.uri }}" target="_blank" rel="noopener">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <span translate="no">Google Maps</span></span>{% elif c.photo_source == 'stock' and mock %}<span class="credit">Sample photo · yours goes here</span>{% endif %}{% endmacro %}
+{% macro credit(i) %}{% if c.photo_source == 'google' %}{% set cr = c.photo_credits[i] if c.photo_credits|length > i else [] %}<span class="credit">Photo{% if cr %}: {% for a in cr %}{% if a.uri %}<a href="{{ a.uri }}" target="_blank" rel="noopener">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <span translate="no">Google Maps</span></span>{% elif c.photo_source == 'stock' and mock %}<span class="credit">Sample photo</span>{% endif %}{% endmacro %}
 {% macro stars(n) %}<span class="stars" aria-label="{{ n }} out of 5 stars">{% for i in range(5) %}<svg viewBox="0 0 24 24"><path d="{{ c.icons['star'] }}" {% if n < i + 0.5 %}opacity=".25"{% endif %}/></svg>{% endfor %}</span>{% endmacro %}
 {% macro arrow() %}<svg class="ico arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{% endmacro %}
 {% set phone_svg %}<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>{% endset %}
 {% set nw = c.name.replace('&', ' ').replace('-', ' ').split() %}{% set nw = nw|reject('in', ['The', 'the', 'A', 'and', 'of'])|list or nw %}
 {% set initials = (nw[0][0] ~ (nw[1][0] if nw|length > 1 else ''))|upper %}
-{% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Private preview.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
+{% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Hidden from search engines.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
 
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="#">{% if c.logo %}<img src="{{ c.logo }}" alt="{{ c.name }}" onerror="this.insertAdjacentHTML('afterend','<span class=&quot;mono&quot; aria-hidden=&quot;true&quot;>{{ initials }}</span>');this.remove()">{% else %}<span class="mono" aria-hidden="true">{{ initials }}</span>{% endif %}<span>{{ c.name }}</span></a>
@@ -288,7 +288,7 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
   </div>
 </section>
 
-{% if c.services|length >= 2 %}<div class="marquee" aria-hidden="true"><div class="track">{% for r in range(4) %}<span>{% for s in c.services %}<em>{{ s.name }}</em><i>✦</i>{% endfor %}</span>{% endfor %}</div></div>{% endif %}
+{% if c.services|length >= 2 and not c.services_sample %}<div class="marquee" aria-hidden="true"><div class="track">{% for r in range(4) %}<span>{% for s in c.services %}<em>{{ s.name }}</em><i>✦</i>{% endfor %}</span>{% endfor %}</div></div>{% endif %}
 
 <section class="sec" id="services"><div class="wrap svc">
   <div class="svc-head reveal"><span class="eyebrow">Services</span><h2>{{ em(c.services_title, 1) }}</h2>

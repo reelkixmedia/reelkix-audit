@@ -376,16 +376,54 @@ def _sub_links(home: _Page, root: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ scoring
-def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], html: str, city: str = "") -> list[dict]:
-    visible = " ".join(home.text).lower()
+CHECKS_V = 2  # 2026-12-15: https tried directly, footer year from visible text only, reviews looked for in the whole page
+_YEAR = re.compile(r"(?:©|\(c\)|copyright)[\s©:,.]*(?:\(c\)|copyright)?[\s©:,.]*((?:19|20)\d{2})"
+                   r"(?:\s*(?:-|\u2013|\u2014|/|to)\s*((?:19|20)\d{2}|present|now|today|current))?", re.I)
+_REVIEW_WORDS = re.compile(r"review|testimonial|what (our )?(customers|clients|patients) say|★|5[- ]star|trustindex|elfsight|"
+                           r"birdeye|podium", re.I)
+
+
+def footer_years(visible: str) -> list[int]:
+    """Copyright years a visitor can see, the latest of a range. "2019 - Present" counts as this year."""
+    year, out = db.now().year, []
+    for m in _YEAR.finditer(visible):
+        last = m.group(2) or m.group(1)
+        out.append(int(last) if last.isdigit() else year)
+    return [y for y in out if 1995 < y]
+
+
+def https_works(final: str) -> bool:
+    """Google often lists the http address of a site that works fine on https: try it before we say otherwise."""
+    if final.startswith("https://"):
+        return True
+    host = urlparse(final).hostname or ""
+    if not _public_host(host):
+        return False
+    try:
+        with requests.get(f"https://{host}/", headers={"User-Agent": UA}, timeout=10, stream=True) as r:
+            return r.url.startswith("https://")      # any answer over https means the certificate works
+    except requests.RequestException:
+        return False
+
+
+def trusted_fails(site: dict | None) -> list[dict]:
+    """The failed checks we may tell the owner about. Sites read before CHECKS_V: without the three checks that were
+    wrong now and then (https, footer year, reviews)."""
+    old = (site or {}).get("checks_v", 1) < CHECKS_V
+    return [c for c in (site or {}).get("checks", []) if not c.get("passed")
+            and not (old and c.get("key") in ("https", "fresh", "reviews"))]
+
+
+def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], html: str, city: str = "",
+            https: bool | None = None, more: str = "") -> list[dict]:
+    """`https`: what https_works() said. `more`: the other pages we read (a reviews page counts as showing reviews)."""
     where = (city or "").rsplit(" ", 1)[0].strip().lower() if city and len(city.rsplit(" ", 1)[-1]) == 2 else (city or "").lower()
     seo_text = " ".join([home.title, home.meta.get("description", "")] + home.h1).lower()
     year = db.now().year
-    years = [int(y) for y in re.findall(r"(?:©|&copy;|copyright)\s*(?:\d{4}\s*[-–]\s*)?(\d{4})", html, flags=re.I)
-             if 1995 < int(y) <= year]
+    years = footer_years(_clean(" ".join(home.text)))
     gen = home.meta.get("generator", "").lower()
     c = [
-        ("https", final.startswith("https://"), "Secure connection (https)",
+        ("https", final.startswith("https://") if https is None else https, "Secure connection (https)",
          "Your site isn't secure (no https). Browsers mark it 'Not secure', which scares visitors off.",
          "Your site loads securely over https."),
         ("mobile", bool(home.meta.get("viewport")), "Works on phones",
@@ -413,7 +451,7 @@ def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], 
                                           for _, t in home.links), "Clear next step",
          "There's no obvious button to call, book or get a quote, so visitors have to work out what to do next.",
          "There's a clear button to take the next step."),
-        ("reviews", bool(re.search(r"review|testimonial|what (our )?(customers|clients) say|★|5[- ]star", visible)),
+        ("reviews", bool(_REVIEW_WORDS.search(html) or _REVIEW_WORDS.search(more)),
          "Reviews on your site",
          "Your homepage doesn't show a single review. 97% of people read reviews before choosing a local business (BrightLocal, 2026).",
          "Your homepage shows reviews."),
@@ -454,7 +492,7 @@ def fake_site(url: str) -> dict:
             "socials": {"facebook": "https://www.facebook.com/examplebiz", "instagram": "https://www.instagram.com/examplebiz"},
             "logo": "https://example.com/logo.png", "photos": ["https://example.com/a.jpg", "https://example.com/b.jpg"],
             "og_image": None, "color": "#1d6f42", "checks": checks, "score": score(checks), "load_s": 4.2,
-            "bytes": 2_400_000, "pages_read": 2, "checked_at": db.iso()}
+            "bytes": 2_400_000, "pages_read": 2, "checked_at": db.iso(), "checks_v": CHECKS_V}
 
 
 def analyze(url: str, city: str = "") -> dict:
@@ -474,16 +512,17 @@ def analyze(url: str, city: str = "") -> dict:
         raise FetchError("parked or for-sale domain")
     if len(visible) < 400:  # built entirely by scripts, or a blank page: we can't judge it fairly, so we don't pitch it
         raise FetchError("too little readable text to judge fairly")
-    pages = [home]
+    pages, more = [home], ""
     for sub in _sub_links(home, final):
         try:
             if allowed(sub):
                 f, h, _, _ = fetch(sub, timeout=8)
                 pages.append(_parse(f, h))
+                more += h
         except Exception:  # noqa: BLE001
             continue
     phones = _phones(pages)
-    checks = _checks(home, final, secs, size, phones, html, city)
+    checks = _checks(home, final, secs, size, phones, html, city, https_works(final), more)
     logo = _logo(home)
     domain = urlparse(final).hostname or ""
     paras = []
@@ -500,6 +539,7 @@ def analyze(url: str, city: str = "") -> dict:
         "og_image": urljoin(final, home.meta["og:image"]) if home.meta.get("og:image") else None,
         "color": _brand_color(home), "checks": checks, "score": score(checks), "load_s": round(secs, 2),
         "bytes": size, "pages_read": len(pages), "checked_at": db.iso(), "platform": platform(html, home),
+        "checks_v": CHECKS_V,
     }
 
 

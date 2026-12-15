@@ -17,6 +17,11 @@ STOPWORDS = set("""a an the and or but of to in on for with my your our is are w
 i you we it this that these those at by from vs vs. me do does did not no so up out new video part ep episode
 | - & + : ! ? / #""".split())
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+# YouTube: up to 3 minutes counts as a Short only for uploads from October 15, 2024; older ones up to 60 seconds
+# (support.google.com/youtube/answer/15424877). The public data has no picture shape, so we go by length and date.
+SHORTS_LONGER_FROM = pd.Timestamp("2024-10-15", tz="UTC")
+SHORTS_MAX_BEFORE = 60
+WEEKDAY_MIN_HITS = 4  # a weekday is named only with this many hits, more than half of them on that day
 
 
 def merge_sources(csv_df: pd.DataFrame | None, api_videos: list[dict] | None) -> pd.DataFrame:
@@ -45,7 +50,9 @@ def merge_sources(csv_df: pd.DataFrame | None, api_videos: list[dict] | None) ->
     if "duration" not in df:
         df["duration"] = pd.NA
     df["duration"] = pd.to_numeric(df["duration"], errors="coerce")
-    df["is_short"] = df["duration"].le(config.SHORTS_MAX_SECONDS) & df["duration"].gt(0)
+    limit = pd.Series(SHORTS_MAX_BEFORE, index=df.index).mask(df["published"] >= SHORTS_LONGER_FROM,
+                                                              config.SHORTS_MAX_SECONDS)
+    df["is_short"] = df["duration"].le(limit) & df["duration"].gt(0)
     df["title"] = df.get("title", pd.Series([""] * len(df))).fillna("").astype(str)
     return df.sort_values("published", ascending=False).reset_index(drop=True)
 
@@ -116,7 +123,8 @@ def compute(df: pd.DataFrame, channel: dict, as_of: datetime | None = None) -> d
         rw = Counter(w for t in rest["title"] for w in set(_words(t)))
         common = [w for w, c in ow.most_common(20)
                   if c >= 2 and (c / len(out)) > 1.5 * (rw.get(w, 0) / max(len(rest), 1))][:5]
-        wd = out["published"].dt.dayofweek.value_counts()
+        wd = out["published"].dt.dayofweek.value_counts()  # UTC: the public data has no channel time zone
+        one_day = len(out) >= WEEKDAY_MIN_HITS and wd.iloc[0] / len(out) > 0.5
         traits = {
             "outlier_median_minutes": _r(out["duration"].median() / 60, 1) if out["duration"].notna().any() else None,
             "other_median_minutes": _r(rest["duration"].median() / 60, 1) if rest["duration"].notna().any() else None,
@@ -124,8 +132,8 @@ def compute(df: pd.DataFrame, channel: dict, as_of: datetime | None = None) -> d
             "other_median_title_words": _r(rest["title"].str.split().str.len().median(), 0),
             "outlier_shorts_share_pct": _r(out["is_short"].mean() * 100, 1),
             "common_title_words": common,
-            "top_weekday": WEEKDAYS[int(wd.index[0])],
-            "top_weekday_share_pct": _r(wd.iloc[0] / len(out) * 100, 1),
+            "top_weekday": WEEKDAYS[int(wd.index[0])] if one_day else None,
+            "top_weekday_share_pct": _r(wd.iloc[0] / len(out) * 100, 1) if one_day else None,
         }
     m["outliers"] = {
         "channel_median_views": _r(med, 0),
@@ -183,7 +191,7 @@ def compute(df: pd.DataFrame, channel: dict, as_of: datetime | None = None) -> d
     }
 
     # recent uploads for Premium title rewrites (titles only; no numbers needed)
-    m["recent_uploads"] = [{"video_id": r.video_id, "title": r.title, "views": _r(r.views, 0),
+    m["recent_uploads"] = [{"video_id": r.video_id, "title": r.title, "views": _r(r.views, 0), "short": bool(r.is_short),
                             "ctr_pct": _r(getattr(r, "ctr", None), 1) if m["channel"]["has_studio_data"] else None}
                            for r in df.head(5).itertuples()]
     return m

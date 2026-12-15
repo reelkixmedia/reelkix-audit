@@ -6,7 +6,7 @@ from pathlib import Path
 from fpdf import FPDF
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from . import config
+from . import config, db, scoring
 
 TEMPLATES = Path(__file__).parent / "templates"
 env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html"]))
@@ -30,10 +30,17 @@ def fmt(v):
 env.filters["n"] = fmt
 
 
+def _as_of(audit: dict) -> str:
+    """The day the numbers were read: "your last upload was 24 days ago" is only true on that day."""
+    d = db.parse_iso(audit.get("created_at")) or db.now()
+    return f"{d:%B} {d.day}, {d.year}"
+
+
 def context(job: dict, audit: dict) -> dict:
     return {"job": job, "m": audit["metrics"], "subs": audit["subscores"], "score": audit["score"],
             "nar": audit["narrative"], "tier": job["tier"], "sub_labels": SUB_LABELS,
-            "problems_meta": {p["key"]: p for p in audit.get("problems", [])}}
+            "problems_meta": {p["key"]: p for p in audit.get("problems", [])}, "as_of": _as_of(audit),
+            "more": scoring.more_findings(audit.get("problems", []))}
 
 
 def render_html(job: dict, audit: dict, **extra) -> str:
@@ -80,7 +87,7 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
 
     pdf.set_font("Helvetica", "B", 22)
     pdf.multi_cell(W, 10, _latin(f"{config.PRODUCT_NAME}: {m['channel'].get('title') or 'Your channel'}"))
-    p(f"{job['tier'].title()} audit - {m['channel']['videos_analyzed']} videos analysed", 10, color=110)
+    p(f"{job['tier'].title()} audit - {m['channel']['videos_analyzed']} videos analysed - numbers from {_as_of(audit)}", 10, color=110)
 
     pdf.set_font("Helvetica", "B", 44)
     pdf.set_text_color(30, 90, 200)
@@ -100,7 +107,8 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
             pdf.set_fill_color(30, 90, 200)
             pdf.rect(x, y, v, 3, "F")
         pdf.set_x(x + 104)
-        pdf.cell(0, 6, "n/a (needs Studio data)" if v is None else str(v), new_x="LMARGIN", new_y="NEXT")
+        missing = "n/a (not enough videos yet)" if k == "momentum" else "n/a (needs Studio data)"
+        pdf.cell(0, 6, missing if v is None else str(v), new_x="LMARGIN", new_y="NEXT")
 
     h("Summary")
     p(nar.get("summary", ""))
@@ -133,8 +141,8 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
                 p(titles.get(r["video_id"], r["video_id"]), 11, bold=True, color=20)
                 p(f"Title: {r['why']}", 9.5)
             p(f"Thumbnail: {r['thumbnail_idea']}", 9.5)
-        for title, intro, rows in (("Your 30-day plan: fix", nar.get("plan_intro", ""), nar.get("schedule", [])),
-                                   ("Your 60-day plan: grow", nar.get("plan60_intro", ""), nar.get("schedule60", []))):
+        for title, intro, rows in (("Your 60-day plan, days 1 to 30: fix", nar.get("plan_intro", ""), nar.get("schedule", [])),
+                                   ("Your 60-day plan, days 31 to 60: grow", nar.get("plan60_intro", ""), nar.get("schedule60", []))):
             if not rows:
                 continue
             h(title)
@@ -149,7 +157,8 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
     h("Key numbers", 13)
     c, mo, fm = m["cadence"], m["momentum"], m["format_mix"]
     rows = [("Uploads per week (last 90 days)", c["uploads_per_week"]), ("Longest gap (days)", c["longest_gap_days"]),
-            ("Median views, last 10 uploads", mo["recent_median_views"]), ("Median views, 10 before", mo["previous_median_views"]),
+            (f"Median views so far, last {mo['recent_count']} uploads", mo["recent_median_views"]),
+            (f"Median views so far, {mo['previous_count']} before", mo["previous_median_views"]),
             ("Shorts share of uploads (%)", fm["shorts_share_pct"])]
     if "packaging" in m:
         rows += [("Average click-through rate (%)", m["packaging"]["avg_ctr_pct"]),
@@ -161,7 +170,7 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
         pdf.set_text_color(70)
         pdf.cell(110, 6, _latin(label))
         pdf.set_font("Helvetica", "B", 10)
-        pdf.cell(0, 6, fmt(v), new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(0, 6, _latin(fmt(v)), new_x="LMARGIN", new_y="NEXT")  # no value = a dash the font doesn't have
 
     pdf.ln(6)
     p("This audit is advice based on your data, not a guarantee of growth. "

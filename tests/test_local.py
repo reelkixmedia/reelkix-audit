@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="local_test_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "OLD_DATA_CLEANUP": "true", "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
                    "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
@@ -144,7 +144,8 @@ def test_local_flow():
     r = c.post("/checkout", data={"tier": "website", "ref": b["token"], "email": "owner@nails.com"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/site-setup/"), r.text
     setup = c.get(r.headers["location"])
-    assert setup.status_code == 200 and "Publish my website" in setup.text and "30-day plan" in setup.text
+    assert setup.status_code == 200 and "Publish my website" in setup.text and "30-day plan" not in setup.text
+    assert "1-page plan" in setup.text and "stay on Google" in setup.text and "This is exactly" not in setup.text
     assert db.q1("SELECT price_cents FROM orders WHERE tier='website'")["price_cents"] == 24900
     setup_url = r.headers["location"]
     r = c.post(r.headers["location"], follow_redirects=False, data={
@@ -1242,12 +1243,14 @@ def test_pitch_rewrite_2026_12_11():
     key = emailshots.key_for(b["token"])
     assert key == emailshots.key_for(b["token"]) and len(key) == 20 and b["token"] not in key
     with mock.patch.object(config, "EMAIL_SHOTS", True):
-        pic = dict(b, shot_key=key)
-        assert local.shot_url(pic, 0).endswith(f"/i/{key}.jpg") and local.shot_url(pic, 1).endswith(".gif")
+        now_key = emailshots._key(b)
+        pic = dict(b, shot_key=now_key)
+        assert local.shot_url(pic, 0).endswith(f"/i/{now_key}.jpg") and local.shot_url(pic, 1).endswith(".gif")
+        assert local.shot_url(dict(b, shot_key=key), 0) is None  # a picture of an older version of their page
         assert local.shot_url(pic, 2) is None and local.shot_url(dict(b, shot_key=None), 0) is None
     assert local._tier(dict(b, site_json=None)) == 0
-    assert local._tier(dict(b, site_json=json.dumps({"checks": [{"key": "https", "passed": False}]}))) == 1
-    assert local._tier(dict(b, site_json=json.dumps({"checks": [{"key": "https", "passed": True}]}))) == 2
+    assert local._tier(dict(b, site_json=json.dumps({"checks_v": 2, "checks": [{"key": "https", "passed": False}]}))) == 1
+    assert local._tier(dict(b, site_json=json.dumps({"checks_v": 2, "checks": [{"key": "https", "passed": True}]}))) == 2
 
     # the change box: saved, pushed to Nikko, the visitor sees a confirmation; bots and staff views save nothing
     alerts = len(list(config.OUTBOX_DIR.glob("*alert*")))
@@ -1374,6 +1377,8 @@ def test_upgrade_2026_12_13():
         {"text": "Very professional and honest. Fair price for the repair and they explained everything.",
          "author": "James Ortega", "author_uri": "https://www.google.com/maps/contrib/8", "rating": 5, "when": "a month ago", "lang": "en"},
         {"text": "BEST ROOFERS EVER!!! Call them now!", "author": "Sam", "author_uri": "", "rating": 5, "when": "", "lang": "en"},
+        # a third review naming it: "known for" needs 3 (2026-12-15)
+        {"text": "Honest people, fair price!", "author": "Lena", "author_uri": "", "rating": 5, "when": "", "lang": "en"},
         {"text": "Terrible, never called back about the estimate after two weeks of waiting.", "author": "Pat Lee",
          "author_uri": "", "rating": 1, "when": "", "lang": "en"},
     ]
@@ -1588,8 +1593,8 @@ def test_need_first_2026_12_14():
     assert local.rating_band({"rating": 2.7}) == "low" and local.rating_band({"rating": 4.2}) == "mid"
     assert local.rating_band({"rating": 4.8}) == "top" and local.rating_band({}) is None
     # queue: no website first, then broken sites, then modern; inside, mid / low / top / unknown take turns
-    broken = json.dumps({"checks": [{"key": "https", "passed": False}]})
-    modern = json.dumps({"checks": [{"key": "https", "passed": True}]})
+    broken = json.dumps({"checks_v": 2, "checks": [{"key": "https", "passed": False}]})
+    modern = json.dumps({"checks_v": 2, "checks": [{"key": "https", "passed": True}]})
 
     def row(n, band, site=None, cat="nail salon", top=0):
         return {"n": n, "category": cat, "top_rated": top, "rating_band": band, "site_json": site, "checks_json": "[]"}
@@ -1830,7 +1835,7 @@ def test_seen_plan_for_them_2026_12_14():
          "review_quotes": [
              {"text": "Fair price and they cleaned up everything after the storm at my mom's house.", "rating": 5, "when": "2 months ago"},
              {"text": "Honest quote, fair price, friendly crew.", "rating": 5, "when": "3 months ago"},
-             {"text": "Fixed a leak fast. Friendly guys.", "rating": 5, "when": "5 months ago"},
+             {"text": "Fixed a leak fast, fair price. Friendly guys.", "rating": 5, "when": "5 months ago"},
              {"text": "Had to wait two weeks and they never called back.", "rating": 2, "when": "4 months ago"}]}
     site = {"domain": "summit.test", "services": ["Roof repair"], "socials": {},
             "checks": [{"key": "mobile", "passed": False}, {"key": "call", "passed": False}]}
@@ -1838,7 +1843,7 @@ def test_seen_plan_for_them_2026_12_14():
     ins = [i for i in local.insights(d, ch, "roofing contractor", "Tampa") if i["label"] != "Website"]
     plan = local.seen_plan("trades", ins, b, d, site)
     noticed = dict(plan["noticed"])
-    assert "summit.test was hard to use on a phone and had no tap-to-call button" in noticed["Your old website"]
+    assert "summit.test wasn't set up for phones and had no tap-to-call button" in noticed["Your old website"]
     assert "Hurricane season" in noticed["Your area"] and "Tampa, Florida" in noticed["Your area"]
     assert "fair prices" in noticed["What customers say"] and "not calling back" in noticed["What to watch"]
     assert "We found your Facebook page" in noticed["Social media"]
@@ -1863,6 +1868,91 @@ def test_seen_plan_for_them_2026_12_14():
         assert pdf.count(b"/Type /Page") - pdf.count(b"/Type /Pages") == 1
         assert bizpdf.fits(nm, "1 Main St", pl, "https://reelkix.com/s/x", False)
     print("seen plan for them 2026-12-14 OK")
+
+
+def test_true_texts_2026_12_15():
+    """What we tell website buyers is what they get (fact check 2026-12-15)."""
+    import datetime as dt
+    import re
+    from unittest import mock
+    from creator_audit import app_local, sitepub
+    from creator_audit import seenplan
+    from creator_audit.app import _product, google_stays
+    c = TestClient(app)
+    b = db.q1("SELECT * FROM businesses WHERE paid_at IS NULL AND site_json IS NULL AND stage NOT IN "
+              "('optout','expired','paid') ORDER BY id LIMIT 1")
+    db.update("businesses", b["id"], {"category": "roofing contractor", "preview_json": json.dumps(
+        {"color": "#123456", "about": "Family roofers since the first day."})})
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    # told before they pay: Google's photos and quotes can't move to their own site
+    stock, d = "your site starts with stock photos", local.live_details(b)
+    assert stock in _product("website", b)["description"] and "stay on Google" not in _product("website_pro", b)["description"]
+    redesign = _product("website", {"site_json": "{}"})["description"]
+    assert "Review quotes the preview shows from Google stay on Google." in redesign and stock not in redesign
+    assert "Google" not in _product("website")["description"]
+    # a vet gets no stock photos: not promised at the checkout, on the setup page or by the chat (a dentist does)
+    for cat, typ, yes in (("veterinarian", "veterinary_care", False), ("dentist", "dentist", True)):
+        bh, dh = dict(b, category=cat), dict(d, type=typ, type_label=cat.title())
+        with mock.patch.object(local, "lite_details", return_value=dh):
+            for text in (_product("website", bh)["description"], google_stays(bh, dh)):
+                assert (stock in text) is yes and "stay on Google" in text, (cat, text)
+        sold = {"content_json": json.dumps({"name": "X", "type": typ, "category": cat, "type_label": cat.title()}), "id": 1}
+        assert bool(sitepub.site_content(sold)["photos"]) is yes, cat
+    with mock.patch.object(local, "lite_details", side_effect=OSError("no network")):  # Google down: the sale goes on
+        assert stock not in _product("website", b)["description"]
+    with mock.patch.object(config, "DOMAIN_INCLUDED", False):
+        r = c.post("/checkout", data={"tier": "website_pro", "ref": b["token"], "email": "y@roof.com"}, follow_redirects=False)
+        r = c.post(r.headers["location"], follow_redirects=False, data={
+            "name": "True Roof", "tagline": "Dry.", "blurb": "Roofers.", "services": "Roof repair", "owner_email": "y@roof.com"})
+    assert r.headers.get("location") == "/s/true-roof", r.text[:500]
+    site = db.q1("SELECT * FROM sites WHERE slug='true-roof'")
+    content = sitepub.site_content(site)
+    key = local.stock_key(local.theme_for(json.loads(site["content_json"])["type"])["key"], "roofing contractor", "")
+    assert key and content["photo_source"] == "stock" and len(content["photos"] or []) + bool(content["hero_photo"]) >= 2
+    page = c.get("/s/true-roof").text
+    assert f"/m/_stock/{key}-1.jpg" in page and "#123456" in page and "Family roofers since the first day." in page
+    # the static copy carries the pictures itself
+    db.ex("DELETE FROM sites WHERE content_json IS NULL AND slug='year-test'")  # the bare row of test_plain_terms
+    files = sitepub.build_files()
+    html = files["/s/true-roof/index.html"].decode()
+    assert files[f"/s/true-roof/img/{key}-1.jpg"][:2] == b"\xff\xd8" and f"img/{key}-1.jpg" in html and "/m/_stock/" not in html
+    # the paid year counts from the first day online: a later edit doesn't move it
+    old = db.iso(db.now() - dt.timedelta(days=340))
+    db.ex("UPDATE sites SET year_alert_at=COALESCE(year_alert_at, ?)", (db.iso(),))
+    db.update("sites", site["id"], {"first_live_at": old, "live_at": db.iso(), "year_alert_at": None, "pro_alert_at": None})
+    with mock.patch("creator_audit.emailer.alert") as al:
+        assert sitepub.year_alerts() == 1 and sitepub.year_alerts() == 0
+        end = dt.datetime.fromisoformat(old) + dt.timedelta(days=config.WEBSITE_TERM_DAYS)
+        assert f"{end:%B} {end.day}, {end.year}" in al.call_args.args[1]
+    # done-for-you: one reminder, a business day before the promised day
+    db.ex("UPDATE sites SET pro_alert_at=?", (db.iso(),))
+    db.update("sites", site["id"], {"pro_alert_at": None, "first_live_at": db.iso()})
+    with mock.patch("creator_audit.emailer.alert") as al:
+        assert sitepub.pro_due_alerts() == 0
+        db.update("sites", site["id"], {"first_live_at": db.iso(db.now() - dt.timedelta(days=7))})
+        assert sitepub.pro_due_alerts() == 1 and sitepub.pro_due_alerts() == 0 and "/s/true-roof" in al.call_args.args[0]
+    # their services in the reviews: whole words only
+    said = [{"text": "They checked the entire car. Great space, I spared no words.", "rating": 5}]
+    assert seenplan._services_mentioned(said, "auto", None, {"services": ["Spa", "Car", "Tires"]}) == ["Car"]
+    said = [{"text": "New tires and a brake job.", "rating": 5}, {"text": "Tires again! Good pick-up service.", "rating": 5}]
+    assert seenplan._services_mentioned(said, "auto", None, {"services": ["Pick-up service"]}) == ["Tires", "Pick-up service", "Brakes"]
+    # the site they buy shows the rating, not the reviews
+    d5 = {"phone": "1", "hours": ["Monday: 9 AM"], "rating": 4.5, "reviews": 40}
+    assert "Your opening hours and your Google rating on the page" in app_local.preview_bullets(d5, {})
+    assert "Your Google rating on the page" in app_local.preview_bullets(dict(d5, hours=None), {})
+    for no in (dict(d5, reviews=3), dict(d5, rating=None)):
+        assert not any("Google" in x for x in app_local.preview_bullets(no, {}))
+    # the line about their rating only when the page shows it
+    fails = [{"key": "reviews"}, {"key": "mobile"}]
+    assert len(app_local.whats_new({"d": {"rating": 4.5, "reviews": 9}, "site_fails": fails})) == 2
+    assert len(app_local.whats_new({"d": {"rating": 4.5, "reviews": 3}, "site_fails": fails})) == 1
+    # IP addresses of preview searches go after 30 days, as the privacy page says
+    db.ex("UPDATE lookups SET created_at='2020-01-01T00:00:00+00:00' WHERE id=(SELECT MIN(id) FROM lookups)")
+    n = db.q1("SELECT COUNT(*) n FROM lookups")["n"]
+    assert n, "an earlier test searched"
+    local.expire_and_purge()
+    assert db.q1("SELECT COUNT(*) n FROM lookups")["n"] == n - 1
+    print("true texts 2026-12-15 OK")
 
 
 if __name__ == "__main__":
@@ -1892,4 +1982,5 @@ if __name__ == "__main__":
     print("short first email 2026-12-15 OK")
     test_dead_domains_2026_12_15()
     print("dead domains 2026-12-15 OK")
+    test_true_texts_2026_12_15()
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

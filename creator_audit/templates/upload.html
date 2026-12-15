@@ -2,16 +2,17 @@
 {% block body %}
 <span class="pill">Payment received · {{ order.tier|title }}</span>
 <h1>Upload your channel data</h1>
-<p class="muted">This link works once. It takes about two minutes.</p>
+<p class="muted">This link works once. It takes a few minutes.</p>
 
 <div class="card">
   <h3>Export from YouTube Studio</h3>
   <ol style="padding-left:20px">
-    <li>Open <b>YouTube Studio → Analytics</b> and click <b>Advanced mode</b> (top right).</li>
-    <li>Stay on the <b>Content</b> tab, set the date range to <b>Lifetime</b>, and use the metric picker to add:
+    <li>On a computer, open <b>YouTube Studio</b> and click <b>Insights</b> in the left menu (it used to be called Analytics).
+      Then click <b>Advanced Mode</b> or <b>See more</b> under a report.</li>
+    <li>In the left panel, set <b>Breakdown</b> to <b>Content</b>, set the date under <b>Controls</b> to <b>Lifetime</b>, and under <b>Metrics</b> add:
       <b>Views, Impressions, Impressions click-through rate (%), Average percentage viewed (%), Subscribers gained</b>
       (Average view duration and Watch time are welcome too).</li>
-    <li>Click the <b>Export</b> icon → <b>Comma-separated values (.csv)</b>. Upload the ZIP it downloads, or the “Table data.csv” inside it.</li>
+    <li>At the top, click <b>Export current view</b> and pick <b>Comma-separated values (.csv)</b>. Upload the ZIP it downloads, or the “Table data.csv” inside it.</li>
   </ol>
 </div>
 
@@ -44,6 +45,6 @@
   {% endif %}
 
   <p style="margin-top:20px"><button class="btn">Build my audit</button></p>
-  <p class="muted" style="font-size:13px">Your file is checked right away. It's deleted after your report is built — we keep only the computed metrics.</p>
+  <p class="muted" style="font-size:13px">Your file is checked right away. It's deleted as soon as your report is built, or within {{ cfg.FAILED_UPLOAD_KEEP_DAYS + 1 }} days if we can't build it.</p>
 </form>
 {% endblock %}

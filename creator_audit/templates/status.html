@@ -9,7 +9,7 @@
 Expect the email {% if job.email %}at <b>{{ job.email }}</b> {% endif %}within about 15 minutes. You can close this page — this one refreshes itself.</p>
 {% elif job.status == 'flagged' %}
 <h1>Your audit is getting a human check</h1>
-<p class="muted">Something in your data needs a second look before we send it. You'll get your report by email within one business day.</p>
+<p class="muted">A number in your report didn't pass our check, so a person is looking at it. We'll email you within one business day.</p>
 {% else %}
 <h1>We hit a problem</h1>
 <p class="muted">We couldn't build this audit automatically. We've been alerted and will email you within one business day — or a full refund.</p>

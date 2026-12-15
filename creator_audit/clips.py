@@ -173,6 +173,27 @@ def _short(title: str | None, n: int = 48) -> str:
     return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
 
 
+# The line about their own channel. The PC worker picks which one applies; the words live here, so they go through the
+# wording check like everything else we send. A note that isn't one of these is left out of the email.
+NOTES = {
+    "I made these from the audio": "I made these from the audio of the episode as captioned audiograms. That format works well for "
+                                   "audio-first shows on Shorts, Reels and TikTok, and it's an easy way to get the show in front of new people.",
+    "Your episodes go up on YouTube as audio": "Your episodes go up on YouTube as audio with cover art, so I made these as captioned "
+                                               "audiograms. That format works well for audio-first shows on Shorts, Reels and TikTok.",
+    "I noticed the channel doesn't post Shorts": "I noticed the channel doesn't post Shorts yet. Moments like these travel well on "
+                                                 "Shorts and Reels and bring people back to the full episode.",
+    "I can see you already post Shorts": "I can see you already post Shorts. These are extra ones from the newest episode, in case it "
+                                         "helps to have more ready to go.",
+}
+
+
+def checked_note(lead, note: str | None) -> str | None:
+    """Twitch and Kick leads are stored with 0 Shorts because nobody looked (2026-12-15: at least 10 of 31 do post
+    Shorts), so the "no Shorts yet" line is never for them."""
+    text = next((v for k, v in NOTES.items() if (note or "").startswith(k)), None)
+    return None if text and is_stream(lead) and "doesn't post Shorts" in text else text
+
+
 def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
     clips = json.loads(lead["clips_json"]) if isinstance(lead.get("clips_json"), str) else (lead.get("clips_json") or [])
     titles = "\n".join(f"- \"{c['title'].strip(chr(39) + chr(34))}\"" for c in clips)
@@ -186,6 +207,7 @@ def draft(lead: dict, note: str | None = None) -> tuple[str, str]:
              f"{opener}, so I cut "
              f"{len(clips)} short vertical clips from it. They're yours to post, free:", "", lead["page_url"], "",
              titles, ""]
+    note = checked_note(lead, note)
     if note:
         lines += [note, ""]
     gaming = is_gaming(lead)
@@ -277,10 +299,28 @@ def sent_today() -> int:
                  "AND created_at>=?", (db.iso(start),))["n"]
 
 
+# Pitches for streamers written before checked_note() still carry the "no Shorts yet" line.
+NO_SHORTS_LINE = re.compile(r"I noticed the channel doesn't post Shorts yet\.[^\n]*\n*")
+
+
+def checked_body(lead, body: str) -> str:
+    return NO_SHORTS_LINE.sub("", body) if is_stream(lead) else body
+
+
+def page_ends_soon(lead) -> bool:
+    """The sample page is taken down on page_expires: no email that links to a page that is gone or nearly gone."""
+    exp = db.parse_iso(lead["page_expires"]) if lead["page_expires"] else None
+    return bool(exp) and exp < db.now() + timedelta(days=2)
+
+
 def _send(lead, kind: str, subject: str, body: str) -> bool:
     if emailer.is_dnc(lead["email"]):
         _set(lead["id"], stage="unsubscribed", reason="do-not-contact list")
         return False
+    if page_ends_soon(lead):
+        _set(lead["id"], error="not sent: the sample page is gone or comes down within 2 days")
+        return False
+    body = checked_body(lead, body)
     try:
         emailer.send(kind, lead["email"], subject, to_html(body), body, clip_lead_id=lead["id"],
                      from_addr=config.CLIP_FROM, reply_to=config.CLIP_REPLY_TO or config.SUPPORT_EMAIL or None,
@@ -322,6 +362,9 @@ def send_due(ignore_hours: bool = False) -> dict:
     release_clean_review()
     if not ignore_hours and not in_send_window():
         return {"skipped": "outside send window"}
+    why = emailer.wording_hold(*emailer.COLD_LANES["clips"])
+    if why:
+        return {"skipped": f"waiting for the fact check: {why}"}
     room = config.CLIP_DAILY_LIMIT - sent_today()
     res = {"pitches": 0, "followups": 0, "blocked": 0, "failed": 0}
     if room <= 0:

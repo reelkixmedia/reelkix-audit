@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="audit_test_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "",
                    "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "ADMIN_EMAIL": "owner@example.com",
                    "BASE_URL": "http://testserver", "VIDEO_WORKER_KEY": "vk"})
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from creator_audit import config, db, outreach, pipeline, tasks  # noqa: E402
+from creator_audit import config, db, emailer, outreach, pipeline, tasks  # noqa: E402
 from creator_audit.app import app  # noqa: E402
 from creator_audit.sample import write_sample  # noqa: E402
 
@@ -92,13 +92,15 @@ def test_paid_flow(tier="standard"):
     assert db.q1("SELECT COUNT(*) n FROM followups WHERE job_id=?", (job["id"],))["n"] == 2
     assert any("delivery" in p.name for p in outbox())
     if tier == "premium":
-        assert "30-day plan" in rep.text and "60-day plan" in rep.text and "Week eight" in rep.text
+        assert "days 1 to 30: fix" in rep.text and "days 31 to 60: grow" in rep.text and "Week eight" in rep.text
         assert "Template mode" not in rep.text and "Title and thumbnail fixes" in rep.text
         assert "being made" in rep.text, "report must show the video due date"
         nar = json.loads(a["narrative_json"])
         assert {r["day"] for r in nar["schedule"]} <= set(range(1, 31)) and nar["schedule"][-1]["day"] == 30
         assert min(r["day"] for r in nar["schedule60"]) > 30 and nar["schedule60"][-1]["day"] == 60
-        assert "within 2 days" in [p for p in outbox() if "delivery" in p.name][-1].read_text()
+        mail = [p for p in outbox() if "delivery" in p.name][-1].read_text()
+        assert "within 2 days" in mail and "separate email" in mail
+        assert f"Reply-To: {config.SUPPORT_EMAIL}" in mail, "customers are told to reply: it must reach an inbox"
         assert db.q1("SELECT 1 FROM video_jobs WHERE job_id=? AND kind='walkthrough'", (job["id"],))
         import shutil
         if shutil.which("ffmpeg"):  # real render with silent audio (the voice model isn't needed offline)
@@ -106,9 +108,25 @@ def test_paid_flow(tier="standard"):
             os.environ["VIDEO_TTS"] = "silent"
             assert video.process_due() == 1
             vj = db.q1("SELECT * FROM video_jobs WHERE job_id=?", (job["id"],))
-            assert vj["status"] == "done", vj["error"]
+            # nobody gets a video that a person hasn't watched: held, the owner is told, then released on /admin
+            assert vj["status"] == "review", vj["error"]
             data = db.get_blob(vj["output_path"])
             assert data and data[4:8] == b"ftyp" and len(data) < 15_000_000
+            rep = c.get(f"/r/{job['report_token']}")
+            assert "<video" not in rep.text and "being made" in rep.text
+            assert c.get(f"/v/{vj['id']}.mp4").status_code == 404
+            assert not any("video walkthrough is ready" in p.read_text() for p in outbox() if "delivery" in p.name)
+            assert "ready to check" in [p for p in outbox() if "alert" in p.name][-1].read_text()
+            assert c.get(f"/admin/videos/{vj['id']}.mp4").status_code == 401
+            assert c.get(f"/admin/videos/{vj['id']}.mp4", auth=AUTH).content == data
+            assert f"/admin/videos/{vj['id']}/release" in c.get("/admin", auth=AUTH).text
+            c.post(f"/admin/videos/{vj['id']}/release", data={"again": "1"}, auth=AUTH)
+            assert db.q1("SELECT status FROM video_jobs WHERE id=?", (vj["id"],))["status"] == "pending"
+            db.update("video_jobs", vj["id"], {"status": "review"})
+            assert c.post(f"/admin/videos/{vj['id']}/release").status_code == 401
+            c.post(f"/admin/videos/{vj['id']}/release", auth=AUTH)
+            c.post(f"/admin/videos/{vj['id']}/release", auth=AUTH)  # a double click sends one email
+            assert sum("video walkthrough is ready" in p.read_text() for p in outbox() if "delivery" in p.name) == 1
             rep = c.get(f"/r/{job['report_token']}")
             assert "<video" in rep.text and "being made" not in rep.text
             assert c.get(f"/v/{vj['id']}.mp4").headers["content-type"] == "video/mp4"
@@ -183,7 +201,24 @@ def test_outreach_flow():
 def test_scheduled_tasks():
     db.ex("UPDATE followups SET due_at='2000-01-01T00:00:00+00:00'")
     db.ex("UPDATE outcome_checks SET due_at='2000-01-01T00:00:00+00:00'")
+    c = TestClient(app)
     assert tasks.send_followups() >= 1
+    mail = [p for p in outbox() if "followup" in p.name and "outreach" not in p.name]
+    from email import message_from_bytes
+    m = message_from_bytes(mail[-1].read_bytes())
+    text = " ".join(m.get_payload(0).get_payload(decode=True).decode().split())
+    assert "Your score then was" in text and "side by side" not in text, text
+    assert "$49." in text or "$19.99" in text, "the price of the new audit is in the email"
+    assert m["List-Unsubscribe"] and "/u/" in text
+    # its unsubscribe link really stops the next one
+    tok = re.search(r"/u/([\w-]+)", text)[1]
+    assert "any more of these emails" in c.get(f"/u/{tok}").text
+    count = "SELECT COUNT(*) AS n FROM emails WHERE kind='followup' AND lower(to_email)=lower(?)"
+    n = db.q1(count, (m["To"],))["n"]
+    db.ex("UPDATE followups SET sent_at=NULL")
+    tasks.send_followups()
+    assert n and db.q1(count, (m["To"],))["n"] == n and emailer.is_dnc(m["To"])
+    db.ex("DELETE FROM dnc WHERE lower(email)=lower(?)", (m["To"],))
     assert tasks.run_outcome_checks() >= 1
     assert isinstance(tasks.advice_grades(), list)
     tasks.weekly_summary()
@@ -201,11 +236,100 @@ def test_video_worker_api_and_deletion():
         assert got["script"]
         c.post(f"/api/video-jobs/{got['id']}/done", headers={"X-Worker-Key": "vk"},
                files={"file": ("v.mp4", b"\x00\x00", "video/mp4")})
+        assert db.q1("SELECT status FROM video_jobs WHERE id=?", (got["id"],))["status"] == "review", "held for a person"
     assert c.post("/api/video-jobs/claim", headers={"X-Worker-Key": "nope"}).status_code == 401
     job = db.q1("SELECT * FROM jobs WHERE kind='audit' AND status='done' LIMIT 1")
+    ids = [r["id"] for r in db.q("SELECT id FROM jobs WHERE email=? AND kind='audit'", (job["email"],))]
+    # one more audit of the same customer that never got built: its upload is still stored
+    path = db.put_blob("upload/failed.csv", b"secret")
+    ids.append(db.insert("jobs", {"kind": "audit", "tier": "standard", "email": job["email"], "csv_path": path,
+                                  "channel_url": "https://youtube.com/@x", "channel_title": "Secret Name",
+                                  "status": "failed", "error": "Secret Name broke", "report_token": db.token(),
+                                  "created_at": db.iso()}))
+    assert len(ids) >= 3 and job["channel_id"]
     r = c.post("/delete-my-data", data={"report_link": f"http://testserver/r/{job['report_token']}"})
-    assert "Done" in r.text
+    assert "Done" in r.text and "payment record" in r.text
     assert c.get(f"/r/{job['report_token']}").status_code == 410
+    for i in ids:
+        for t in ("audit_log", "advice", "outcome_checks", "followups", "video_jobs", "emails"):
+            assert not db.q1(f"SELECT 1 AS x FROM {t} WHERE job_id=?", (i,)), (t, i)
+        j = db.q1("SELECT * FROM jobs WHERE id=?", (i,))
+        assert not any(j[k] for k in ("email", "channel_url", "channel_id", "channel_title", "csv_path", "goals_json",
+                                      "error")), dict(j)
+        if j["order_id"]:
+            assert not db.q1("SELECT 1 AS x FROM emails WHERE order_id=?", (j["order_id"],))
+            o = db.q1("SELECT * FROM orders WHERE id=?", (j["order_id"],))
+            assert o["price_cents"] and o["email"], "the payment record stays"
+    assert db.get_blob(path) is None and not db.q("SELECT key FROM blobs WHERE key LIKE 'upload/%' OR key LIKE 'video/%'")
+    assert not db.q1("SELECT 1 AS x FROM deletion_requests WHERE email IS NOT NULL")
+    assert emailer.is_dnc("creator@example.com") and emailer.is_dnc(None, job["channel_id"])
+    db.ex("UPDATE outcome_checks SET due_at='2000-01-01T00:00:00+00:00', done_at=NULL WHERE job_id IN (" +
+          ",".join(str(i) for i in ids) + ")")
+    assert tasks.run_outcome_checks() == 0 or not db.q1(
+        "SELECT 1 AS x FROM outcome_checks WHERE channel_id=?", (job["channel_id"],)), "no more looks at the channel"
+    failed = db.q1("SELECT * FROM jobs WHERE id=?", (ids[-1],))
+    assert failed["status"] == "deleted" and c.get(f"/status/{failed['report_token']}").status_code == 410
+
+
+def test_problem_jobs_2026_12_15():
+    """A paid audit without a report reminds the owner every day; its upload is deleted within 7 days."""
+    import datetime as dt
+    oid = db.insert("orders", {"tier": "standard", "price_cents": 1999, "email": "late@example.com", "status": "paid",
+                               "upload_token": db.token(), "token_used": 1, "created_at": db.iso()})
+    path = db.put_blob("upload/late.csv", b"x")
+    jid = db.insert("jobs", {"kind": "audit", "tier": "standard", "order_id": oid, "email": "late@example.com",
+                             "csv_path": path, "status": "flagged", "report_token": db.token(), "created_at": db.iso()})
+    c = TestClient(app)
+    tok = db.q1("SELECT report_token FROM jobs WHERE id=?", (jid,))["report_token"]
+    assert "number in your report" in c.get(f"/status/{tok}").text
+    assert pipeline.problem_jobs() == {"open": 1, "files_deleted": 0} and db.get_blob(path)
+    assert "without a report" in [p for p in outbox() if "alert" in p.name][-1].read_text()
+    db.update("jobs", jid, {"created_at": db.iso(db.now() - dt.timedelta(days=config.FAILED_UPLOAD_KEEP_DAYS, hours=1))})
+    assert pipeline.problem_jobs() == {"open": 1, "files_deleted": 1} and db.get_blob(path) is None
+    up = db.q1("SELECT upload_token, token_used FROM orders WHERE id=?", (oid,))
+    assert up["token_used"] == 0 and c.get(f"/upload/{up['upload_token']}").status_code == 200, "they can upload again"
+    assert pipeline.problem_jobs() == {"open": 0, "files_deleted": 0}
+
+
+def test_upload_help_2026_12_15():
+    """The upload steps and error messages use the words YouTube Studio shows today."""
+    import io
+    import zipfile
+    from creator_audit import csv_parser
+    c = TestClient(app)
+    tok = db.token()
+    db.insert("orders", {"tier": "standard", "price_cents": 1999, "email": "a@b.co", "upload_token": tok, "created_at": db.iso()})
+    page = c.get(f"/upload/{tok}").text
+    assert "Insights" in page and "Breakdown" in page and "Export current view" in page and "metric picker" not in page
+    cols = "Content,Views,Impressions,Impressions click-through rate (%),Average percentage viewed (%),Subscribers gained\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/workbook.xml", "x")
+    for name, raw, needle in (("x.csv", (cols + "a,1,1,1,1,1\n").encode(), "at least 5 videos"),
+                              ("x.csv", b"Content,Views,Impressions\nabc,1,2\n", "under Metrics"),
+                              ("x.csv", b"a,b\n1,2\n", "open Insights"), ("x.xlsx", buf.getvalue(), "upload the .csv")):
+        try:
+            csv_parser.parse(name, raw)
+            raise AssertionError("should fail")
+        except csv_parser.UploadError as e:
+            assert needle in str(e) and "Advanced mode" not in str(e), str(e)
+
+
+def test_legal_pages_2026_12_15():
+    c = TestClient(app)
+    p = c.get("/audit/privacy").text
+    for who in ("Stripe", "Render", "Neon", "GitHub", "Resend", "Zoho", "Google", "Tavily", "Cloudflare", "Netlify", "ntfy"):
+        assert who in p, who
+    assert "Anthropic" not in p and "never contact" not in p and "within 7 days" in p
+    config.ANTHROPIC_API_KEY = "k"
+    try:
+        assert "Anthropic" in c.get("/audit/privacy").text
+    finally:
+        config.ANTHROPIC_API_KEY = ""
+    t = c.get("/audit/terms").text
+    assert "final, with no refunds" in t and "as soon as you pay" not in t
+    land = c.get("/audit").text
+    assert "Up to 5 problems" in land and "exactly why" not in land
 
 
 def test_creator_contact_finder():
@@ -242,5 +366,8 @@ if __name__ == "__main__":
     test_outreach_flow()
     test_scheduled_tasks()
     test_video_worker_api_and_deletion()
+    test_problem_jobs_2026_12_15()
+    test_upload_help_2026_12_15()
+    test_legal_pages_2026_12_15()
     test_creator_contact_finder()
     print("ALL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

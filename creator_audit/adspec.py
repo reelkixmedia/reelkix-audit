@@ -22,8 +22,9 @@ Render contract (what the video maker gets and must leave behind):
     <job>/plan.json        the plan below, with "file" set on every image (images/0.jpg ...) and the logo
     <job>/images/N.jpg     their product photos, in the plan's order
     <job>/logo.<ext>       their logo, when their site has one
-    <job>/out/ad.mp4       REQUIRED: vertical (taller than wide, 1080x1920 asked), 8-25 s, H.264, under 25 MB
-    <job>/out/ad_square.mp4, ad_wide.mp4    optional extra sizes (delivered after purchase)
+    <job>/out/ad.mp4       REQUIRED: 1080x1920, ADS_SECONDS long (give or take 1 s), H.264, under 25 MB
+    <job>/out/ad_square.mp4, ad_wide.mp4    REQUIRED: 1080x1080 and 1920x1080, same length (delivered after purchase)
+    <job>/out/music.txt    REQUIRED: the track and the licence that allows paid ads (kept with the plan)
     <job>/out/poster.jpg, preview.gif       optional (made from ad.mp4 with ffmpeg when missing)
 Exit code 0 = done. Anything else, or no out/ad.mp4, = failed (tried again on a later pass, 3 tries at most).
 """
@@ -375,6 +376,12 @@ def money(amount: float, currency: str = "USD") -> str:
     return f"{sign}{s}" if sign else f"{s} {currency}"
 
 
+def price_text(product: dict) -> str:
+    """Their price; "From $20" when the product's options cost different amounts."""
+    p = money(product.get("price") or 0, product.get("currency") or "USD")
+    return f"From {p}" if product.get("price_from") else p
+
+
 def _num(v) -> float:
     try:
         return float(v)
@@ -403,7 +410,8 @@ def shopify_product(p: dict, domain: str, currency: str) -> dict | None:
     compare = _num(cheapest.get("compare_at_price"))
     return {"title": (p.get("title") or "").strip(), "short_title": short_title(p.get("title") or ""),
             "handle": p.get("handle") or "", "url": f"https://{domain}/products/{p.get('handle') or ''}",
-            "price": price, "compare_at": compare if compare > price else None, "currency": currency,
+            "price": price, "price_from": max(prices) > price,
+            "compare_at": compare if compare > price else None, "currency": currency,
             "images": images[:8], "words": words_from(p.get("body_html") or "", p.get("title") or ""),
             "product_type": (p.get("product_type") or "")[:60], "updated_at": p.get("updated_at") or ""}
 
@@ -415,6 +423,7 @@ def woo_product(p: dict) -> dict | None:
     pr = p.get("prices") or {}
     unit = 10 ** int(pr.get("currency_minor_unit", 2) or 0)
     price = _num(pr.get("price")) / unit
+    span = pr.get("price_range") or {}
     regular = _num(pr.get("regular_price")) / unit
     images = [{"src": im["src"], "w": None, "h": None} for im in p.get("images") or []
               if str(im.get("src", "")).startswith("https://")]
@@ -422,7 +431,8 @@ def woo_product(p: dict) -> dict | None:
         return None
     name = _html.unescape(p.get("name") or "").strip()
     return {"title": name, "short_title": short_title(name), "handle": p.get("slug") or "",
-            "url": p.get("permalink") or "", "price": price, "compare_at": regular if regular > price else None,
+            "url": p.get("permalink") or "", "price": price,
+            "price_from": _num(span.get("max_amount")) > _num(span.get("min_amount")), "compare_at": regular if regular > price else None,
             "currency": pr.get("currency_code") or "USD", "images": images[:8],
             "words": words_from((p.get("short_description") or "") + (p.get("description") or ""), name),
             "product_type": ", ".join(c.get("name", "") for c in (p.get("categories") or [])[:2])[:60],
@@ -460,7 +470,7 @@ def make_plan(store: dict, product: dict) -> dict:
     words = product.get("words") or []
     cur = product.get("currency") or "USD"
     offer = bool(product.get("compare_at"))
-    price = money(product["price"], cur)
+    price = price_text(product)
     was = money(product["compare_at"], cur) if offer else ""
     mood = next((m for rx, m in MOODS if rx.search(f"{product.get('product_type', '')} {product['title']}")), "modern")
 
@@ -484,18 +494,20 @@ def make_plan(store: dict, product: dict) -> dict:
     return {
         "version": 1, "style": "offer" if offer else "showcase", "seconds": secs,
         "sizes": [{"name": "vertical", "w": 1080, "h": 1920, "file": "ad.mp4", "required": True},
-                  {"name": "square", "w": 1080, "h": 1080, "file": "ad_square.mp4", "required": False},
-                  {"name": "wide", "w": 1920, "h": 1080, "file": "ad_wide.mp4", "required": False}],
+                  {"name": "square", "w": 1080, "h": 1080, "file": "ad_square.mp4", "required": True},
+                  {"name": "wide", "w": 1920, "h": 1080, "file": "ad_wide.mp4", "required": True}],
         "brand": {"name": store["name"], "domain": store["domain"], "logo": store.get("logo"),
                   "color": store.get("color"), "instagram": (store.get("socials") or {}).get("instagram")},
         "product": {k: product.get(k) for k in ("title", "short_title", "url", "price", "compare_at", "currency",
                                                 "words", "product_type")},
         "images": [{"src": im["src"], "w": im.get("w"), "h": im.get("h")} for im in imgs[:6]],
-        "music": {"mood": mood, "note": "licensed or our own track only"},
+        "music": {"mood": mood, "note": "only a track cleared for paid ads; name it and its licence in out/music.txt"},
         "scenes": scenes,
         "rules": ["on-screen words exactly as given (their own words); no other claims",
                   "only their photos for the product; backgrounds and lighting may be added",
-                  "their price as given" + ("; the old price crossed out" if offer else "")],
+                  "their price as given" + (", with 'From' because the product's options differ in price"
+                                            if product.get("price_from") else "")
+                  + ("; the old price crossed out" if offer else "")],
     }
 
 
@@ -695,22 +707,38 @@ def probe(path: Path) -> dict:
             "h": v.get("height") or 0, "audio": any(s.get("codec_type") == "audio" for s in info.get("streams", []))}
 
 
-def check_video(path: Path) -> str | None:
-    """Why this ad.mp4 can't be used, or None if it's fine."""
+SIZES = {"ad": (1080, 1920), "ad_square": (1080, 1080), "ad_wide": (1920, 1080)}  # what a buyer gets
+
+
+def check_video(path: Path, size: tuple[int, int] = SIZES["ad"]) -> str | None:
+    """Why this video can't be used, or None if it's what the emails and the page promise."""
+    n = path.name
     if not path.exists() or path.stat().st_size < 10_000:
-        return "no ad.mp4 (or it is empty)"
+        return f"no {n} (or it is empty)"
     if path.stat().st_size > 25_000_000:
-        return "ad.mp4 is over 25 MB"
+        return f"{n} is over 25 MB"
     info = probe(path)
     if not info:
-        return None  # no ffprobe here: trust the video maker
-    if not info["w"] or not info["h"]:
-        return "ad.mp4 has no video stream"
-    if info["h"] <= info["w"]:
-        return "ad.mp4 is not vertical"
-    if not 8 <= info["seconds"] <= 25:
-        return f"ad.mp4 is {info['seconds']:.1f} s (8-25 s expected)"
+        return f"{n} can't be checked (no ffprobe here)"
+    if (info["w"], info["h"]) != size:
+        return f"{n} is {info['w']}x{info['h']} ({size[0]}x{size[1]} expected)"
+    if abs(info["seconds"] - config.ADS_SECONDS) > 1:
+        return f"{n} is {info['seconds']:.1f} s ({config.ADS_SECONDS} s expected)"
     return None
+
+
+def check_ad(out: Path) -> str | None:
+    """All three sizes, and music we may use in a paid ad: the page sells exactly that."""
+    for name, size in SIZES.items():
+        why = check_video(out / f"{name}.mp4", size)
+        if why:
+            return why
+    return None if music_used(out) else "no music.txt (the track and the licence that allows paid ads)"
+
+
+def music_used(out: Path) -> str:
+    f = out / "music.txt"
+    return f.read_text("utf-8", errors="replace").strip()[:300] if f.exists() else ""
 
 
 def not_released(path: Path) -> str | None:
@@ -800,11 +828,14 @@ def publish(b, out: Path) -> dict[str, bytes]:
         if p.exists() and p.stat().st_size <= 25_000_000:
             files[f"/i/{emailshots.key_for(b['token'], extra)}.mp4"] = p.read_bytes()
     emailshots.deploy(files)
+    plan = json.loads(b["plan_json"] or "{}")
+    plan.setdefault("music", {})["used"] = music_used(out)
     for path, body in files.items():
         db.ex("INSERT INTO shot_files (path, hash, ad_brand_id, created_at) VALUES (?,?,?,?) "
               "ON CONFLICT(path) DO UPDATE SET hash=excluded.hash, ad_brand_id=excluded.ad_brand_id",
               (path, emailshots.file_hash(body, path.rsplit(".", 1)[-1]), b["id"], db.iso()))
     db.update("ad_brands", b["id"], {"video_key": key, "rendered_at": db.iso(), "render_error": None,
+                                     "plan_json": json.dumps(plan),
                                      "stage": "rendered", "updated_at": db.iso()})
     return files
 
@@ -820,11 +851,16 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
         return {"skipped": "Cloudflare secrets missing (the videos are hosted on reelkix.com/i/)"}
     limit = config.ADS_RENDER_PER_PASS if limit is None else limit
     stats = {"rendered": 0, "failed": 0}
+    # plans from before 2026-12-15 don't know whether the price is a "From" price: not made until the store is read again
     rows = db.q("SELECT * FROM ad_brands WHERE stage='planned' AND video_key IS NULL AND render_attempts < 3 "
-                "ORDER BY created_at LIMIT ?", (limit,))
+                "AND product_json LIKE ? ORDER BY created_at LIMIT ?", ('%"price_from"%', limit))
     for b in rows:
-        waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{b['id']}.mp4"   # rendered, waits for its fact check
-        if upload and waiting.exists() and not_released(waiting):
+        # rendered, waits for its fact check: the three videos a buyer gets, plus the music note
+        waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{b['id']}.mp4"
+        keep = {f"{n}.mp4": waiting.with_name(f"{n}_{b['id']}.mp4") for n in SIZES}
+        keep["music.txt"] = waiting.with_name(f"music_{b['id']}.txt")
+        videos = [keep[f"{n}.mp4"] for n in SIZES]
+        if upload and waiting.exists() and any(not_released(v) for v in videos if v.exists()):
             stats["held"] = stats.get("held", 0) + 1
             continue
         if upload and not waiting.exists():  # a dry run (tests) leaves the row as it was
@@ -835,14 +871,17 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
                 job = make_job(b, Path(tmp))
                 out = job / "out"
                 if upload and waiting.exists():            # this exact file has passed: use it, never a new render
-                    shutil.copy(waiting, out / "ad.mp4")
+                    for name, src in keep.items():
+                        if src.exists():
+                            shutil.copy(src, out / name)
                     code, tail = 0, ""
                 else:
                     code, tail = _run_cmd(cmd, job)
-                why = f"video maker exit {code}: {tail}" if code else check_video(out / "ad.mp4")
-                if upload and not why and not_released(out / "ad.mp4"):
+                why = f"video maker exit {code}: {tail}" if code else check_ad(out)
+                if upload and not why and any(not_released(out / f"{n}.mp4") for n in SIZES):
                     waiting.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy(out / "ad.mp4", waiting)
+                    for name, dst in keep.items():
+                        shutil.copy(out / name, dst)
                     db.update("ad_brands", b["id"], {"render_error": "waits for its fact check", "updated_at": db.iso()})
                     stats["held"] = stats.get("held", 0) + 1
                     continue
@@ -851,7 +890,8 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
                 stills(out / "ad.mp4", out)
                 if upload:
                     publish(b, out)
-                    waiting.unlink(missing_ok=True)
+                    for f in keep.values():
+                        f.unlink(missing_ok=True)
                 stats["rendered"] += 1
             except Skip as e:
                 db.update("ad_brands", b["id"], {"render_error": e.why[:300], "updated_at": db.iso()})
@@ -924,15 +964,48 @@ def optout(b, reason: str = "deleted on the ad page") -> None:
         if (email and not emailer.is_dnc(email)) or (channel and not emailer.is_dnc(None, channel)):
             db.ex("INSERT INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
                   (email, channel, reason, db.iso()))
+    take_files_down()
+
+
+def take_files_down() -> int:
+    """Files of deleted and expired previews go offline: one new deployment without them. Where the Cloudflare
+    secrets are missing (the web server) nothing happens here, and the next scheduler pass does it."""
+    from . import emailshots
+    gone = db.q("SELECT s.path FROM shot_files s JOIN ad_brands a ON a.id=s.ad_brand_id "
+                "WHERE a.stage IN ('expired','optout')")
+    if not gone or not (config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID):
+        return 0
+    try:
+        emailshots.deploy({})  # lists live files only
+    except Exception as e:  # noqa: BLE001  (tried again on the next pass)
+        log.warning("ad take-down failed: %s", type(e).__name__)
+        return 0
+    for r in gone:
+        db.ex("DELETE FROM shot_files WHERE path=?", (r["path"],))
+    return len(gone)
+
+
+def remind_requests() -> int:
+    """A store asked for a change and was told it's coming: remind Nikko once, a day later."""
+    rows = db.q("SELECT r.id, a.name FROM ad_requests r JOIN ad_brands a ON a.id=r.brand_id WHERE r.status='new' "
+                "AND r.reminded_at IS NULL AND r.created_at<?", (db.iso(db.now() - timedelta(days=1)),))
+    if rows:
+        emailer.alert("Ad changes still open", "These stores wait for the change they asked for:\n\n"
+                      + "\n".join(r["name"] for r in rows) + f"\n\nAdmin: {config.admin_link('/admin/ads#requests')}",
+                      push=f"{len(rows)} ad change(s) still open", click=config.admin_link("/admin/ads#requests"),
+                      priority="high", tags="pencil2")
+    for r in rows:
+        db.update("ad_requests", r["id"], {"reminded_at": db.iso()})
+    return len(rows)
 
 
 def expire() -> dict:
-    """Previews past their take-down day go offline (their files leave the next deployment)."""
+    """Previews past their take-down day go offline, page and files. Also reminds Nikko of open change requests."""
     rows = db.q("SELECT id FROM ad_brands WHERE expires_at IS NOT NULL AND expires_at<? AND paid_at IS NULL "
                 "AND stage NOT IN ('expired','optout','paid')", (db.iso(),))
     for r in rows:
         db.update("ad_brands", r["id"], {"stage": "expired", "updated_at": db.iso()})
-    return {"expired": len(rows)}
+    return {"expired": len(rows), "files_down": take_files_down(), "reminded": remind_requests()}
 
 
 # ------------------------------------------------------------------ emails (off until ADS_SEND)
@@ -943,13 +1016,14 @@ def ad_email(b, step: int) -> tuple[str, list]:
     from . import local
     p = json.loads(b["product_json"])
     link = config.link(f"/ad/{b['token']}")
-    gif = video_url(b, "gif")
+    gif = video_url(b, "gif")  # only when it was really made
+    gif = gif if gif and db.q1("SELECT 1 AS x FROM shot_files WHERE path=?", (f"/i/{b['video_key']}.gif",)) else None
     sig = ("sig", ["Nikko", f"{config.BRAND} · reelkix.com"])
     subject = f"{local._possessive(b['name'])} new ad"
     if step == 0:
         blocks = [("p", f"Hi {b['name']} team,"),
-                  ("p", f"I made a 15-second ad for your {p['short_title']}, from the photos and words already on "
-                        "your store. Here's a preview:")]
+                  ("p", f"I made a {config.ADS_SECONDS}-second ad for your {p['short_title']}, from the photos and "
+                        "words already on your store." + (" Here's a preview:" if gif else ""))]
         blocks += [("img", gif, f"Ad for {p['short_title']}")] if gif else []
         blocks += [("link", "The full ad:", link, ""),
                    ("p", "It's sized for Reels, TikTok and Shorts. If you'd like 1 or 2 changes first (another "
@@ -957,11 +1031,12 @@ def ad_email(b, step: int) -> tuple[str, list]:
     elif step == 1:
         price = money(config.ADS_PRICE_CENTS / 100) if config.ADS_PRICE_CENTS else ""
         blocks = [("p", "Hi again,"),
-                  ("p", f"Quick follow-up on the ad I made for your {p['short_title']}. Here it is moving:")]
+                  ("p", f"Quick follow-up on the ad I made for your {p['short_title']}."
+                        f"{' Here it is again:' if gif else ''}")]
         blocks += [("img", gif, f"Ad for {p['short_title']}")] if gif else []
         blocks += [("link", "The full ad:", link, "")]
         if price:
-            blocks += [("p", f"It's yours for {price}, one time: the 15-second ad in vertical, square and wide, "
+            blocks += [("p", f"It's yours for {price}, one time: the {config.ADS_SECONDS}-second ad in vertical, square and wide, "
                              "ready to post or run as an ad.")]
         blocks += [("p", "Reply with any change you'd like and I'll make it first."), sig]
     else:

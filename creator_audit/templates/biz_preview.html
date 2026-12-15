@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>{{ d.name }} · your new website (private preview)</title>
+<title>{{ d.name }} · your new website (preview)</title>
 <link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/favicon.svg" type="image/svg+xml">
 {#- 2026-12-11 (Nikko approved Website_Emails_and_Preview_DRAFT_v1): their site first, one buy button, a change box
     before buying, plain answers. No score, no "things to fix", no Reelkix menu. -#}
@@ -60,7 +60,7 @@ details p,details ul{margin:8px 0 2px}
 </style>
 </head>
 <body>
-<div class="pbar"><span>Private preview of a new website for <b>{{ d.name }}</b>, built from {{ 'your current site and Google listing' if site else 'your Google listing' }}</span><span>Not public · only you have this link</span></div>
+<div class="pbar"><span>Preview of a new website for <b>{{ d.name }}</b>, built from {{ 'your current site and Google listing' if site else 'your Google listing' }}</span><span>Hidden from search engines</span></div>
 <main class="wrap">
 <div class="phero">
   <div>
@@ -108,16 +108,16 @@ details p,details ul{margin:8px 0 2px}
   <div class="steps">
     <div class="step"><b>1. Tap "Get my website"</b>Pay {{ price|money }} securely by card, through Stripe.</div>
     <div class="step"><b>2. Pick your web address</b>{% if cfg.DOMAIN_INCLUDED %}A new .com we buy for you, or your current one. It's a short form.{% else %}Point your own web address at it. It's a short form.{% endif %}</div>
-    <div class="step"><b>3. It's live</b>Usually within minutes.{% if cfg.FREE_EDITS %} You get a link to make one round of changes.{% endif %}</div>
+    <div class="step"><b>3. It's live</b>On a reelkix.com link, usually within minutes.{% if cfg.DOMAIN_INCLUDED %} A new .com usually works within a day.{% endif %}{% if cfg.FREE_EDITS %} You get a link to make one round of changes.{% endif %}</div>
   </div>
 </section>
 {% endif %}
 
 <section class="psec">
   <h2>Questions</h2>
-  <details open><summary>Is this real? Who made it?</summary><p>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }} before reaching out, so you can see it before paying anything. You only pay through Stripe, here on reelkix.com, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></details>
+  <details open><summary>Is this real? Who made it?</summary><p>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }}{{ '' if b.source == 'self_serve' else ' before reaching out' }}, so you can see it before paying anything. You pay on Stripe's secure checkout page, opened from this page, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></details>
   <details><summary>Is there really no monthly fee?</summary><p>No monthly fee. You pay once and I keep your site online for a full year{% if cfg.DOMAIN_INCLUDED %}, on your own web address that's yours to keep{% endif %}. Before the year is up I'll email you about the next one; nothing is charged without your OK.</p></details>
-  <details><summary>I'm not good with computers. Is this hard?</summary><p>No. I do the technical part: the web address, putting it online and keeping it there. You check your details on a short form, and that's it. Stuck anywhere? Reply to my email.</p></details>
+  <details><summary>I'm not good with computers. Is this hard?</summary><p>No. I do the technical part: the web address, putting it online and keeping it there. You check your details on a short form.{% if cfg.DOMAIN_INCLUDED %} If you keep the web address you have, there's also a small change to make at the company where you bought it, and I send you the exact steps.{% endif %} Stuck anywhere? Reply to my email.</p></details>
   {% if site %}<details><summary>I already have a website. What happens to it?</summary><p>The new site goes on your current address only when you say so. Until then nothing changes.</p></details>{% endif %}
   <details><summary>Can I change things later?</summary><p>Yes.{% if cfg.FREE_EDITS %} You get one free round of changes after it's live, and{% else %} And{% endif %} you can ask for changes on this preview before you buy.</p></details>
   {% if whats_new or listing_tips %}

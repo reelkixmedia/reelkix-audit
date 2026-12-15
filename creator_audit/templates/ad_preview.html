@@ -101,13 +101,13 @@ details p{margin:8px 0 2px}
 </div>
 <div class="psec">
   <h2>Questions</h2>
-  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Nothing else was added about your product.</p></details>
+  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Only the background, light and music are ours.</p></details>
   <details><summary>Can I use it anywhere?</summary><p>Once it's yours: Instagram, TikTok, YouTube, Facebook, your site, or as a paid ad.</p></details>
   <details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>
 </div>
 <div class="fine">
-  This ad is a sample made from {{ b.domain }}'s public product page. Not affiliated with {{ b.name }}. Hidden from search; taken down {{ take_down }}.<br>
-  <form method="post" action="/ad/{{ b.token }}/delete" style="display:inline">{% if staff %}<input type="hidden" name="staff" value="1">{% endif %}<button class="del">Not interested? Delete this preview</button></form>
+  This ad is a sample made from {{ b.domain }}'s public product page. Not affiliated with {{ b.name }}. Hidden from search{% if not paid %}; taken down {{ take_down }}{% endif %}.<br>
+  {% if not paid %}<form method="post" action="/ad/{{ b.token }}/delete" style="display:inline">{% if staff %}<input type="hidden" name="staff" value="1">{% endif %}<button class="del">Not interested? Delete this preview</button></form>{% endif %}
 </div>
 </div>
 <script>

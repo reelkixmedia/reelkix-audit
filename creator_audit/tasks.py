@@ -7,7 +7,9 @@ import statistics
 import time
 from datetime import timedelta
 
-from . import (adspec, assistant, clips, config, db, domains, emailer, emailshots, local, outreach, replies,
+from markupsafe import escape
+
+from . import (adspec, assistant, clips, config, db, domains, emailer, emailshots, local, outreach, pipeline, replies,
                resend_events, video, youtube, sitepub)
 
 log = logging.getLogger("scheduler")
@@ -18,17 +20,24 @@ def send_followups() -> int:
     n = 0
     for f in db.q("SELECT f.*, j.email, j.channel_title, j.tier FROM followups f JOIN jobs j ON j.id=f.job_id "
                   "WHERE f.sent_at IS NULL AND f.due_at<=?", (db.iso(),)):
-        if not f["email"] or db.q1("SELECT 1 FROM deletion_requests WHERE lower(email)=lower(?)", (f["email"],)):
+        if (not f["email"] or emailer.is_dnc(f["email"])
+                or db.q1("SELECT 1 FROM deletion_requests WHERE lower(email)=lower(?)", (f["email"],))):
             db.update("followups", f["id"], {"sent_at": db.iso()})
             continue
-        link = f"{config.BASE_URL}/audit?tier={f['tier'] if f['tier'] in ('standard', 'premium') else 'standard'}&ref=reaudit{f['job_id']}"
+        tier = "premium" if f["tier"] == "premium" and config.PREMIUM_ENABLED else "standard"
+        cents = config.PRICE_PREMIUM if tier == "premium" else config.PRICE_STANDARD
+        price = f"${cents / 100:,.2f}".removesuffix(".00")
+        link = f"{config.BASE_URL}/audit?tier={tier}&ref=reaudit{f['job_id']}"
         title = f["channel_title"] or "your channel"
-        html = (f"<p>It's been {f['day_offset']} days since your audit of <b>{title}</b>.</p>"
-                f"<p>Run a fresh audit to see what changed since you started on the fixes — your new score is "
-                f"compared side by side with the old one.</p><p><a href='{link}'>Re-audit my channel</a></p>").replace("'", '"')
-        text = f"It's been {f['day_offset']} days since your audit of {title}. Re-audit to see what changed: {link}"
+        a = db.q1("SELECT score FROM audit_log WHERE job_id=? ORDER BY id DESC LIMIT 1", (f["job_id"],))
+        then = f" Your score then was {int(a['score'])} out of 100." if a and a["score"] is not None else ""
+        offer = (f"Want to see where you are now? A new audit is {price}. You upload a fresh export and get a new report "
+                 "with your new score.")
+        html = (f"<p>It's been {f['day_offset']} days since your audit of <b>{escape(title)}</b>.{then}</p>"
+                f'<p>{offer}</p><p><a href="{link}">Get a new audit ({price})</a></p>')
+        text = f"It's been {f['day_offset']} days since your audit of {title}.{then}\n\n{offer}\n\nGet a new audit: {link}"
         try:
-            emailer.send("followup", f["email"], f"{f['day_offset']} days later: see what changed on {title}",
+            emailer.send("followup", f["email"], f"{f['day_offset']} days since your audit of {title}",
                          html, text, job_id=f["job_id"])
             db.update("followups", f["id"], {"sent_at": db.iso()})
             n += 1
@@ -107,7 +116,7 @@ def weekly_summary() -> None:
     lines += ["", "Local businesses (category/city):"]
     for f in local.funnel():
         lines.append("  " + json.dumps(f))
-    sites = db.q1("SELECT COUNT(*) n FROM sites WHERE status='live' AND live_at>=?",
+    sites = db.q1("SELECT COUNT(*) n FROM sites WHERE status='live' AND first_live_at>=?",
                   (db.iso(db.now() - timedelta(days=7)),))["n"]
     lines.append(f"Websites published this week: {sites}")
     text = "\n".join(lines)
@@ -153,17 +162,21 @@ TASKS = [
     ("contact_backfill", timedelta(hours=2), None, None, local.contact_backfill),  # old previews with no email
     ("local_expire", timedelta(days=1), 3, None, local.expire_and_purge),
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
+    ("problem_jobs", timedelta(days=1), 9, None, pipeline.problem_jobs),  # paid audits without a report; old uploads
+    ("site_ratings", timedelta(days=1), 5, None, local.refresh_site_ratings),  # paid sites: today's Google rating
     ("site_publish", timedelta(minutes=15), None, None, sitepub.publish_pending),  # retry static copies of paid sites
     ("domains_pending", timedelta(minutes=15), None, None, domains.finish_pending),  # bought .coms still registering
     ("site_year_alerts", timedelta(days=1), 9, None, sitepub.year_alerts),  # a paid year ends in 30 days
+    ("site_pro_due", timedelta(days=1), 9, None, sitepub.pro_due_alerts),  # done-for-you: due next business day
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
+    ("wording_watch", timedelta(hours=6), None, None, emailer.wording_watch),  # texts nobody fact-checked yet -> alert
     ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert
     ("assistant_reminders", timedelta(minutes=30), None, None, assistant.remind_owners),  # unanswered website messages
     # spec product ads (2026-12-11): find + plan every pass; videos once ADS_RENDER_CMD is set; emails once ADS_SEND
     ("ads_find", timedelta(minutes=50), None, None, adspec.find),
     ("ads_render", timedelta(minutes=15), None, None, adspec.render_pending),
     ("ads_send", timedelta(minutes=15), None, None, adspec.send_due),
-    ("ads_expire", timedelta(days=1), 3, None, adspec.expire),
+    ("ads_expire", timedelta(minutes=50), None, None, adspec.expire),
 ]
 
 

@@ -42,12 +42,15 @@ _FACT_FOR = [("free", "free_estimates"), ("24", "emergency"), ("emergency", "eme
              ("veteran", "veteran"), ("woman", "woman"), ("walk", "walk_ins"), ("since", "since")]
 
 
-def _backed(claim: str, source: str, facts: dict) -> bool:
-    if claim in source:
-        return True
+def _backed(claim: str, text: str, source: str, facts: dict) -> bool:
+    """2026-12-15: the word alone in their text isn't enough ("24 hours notice", "we cannot guarantee"): either they
+    say it clearly about themselves (copywriter._facts) or the whole caption is their own words."""
     if claim.startswith("since"):
-        return facts["since"] == int(claim[-4:])
-    return any(claim.startswith(k) and facts[f] for k, f in _FACT_FOR)
+        return facts["since"] == int(claim[-4:]) or text.lower().strip(" .") in source
+    known = [f for k, f in _FACT_FOR if claim.startswith(k)]
+    if known:
+        return any(facts[f] for f in known) or text.lower().strip(" .") in source
+    return claim.replace("-", " ") in source.replace("-", " ")
 
 
 def _parts(c: dict) -> list[tuple[str, str, bool]]:
@@ -120,7 +123,7 @@ def check(c: dict) -> list[str]:
             probs.append(f"{SPOT[where]} mentions something a {c.get('theme')} business doesn't do: \"{text[:70]}\"")
         if ours:
             for m in PROMISES.finditer(t):
-                if not _backed(m.group(0).lower(), source, facts):
+                if not _backed(m.group(0).lower(), text, source, facts):
                     probs.append(f"{SPOT[where]} says \"{m.group(0)}\", but their own website never says that")
         if where in ("sub", "about", "final", "why", "step") or (where == "faq" and not text.endswith("?")):
             if text and not re.search(r"[.?]$", text):

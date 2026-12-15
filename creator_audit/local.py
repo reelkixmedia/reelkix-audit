@@ -87,7 +87,7 @@ def insights(d: dict, checks: list[dict], category: str, city: str) -> list[dict
             r = d.get("rating")
             out.append({"label": "Rating", "passed": ok,
                         "finding": f"Your rating is {r} stars." if r else "You don't have a star rating yet.",
-                        "fix": "" if ok else "Reply to every review (good and bad), fix what complaints point to, and ask happy customers to leave a review."})
+                        "fix": "" if ok else "Reply to every review (good and bad), fix what complaints point to, and ask every customer to leave a review."})
         elif k == "reviews":
             n = d.get("reviews", 0)
             out.append({"label": "Reviews", "passed": ok,
@@ -241,6 +241,16 @@ def google_photos(b, d: dict) -> list[dict]:
         return []
     return [{"src": f"/m/{b['token']}/photo?n={quote(r['name'], safe='')}&s={_photo_sig(b['token'], r['name'])}",
              "credit": r.get("credit") or []} for r in refs]
+
+
+def preview_pictures(b, d: dict) -> str:
+    """Which pictures this preview shows, for the offer page's Q&A (assistant.sales_knowledge): own | logo | none for a
+    redesign, "listing" (their Google photos while someone looks, else stock), "" when there are no stock photos."""
+    site = json.loads(b["site_json"]) if b["site_json"] else None
+    if site:
+        return "own" if site.get("photos") or site.get("og_image") else "logo" if site.get("logo") else "none"
+    return "listing" if stock_photos(theme_for(d.get("type", ""), b["category"])["key"], b["category"],
+                                     d.get("type_label", "")) else ""
 
 
 def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> dict:
@@ -679,7 +689,7 @@ def preview_context(b, d: dict) -> dict:
         score = round((score + site["score"]) / 2)
     return {"b": b, "d": d, "score": score, "insights": insights(d, checks, b["category"], b["city"]),
             "theme": theme_for(d.get("type", ""), b["category"]), "site": site,
-            "site_fails": sorted([c for c in (site or {}).get("checks", []) if not c["passed"]],
+            "site_fails": sorted(sitecheck.trusted_fails(site),
                                  key=lambda c: -sitecheck.WEIGHTS.get(c["key"], 0))}  # biggest problems first
 
 
@@ -700,6 +710,16 @@ def optout(b, reason: str = "opt-out link") -> None:
     db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
           (b["contact_email"].lower() if b["contact_email"] else None, "place:" + b["place_id"], reason, db.iso()))
     db.update("businesses", b["id"], {"stage": "optout", "updated_at": db.iso()})
+    _empty_previews("id=?", b["id"])
+
+
+def _empty_previews(where: str = "1=1", *args) -> None:
+    """The opt-out page says the preview is deleted: the copy of their website, the changes made for them and the links
+    to their pictures go too (a paid site keeps its own copy in sites). What stays is what keeps us away from them:
+    the place ID, their site's address and the do-not-contact row."""
+    db.ex("UPDATE businesses SET site_json=NULL, site_score=NULL, preview_json=NULL, shot_key=NULL, shots_at=NULL "
+          f"WHERE {where} AND stage='optout' AND paid_at IS NULL AND (site_json IS NOT NULL OR preview_json IS NOT NULL "
+          "OR shot_key IS NOT NULL)", args)
 
 
 def _mark_contacted(b, via: str, extend: bool = True) -> None:
@@ -1009,7 +1029,7 @@ def tip(b, d: dict, ctx: dict, full: bool = True) -> str | None:
     n, r = d.get("reviews") or 0, d.get("rating")
     if site:
         dom = (site.get("domain") or "your site").removeprefix("www.")
-        fails = {c["key"]: c for c in site.get("checks", []) if not c.get("passed")}
+        fails = {c["key"]: c for c in sitecheck.trusted_fails(site)}
         if "reviews" in fails and full and r and n >= 10 and float(r) >= 4.0:
             return (f"your {n:,} Google reviews don't show anywhere on {dom}. Even one line like "
                     f"\"{float(r):.1f} stars from {n:,} reviews\" next to your phone number helps people pick you.")
@@ -1394,9 +1414,10 @@ def _thread(b) -> tuple[str | None, str | None]:
 def shot_url(b, step: int) -> str | None:
     """The picture for this email, once it's live on reelkix.com/i/: a phone screenshot in email 1, the page
     scrolling (GIF) in email 2, none after that (emailshots.py makes them before the send pass)."""
+    from . import emailshots
     key = _col(b, "shot_key")
-    if not key or step > 1 or not config.EMAIL_SHOTS:
-        return None
+    if not key or step > 1 or not config.EMAIL_SHOTS or key != emailshots._key(b):
+        return None  # never a picture of an older version of their page
     return f"{config.BASE_URL}/i/{key}.{'jpg' if step == 0 else 'gif'}"
 
 
@@ -1485,10 +1506,13 @@ def _tier(b) -> int:
     if not raw:
         return 0
     try:
-        fails = {c["key"] for c in json.loads(raw).get("checks", []) if not c.get("passed")}
+        fails = {c["key"] for c in sitecheck.trusted_fails(json.loads(raw))}
     except Exception:  # noqa: BLE001
         return 2
     return 1 if fails & _GAP_KEYS else 2
+
+
+LISTING_FRESH_DAYS = 14  # how long "your listing has no website" is taken from our scan without looking again
 
 
 def send_emails(weekdays_only: bool = False) -> dict:
@@ -1509,8 +1533,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
     visitors = db.q("SELECT * FROM businesses WHERE stage IN ('visited','consult') AND contact_email IS NOT NULL "
                     "AND emails_sent>=1 AND visit_followup_at IS NULL AND paid_at IS NULL AND hold_reason IS NULL "
                     "AND replied_at IS NULL AND id NOT IN (SELECT business_id FROM change_requests) "
-                    "AND first_visit_at<=? ORDER BY first_visit_at",
-                    (db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)),)) \
+                    # the last email says "This is my last email about it": a visit after that one gets no note
+                    "AND emails_sent<=? AND first_visit_at<=? ORDER BY first_visit_at",
+                    (config.LOCAL_MAX_FOLLOWUPS, db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)))) \
         if config.LOCAL_VISITOR_FOLLOWUP else []
     res["visitor"] = 0
     # Preview visitors' one note first (they opened their preview). 2026-12-14 (Nikko): 99 follow-ups brought no
@@ -1554,6 +1579,15 @@ def send_emails(weekdays_only: bool = False) -> dict:
             db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
             res["blocked"] += 1
             continue
+        if kind == "first" and not _col(b, "site_json"):  # this email says "no website on your listing"
+            if full and d.get("website"):  # they have added one since the scan
+                db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
+                res["has_website_now"] = res.get("has_website_now", 0) + 1
+                continue
+            built = db.parse_iso(_col(b, "created_at"))
+            if not full and built and built < db.now() - timedelta(days=LISTING_FRESH_DAYS):
+                res["listing_too_old"] = res.get("listing_too_old", 0) + 1  # waits for a full look at the listing
+                continue
         if full and d.get("rating") is not None:
             if kind == "first" and d["rating"] < config.LOCAL_MIN_RATING:  # built before the 2.5-star floor
                 db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
@@ -1647,6 +1681,9 @@ def send_due(ignore_hours: bool = False) -> dict:
             config.LOCAL_SEND_HOURS = old
     if not config.LOCAL_AUTO_SEND:
         return {"emails": "paused (LOCAL_AUTO_SEND=false)"}
+    why = emailer.wording_hold(*emailer.COLD_LANES["website"])
+    if why:
+        return {"emails": f"waiting for the fact check: {why}"}
     return {"emails": send_emails(weekdays_only=True)}
 
 
@@ -1673,8 +1710,49 @@ def expire_and_purge() -> dict:
                   "AND stage NOT IN ('expired','optout','paid')", (now, now))
     cutoff = db.iso(db.now() - timedelta(days=30))
     cur = db.conn().execute("DELETE FROM businesses WHERE stage='expired' AND updated_at<?", (cutoff,))
+    # preview searches keep the visitor's IP address for the daily limit only (2026-12-15: they were kept for good)
+    if config.OLD_DATA_CLEANUP:
+        db.conn().execute("DELETE FROM lookups WHERE created_at<?", (cutoff,))
     db.conn().commit()
+    if config.OLD_DATA_CLEANUP:
+        _empty_previews()  # opted out with the link in an email (outreach.unsubscribe), or before 2026-12-15
     return {"deleted": cur.rowcount}
+
+
+RATING_MAX_AGE_DAYS = 7  # a paid site shows Google's rating only while we read it this recently
+
+
+def refresh_site_ratings(limit: int = 10) -> dict:
+    """Paid sites show the Google rating and review count: read again once a day (one details call per site, oldest
+    first), so the page never shows the day they bought it all year. When Google can't be read for a week, the site goes
+    without the numbers until it can."""
+    rows = db.q("SELECT s.id, s.content_json, b.place_id, s.live_at FROM sites s JOIN businesses b ON b.id=s.business_id "
+                "WHERE s.status='live' AND s.content_json IS NOT NULL")
+    sites = sorted(((json.loads(r["content_json"]), r) for r in rows), key=lambda x: x[0].get("rating_at") or "")
+    limit = max(limit, len(sites) // (RATING_MAX_AGE_DAYS - 2) + 1)
+    today, out = db.now(), {"read": 0, "changed": 0, "hidden": 0}
+    for c, r in sites:
+        read_at = db.parse_iso(c.get("rating_at") or r["live_at"])
+        if c.get("rating_at") and read_at and today - read_at < timedelta(hours=20):
+            continue
+        d = None
+        if out["read"] < limit and details_left() > config.DETAILS_VISIT_RESERVE:
+            out["read"] += 1
+            d = live_details(r)
+        was = (c.get("rating"), c.get("reviews") or 0)
+        if d:
+            c.update({"rating": d.get("rating"), "reviews": d.get("reviews") or 0, "rating_at": db.iso()})
+        elif was != (None, 0) and read_at and today - read_at > timedelta(days=RATING_MAX_AGE_DAYS):
+            c.update({"rating": None, "reviews": 0})
+            out["hidden"] += 1
+        else:
+            continue
+        changed = was != (c["rating"], c["reviews"])
+        out["changed"] += changed
+        # published_at empty = sitepub.publish_pending puts the new page up on its next pass
+        db.ex("UPDATE sites SET content_json=?" + (", published_at=NULL" if changed else "") + " WHERE id=? AND content_json=?",
+              (json.dumps(c), r["id"], r["content_json"]))  # an owner's edit made meanwhile wins
+    return out
 
 
 # ------------------------------------------------------------------ self-serve preview
@@ -1749,38 +1827,38 @@ def self_serve_build(place_id: str, ip: str) -> str:
 # Nikko: not a month of chores, an overall read of THEIR business: what exposure helps their kind of business and how
 # to go about it. Fixed advice per trade + their own Google facts (fetched live, never stored). No invented numbers.
 _SEEN = {
-    "trades": ("When someone needs this kind of work, they search Google Maps, look at the top few and call. Word of "
+    "trades": ("Many people who need this kind of work search Google Maps, look at the top few and call. Word of "
                "mouth still matters, but now it happens online too.",
-               [("Google Maps decides who gets the call", "Your profile, photos and reviews are what people compare. Keep them complete and fresh."),
+               [("Google Maps is where people compare", "Your profile, photos and reviews are what they see there. Keep them complete and fresh."),
                 ("Neighbors recommend by name", "A free Nextdoor business page and local Facebook groups are where people ask 'who do you use?'. Be there so they can tag you."),
                 ("Proof of work beats slogans", "Photos of finished jobs, before and after, show your quality faster than any words.")]),
-    "food": ("People pick where to eat on their phone, often in the car or on the couch, mostly from photos and the menu.",
-             [("Photos sell the food", "Clear, bright photos of your best dishes on Google Maps do more than any ad."),
+    "food": ("Many people pick where to eat on their phone, from photos and the menu.",
+             [("Photos sell the food", "Add clear, bright photos of your best dishes to Google Maps."),
               ("The menu has to be one tap away", "Put your menu on your website and on Google, with prices if you can."),
-              ("Short videos travel", "A 10-second clip of food being made, posted on Instagram or TikTok, is free reach.")]),
-    "beauty": ("Clients choose a salon by looking at the work first, then the reviews, then how easy it is to book.",
-               [("Your work is your portfolio", "Photograph every great result. Instagram is where clients browse before they book."),
+              ("Short videos travel", "A 10-second clip of food being made costs nothing to post on Instagram or TikTok.")]),
+    "beauty": ("Many clients look at your work first, then your reviews and how easy it is to book.",
+               [("Your work is your portfolio", "Photograph every great result. Many clients browse Instagram before they book."),
                 ("Make booking easy", "Put your booking or call link on Google, your website and your Instagram bio."),
-                ("Reviews that name the stylist", "Ask happy clients to mention who did their hair or nails: it builds trust in your team.")]),
-    "barber": ("Guys pick a barber by the cuts they see and how easy it is to get in.",
+                ("Reviews build trust", "Ask every client for a Google review and reply to each one.")]),
+    "barber": ("Many people pick a barber by the cuts they see and how easy it is to get in.",
                [("Show the cuts", "Post fresh cuts on Instagram and Google Maps every week."),
                 ("Make it easy to get in", "Walk-in times or a booking link on Google, your website and your Instagram bio."),
                 ("Regulars bring regulars", "Ask your regulars for a Google review. A short line from a real client goes a long way.")]),
-    "auto": ("People are nervous about car repairs, so they look for a shop they can trust before they call.",
-             [("Trust is the decision", "Reviews that mention honest prices and good communication matter most. Reply to every one."),
+    "auto": ("Many people are nervous about car repairs, so they look for a shop they can trust before they call.",
+             [("Trust is the decision", "Reviews about honest prices and good communication help people choose you. Reply to every one."),
               ("Say what you fix", "List your main services clearly on Google and your website so searches match you."),
               ("Be easy to reach", "Correct hours and a tap-to-call number, so a stranded driver can reach you fast.")]),
-    "carwash": ("Most customers find you on the way somewhere: Google Maps, hours and price decide it.",
+    "carwash": ("Many customers look for a car wash on the way somewhere, so your spot on Google Maps, your hours and your prices matter.",
                 [("Be on the map with the right hours", "Correct hours (holidays too) so Google shows you as open."),
                  ("Show the shine", "Before and after photos of cars on Google Maps and Instagram."),
                  ("Reward regulars", "Mention any membership or loyalty deal on your website and Google profile.")]),
-    "health": ("Patients compare a few practices on Google before they call, looking for reviews and clear information.",
-               [("Reviews build confidence", "Ask happy patients for a Google review and reply to every one, kindly."),
+    "health": ("Many patients compare a few practices on Google before they call, looking for reviews and clear information.",
+               [("Reviews build confidence", "Ask every patient for a Google review and reply to each one, kindly."),
                 ("Answer the first questions", "Services, new patient steps and hours on your website and Google profile."),
                 ("Look current", "Recent photos of the office and team make you feel familiar before the first visit.")]),
-    "default": ("Most people find a local business on Google Maps, then check the website and reviews before they call.",
+    "default": ("Many people find a local business on Google Maps, then check the website and reviews before they call.",
                 [("Google Maps first", "A complete Google Business Profile with photos and hours is your front door."),
-                 ("Reviews build trust", "Ask happy customers for a Google review and reply to every one."),
+                 ("Reviews build trust", "Ask every customer for a Google review and reply to each one."),
                  ("Be easy to reach", "Your website and phone number one tap away, everywhere you're listed.")]),
 }
 _SEEN_FIX = {  # failed check -> (priority, how to go about it)
@@ -1788,7 +1866,7 @@ _SEEN_FIX = {  # failed check -> (priority, how to go about it)
     "Opening hours": ("Add your hours to Google", "So Google can show you as 'Open now'. Holiday hours too."),
     "Phone number": ("Add your phone number to Google", "So people on a phone can tap to call you."),
     "Photos": (f"Get to {PHOTO_TARGET}+ photos", "Storefront, inside, your work and your team. Add a few new ones every month."),
-    "Reviews": (f"Grow to {REVIEW_TARGET}+ reviews", "Ask every happy customer: a QR code at the counter and a line on receipts."),
+    "Reviews": (f"Grow to {REVIEW_TARGET}+ reviews", "Ask every customer: a QR code at the counter and a line on receipts."),
     "Rating": ("Lift your rating", "Reply to every review, good and bad, and fix what complaints point to."),
     "AI assistants": ("Get named by AI assistants", "They lean on your website, reviews and listings: keep your name, address and phone the same everywhere."),
 }
@@ -1821,7 +1899,7 @@ _PLAN_STEPS = {
     "phone": (1, "Add your main phone number to your Google Business Profile so mobile searchers can tap to call."),
     "photos": (2, f"Upload at least {PHOTO_TARGET} clear photos: storefront, inside, your work and your team."),
     "rating": (3, "Reply to every review from the last 6 months, good and bad. Short, polite and specific."),
-    "reviews": (3, f"Ask every happy customer this week for a Google review (counter QR code + a line on receipts). Goal: {REVIEW_TARGET}+ reviews."),
+    "reviews": (3, f"Ask every customer this week for a Google review (counter QR code + a line on receipts). Goal: {REVIEW_TARGET}+ reviews."),
     "ai": (4, "Make sure your name, address and phone are exactly the same on your website, Google, Facebook and Yelp."),
 }
 _PLAN_ALWAYS = [

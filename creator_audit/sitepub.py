@@ -25,9 +25,16 @@ def site_content(site) -> dict:
     """Premium-template content for a paid site: the owner's confirmed answers win over everything else."""
     from . import copywriter, local
     s = json.loads(site["content_json"])
-    owner = {"tagline": s.get("tagline"), "blurb": s.get("blurb"), "services": s.get("services"), "about": s.get("about")}
+    owner = {"tagline": s.get("tagline"), "blurb": s.get("blurb"), "services": s.get("services"), "about": s.get("about"),
+             "color": s.get("color")}
+    theme = s.get("theme") or local.theme_for(s.get("type", ""))["key"]
+    # no website of their own: the same stock photos as their preview (2026-12-15: the paid site had none). Their
+    # Google photos and reviews can't come along: Google allows showing them live only, never a stored copy (places.py).
+    photos = None if s.get("site") else [f"{config.BASE_URL}{p}" for p in local.stock_photos(
+        theme, s.get("category", ""), s.get("type_label", ""))]
     return copywriter.build(
-        name=s["name"], theme_key=s.get("theme") or local.theme_for(s.get("type", ""))["key"], city=s.get("city", ""),
+        photos=photos or None, photo_source="stock" if photos else None,
+        name=s["name"], theme_key=theme, city=s.get("city", ""),
         state=s.get("state", ""), phone=s.get("phone") or None, email=s.get("email"), address=s.get("address", ""),
         maps_uri=s.get("maps_uri") or None, hours=s.get("hours"), rating=s.get("rating"), reviews=s.get("reviews") or 0,
         site=s.get("site"), owner=owner, type_label=s.get("type_label", ""), category=s.get("category", ""))
@@ -61,9 +68,15 @@ def _image(url: str) -> tuple[bytes, str] | None:
 
 def _localize(c: dict, slug: str, files: dict[str, bytes]) -> dict:
     """Swap remote image URLs for copies served next to the page."""
+    from . import local
+
     def one(url):
         if not url or not url.startswith("http"):
             return url
+        if url.startswith(f"{config.BASE_URL}/m/_stock/"):  # ours: straight from the app's own files
+            name = url.rsplit("/", 1)[1]
+            files[f"/s/{slug}/img/{name}"] = (local.STOCK_DIR / name).read_bytes()
+            return f"img/{name}"
         got = _image(url)
         if not got:
             return None
@@ -140,18 +153,43 @@ def publish_pending() -> dict:
     return publish_safely()
 
 
+def pro_due_alerts() -> int:
+    """Done-for-you promises WEBSITE_PRO_DAYS business days after the owner sent their details: remind Nikko once, one
+    business day before that."""
+    from datetime import timedelta
+    from . import emailer
+    n = 0
+    for s in db.q("SELECT id, slug, first_live_at FROM sites WHERE plan='pro' AND status='live' AND pro_alert_at IS NULL "
+                  "AND first_live_at IS NOT NULL"):
+        day, today, left = db.parse_iso(s["first_live_at"]).date(), db.now().date(), config.WEBSITE_PRO_DAYS
+        while day < today:
+            day += timedelta(days=1)
+            left -= day.weekday() < 5
+        if left > 1:
+            continue
+        emailer.alert(f"Done-for-you website due: /s/{s['slug']}",
+                      f"They sent their details on {s['first_live_at'][:10]} and were promised the finished site within "
+                      f"{config.WEBSITE_PRO_DAYS} business days.\n\nSales: {config.admin_link('/admin/local#sales')}",
+                      push="A done-for-you website is due", click=config.admin_link("/admin/local#sales"), priority="high")
+        db.update("sites", s["id"], {"pro_alert_at": db.iso()})
+        n += 1
+    return n
+
+
 def year_alerts() -> int:
     """Nikko 2026-12-14: the price keeps a site online for a year. 30 days before a site's year is up, tell Nikko
     (once per site) so he can email the owner about the next year. Nothing is charged automatically."""
     from datetime import timedelta
     from . import emailer
     cut = db.iso(db.now() - timedelta(days=max(config.WEBSITE_TERM_DAYS - 30, 0)))
-    rows = db.q("SELECT id, slug, live_at FROM sites WHERE status='live' AND live_at IS NOT NULL AND live_at<=? "
-                "AND year_alert_at IS NULL", (cut,))
+    # counted from the first day online; sites from before that column existed use their order date
+    rows = db.q("SELECT * FROM (SELECT s.id, s.slug, COALESCE(s.first_live_at, o.created_at, s.live_at) AS since "
+                "FROM sites s LEFT JOIN orders o ON o.id=s.order_id WHERE s.status='live' AND s.year_alert_at IS NULL) t "
+                "WHERE since<=?", (cut,))
     for r in rows:
-        end = db.parse_iso(r["live_at"]) + timedelta(days=config.WEBSITE_TERM_DAYS)
+        end = db.parse_iso(r["since"]) + timedelta(days=config.WEBSITE_TERM_DAYS)
         emailer.alert(f"Website year ends {end:%b} {end.day}: /s/{r['slug']}",
-                      f"The site /s/{r['slug']} has been online since {r['live_at'][:10]}. Its paid year ends "
+                      f"The site /s/{r['slug']} has been online since {r['since'][:10]}. Its paid year ends "
                       f"{end:%B} {end.day}, {end.year}. Email the owner about the next year (nothing renews by itself).",
                       push="A website's paid year ends in 30 days")
         db.update("sites", r["id"], {"year_alert_at": db.iso()})
