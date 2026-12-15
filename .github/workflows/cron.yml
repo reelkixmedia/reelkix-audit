@@ -101,11 +101,14 @@ jobs:
           # ZOHO_APP_PASSWORD exists (at most PITCH_ZOHO_DAILY a day, replies read from its inbox); until then Resend as
           # "Nikko at Reelkix <nikko@notify.reelkix.com>" with replies to SUPPORT_EMAIL
           ZOHO_APP_PASSWORD: ${{ secrets.ZOHO_APP_PASSWORD }}
-          PITCH_ZOHO_DAILY: "10"
+          # 2026-12-15 (Nikko: the website engine sends the most; the Recovery Engine, which used up to 35 a day on
+          # this same Zoho mailbox, dropped to almost none): the website share of the mailbox 10 -> 25 a day
+          PITCH_ZOHO_DAILY: "25"
+          OUTREACH_WEBSITE_RESERVE: "50"   # creators can never take the website emails' room (local.website_sends_held)
           # 2026-12-13 (Nikko approved): pitches also go out through Resend as Nikko, ~15 a day, taking turns with Zoho:
           # ~25 website emails a weekday, inside OUTREACH_DAILY_SEND_LIMIT (Resend free plan: 100/day for everything)
           PITCH_RESEND_DAILY: "15"
-          # 2026-12-14 (Nikko: send more): from 12-15 both shares grow 5 a week (35, then 45, then 50 a day at most:
+          # 2026-12-14 (Nikko: send more): from 12-15 both shares grow 5 a week (Zoho starts at its 25 since 12-15; 40, 45, then 50 a day at most:
           # Zoho 25, Resend 25) and drop back to 10 + 15 after a spam mark or 3%+ bounces in a week (local.pitch_caps)
           PITCH_RAMP_FROM: "2026-12-15"
           LOCAL_MIN_RATING: "2.5"   # Nikko 2026-12-14: businesses down to 2.5 stars too; who buys is counted by band
