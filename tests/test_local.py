@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="local_test_")
-os.environ.update({"DATA_DIR": TMP, "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
                    "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
@@ -1695,6 +1695,65 @@ def test_short_first_2026_12_15():
         assert not local.short_first(short)
 
 
+def test_dead_domains_2026_12_15():
+    """Nikko 2026-12-15 ("Yes, add it"): a cold email never goes to a domain that can't receive mail. Both resolvers
+    must agree; DNS trouble never drops anyone; it isn't counted as a bounce. (No network: the answers are faked.)"""
+    from unittest import mock
+    from creator_audit import emailer, mailcheck
+    g, cf = mailcheck.RESOLVERS
+    zone = {("good.test", "MX"): (0, ["10 mx.good.test."]), ("mx.good.test", "A"): (0, ["1.2.3.4"]),
+            ("nomail.test", "MX"): (0, ["0 ."]), ("badmx.test", "MX"): (0, ["5 gone.badmx.test."]),
+            ("webonly.test", "MX"): (0, []), ("webonly.test", "A"): (0, ["1.2.3.4"]),
+            ("slow.test", "MX"): None, ("broken.test", "MX"): (2, [])}
+    ask = lambda r, n, t: zone.get((n, t), (3, []))  # noqa: E731
+    split = lambda r, n, t: ask(r, n, t) if r == g else (0, ["1 mx.good.test."]) if t == "MX" else (0, ["1.2.3.4"])  # noqa: E731
+    with mock.patch.object(mailcheck, "_cache", {}), mock.patch.object(mailcheck, "_ask", side_effect=ask) as asked:
+        want = {"good.test": "ok", "gone.test": "dead", "nomail.test": "dead", "badmx.test": "dead",
+                "webonly.test": "no_mx", "slow.test": "unknown", "broken.test": "unknown", "gmail.com": "ok"}
+        assert {d: mailcheck.status("Info@" + d.upper()) for d in want} == want
+        assert all("@" not in str(c) for c in asked.call_args_list)  # the domain only, never the address
+        n = asked.call_count
+        mailcheck.status("other@good.test"), mailcheck.status("x@gone.test")
+        assert asked.call_count == n  # remembered
+    with mock.patch.object(mailcheck, "_cache", {}), mock.patch.object(mailcheck, "_ask", side_effect=split):
+        assert mailcheck.status("x@gone.test") == "ok"  # one resolver says no, the other finds it
+    on = lambda: (mock.patch.object(mailcheck, "_cache", {}), mock.patch.object(mailcheck, "_ask", side_effect=ask),  # noqa: E731
+                  mock.patch.object(config, "EMAIL_DOMAIN_CHECK", True), mock.patch.object(config, "SMTP_HOST", "smtp.test"))
+    a, b_, c_, d_ = on()
+    ids = []
+    try:
+        with a, b_, c_, d_, mock.patch.object(emailer.smtplib, "SMTP") as smtp:
+            before, health = db.q1("SELECT COUNT(*) n FROM emails")["n"], local._pitch_health()
+            try:
+                emailer.send("outreach", "info@gone.test", "s", "<p>x</p>", "x")
+                raise AssertionError("sent to a dead domain")
+            except emailer.SendBlocked:
+                pass
+            assert not smtp.called and db.q1("SELECT COUNT(*) n FROM emails")["n"] == before
+            assert emailer.is_dnc("info@gone.test")
+            assert not emailer.block_dead_domain("x@slow.test") and not emailer.is_dnc("x@slow.test")
+            # the website send pass drops the business before it spends a send, a pause or a Google call
+            tok = "dead-domain-test"
+            ids.append(db.insert("businesses", {"place_id": tok, "token": tok, "category": "roofing", "city": "Austin, TX",
+                                                "stage": "approved", "contact_email": "hi@badmx.test", "approved_at": db.iso(),
+                                                "emails_sent": 0, "created_at": db.iso(), "updated_at": db.iso()}))
+            me = db.q1("SELECT * FROM businesses WHERE id=?", (ids[0],))
+            with mock.patch.object(local, "queue_order", return_value=[me]), \
+                    mock.patch.object(local, "in_local_send_hours", return_value=True), \
+                    mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10 ** 6), \
+                    mock.patch.object(config, "LOCAL_FOLLOWUP_DAILY", 0), \
+                    mock.patch.object(config, "LOCAL_VISITOR_FOLLOWUP", False), \
+                    mock.patch.object(local, "_email_details", side_effect=AssertionError("no Google call")):
+                res = local.send_emails(weekdays_only=False)
+            assert res["dead_domain"] == 1 and res["sent"] == 0, res
+            assert db.q1("SELECT stage FROM businesses WHERE id=?", (ids[0],))["stage"] == "skipped"
+            assert local._pitch_health()[1:] == health[1:]  # not a bounce
+    finally:
+        for i in ids:
+            db.ex("DELETE FROM businesses WHERE id=?", (i,))
+        db.ex("DELETE FROM dnc WHERE email IN ('info@gone.test','hi@badmx.test')")
+
+
 def test_website_share_2026_12_14():
     """Nikko 2026-12-14 ("Yes, fix it"): creator emails took 60 of the 70 shared sends in one morning pass and no
     website first email went out. Until 11 a.m. Pacific on weekdays, creator and ad emails leave website emails
@@ -1807,4 +1866,6 @@ if __name__ == "__main__":
     print("website share 2026-12-14 OK")
     test_short_first_2026_12_15()
     print("short first email 2026-12-15 OK")
+    test_dead_domains_2026_12_15()
+    print("dead domains 2026-12-15 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

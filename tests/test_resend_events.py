@@ -12,7 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="resend_events_test_")
-os.environ.update({"DATA_DIR": TMP, "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
+os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
                    "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "YOUTUBE_API_KEY": "fake",
                    "GOOGLE_PLACES_API_KEY": "fake", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL"})
 os.environ.pop("RESEND_READ_API_KEY", None)

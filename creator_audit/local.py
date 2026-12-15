@@ -1526,6 +1526,11 @@ def send_emails(weekdays_only: bool = False) -> dict:
             break
         if not in_local_send_hours(b["city"]) or (weekdays_only and local_weekday(b["city"]) >= 5):
             continue  # nationwide: wait for business hours in the business's own time zone
+        if emailer.block_dead_domain(b["contact_email"]):  # would only bounce, and bounces hold the daily sends down
+            if kind == "first":
+                db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
+            res["dead_domain"] = res.get("dead_domain", 0) + 1
+            continue
         if done and config.PITCH_PAUSE_S[1] > 0:  # spaced out: bursts of cold email hurt delivery
             time.sleep(random.uniform(*config.PITCH_PAUSE_S))
             now_b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))  # may have visited, opted out or been emailed meanwhile

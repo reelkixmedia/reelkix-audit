@@ -140,6 +140,16 @@ def _footer_text(kind: str, tok: str) -> str:
     return f"\n\n--\n{config.BRAND}, {config.BUSINESS_ADDRESS}\n"
 
 
+def block_dead_domain(to: str) -> bool:
+    """True when no mail can arrive at this address's domain; it goes on do-not-contact so no engine here tries it."""
+    from . import mailcheck
+    if not mailcheck.dead(to):
+        return False
+    db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+          (to.strip().lower(), None, mailcheck.REASON, db.iso()))
+    return True
+
+
 def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments: list[Path] | None = None,
          prospect_id: int | None = None, job_id: int | None = None, order_id: int | None = None,
          channel_id: str | None = None, clip_lead_id: int | None = None, reply_to: str | None = None,
@@ -153,6 +163,8 @@ def send(kind: str, to: str, subject: str, html: str, text: str, *, attachments:
         raise SendBlocked(f"{to} is on the do-not-contact list")
     if not (smtp or config.SMTP_HOST) and not config.OUTBOX_ALLOWED:
         raise SendBlocked("Email is not set up yet (SMTP_HOST is blank)")
+    if kind in OUTREACH_KINDS and block_dead_domain(to):
+        raise SendBlocked("the address's domain can't receive mail")
     bhash = body_hash(subject, text)
     if kind in OUTREACH_KINDS:
         prior = prior_copy(kind, to, subject, bhash)

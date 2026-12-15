@@ -186,3 +186,28 @@ for r in db.q("SELECT b.token FROM emails e JOIN businesses b ON b.id=e.business
     except Exception as e:  # noqa: BLE001  the type only: the message could hold the link
         codes.append(type(e).__name__)
 print(f"\n== Previews from today's emails, opened as staff: {' '.join(codes) or 'none sent today'}")
+
+# 2026-12-15: the domain check (mailcheck.py) against what really happened, and what it would skip in the queue
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+
+from creator_audit import mailcheck  # noqa: E402
+
+
+def by_domain(title, sql, params=()):
+    rows = db.q(sql, params)
+    with ThreadPoolExecutor(8) as ex:
+        got = list(ex.map(lambda r: mailcheck.status(r["e"]), rows))
+    print(f"\n== {title}: {len(rows)}")
+    for s in ("ok", "no_mx", "dead", "unknown"):
+        hit = [r for r, g in zip(rows, got) if g == s]
+        if hit:
+            print(f"  domain={s} | addresses={len(hit)} | bounced={sum(r['bounced'] or 0 for r in hit)}")
+
+
+B = ("MAX(CASE WHEN lower({c}) IN (SELECT lower(email) FROM dnc WHERE email IS NOT NULL AND (lower(reason) LIKE '%bounce%' "
+     "OR lower(reason) LIKE '%suppressed%')) THEN 1 ELSE 0 END) bounced")
+by_domain("Domain check on every address ever cold-emailed", "SELECT lower(to_email) e, " + B.format(c="to_email") +
+          " FROM emails WHERE kind IN ('outreach','clip_pitch') AND status='sent' GROUP BY lower(to_email)")
+by_domain("Domain check on the first-email queue", "SELECT lower(contact_email) e, " + B.format(c="contact_email") +
+          " FROM businesses WHERE stage='approved' AND emails_sent=0 AND contact_email IS NOT NULL GROUP BY "
+          "lower(contact_email)")

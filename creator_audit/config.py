@@ -295,6 +295,8 @@ PITCH_AB = _b("PITCH_AB", True)
 # price, one link, a yes/no question. Judged by preview visits per business emailed.
 PITCH_SHORT_TEST = _b("PITCH_SHORT_TEST", True)
 PITCH_SHORT_FROM = _s("PITCH_SHORT_FROM", "2026-12-15")
+# 2026-12-15 (Nikko: "Yes, add it"): cold emails skip addresses whose domain can't receive mail (mailcheck.py)
+EMAIL_DOMAIN_CHECK = _b("EMAIL_DOMAIN_CHECK", True)
 MOCK_EXPIRY_DAYS = _i("MOCK_EXPIRY_DAYS", 30)
 DETAILS_CACHE_SECONDS = _i("DETAILS_CACHE_SECONDS", 3600)  # in-memory only; confirm vs Maps terms
 LOCAL_AI_CHECK = _b("LOCAL_AI_CHECK", False)  # ask Claude (web search) whether AI names them; costs per check
