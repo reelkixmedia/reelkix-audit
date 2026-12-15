@@ -1220,7 +1220,7 @@ def test_pitch_rewrite_2026_12_11():
 
     # sender: Resend as Nikko until the Zoho password exists; then Zoho, at most PITCH_ZOHO_DAILY a day
     assert local.pitch_sender() == ("Nikko at Reelkix <nikko@notify.reelkix.com>", None)
-    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"):
+    with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), mock.patch.object(config, "PITCH_RAMP_FROM", "2099-01-01"):  # base shares
         frm, smtp = local.pitch_sender()
         assert frm == "Nikko at Reelkix <nikko@getreelkix.com>" and smtp["via"] == "zoho" and smtp["port"] == 587
         # 2026-12-13: Zoho's share used -> Resend as Nikko; both shares used -> none today
@@ -1686,6 +1686,10 @@ def test_website_share_2026_12_14():
         with mock.patch.object(local, "website_sends_held", return_value=config.OUTREACH_DAILY_SEND_LIMIT), \
                 mock.patch.object(outreach, "_sent_today", return_value=0):
             assert outreach.send_due(ignore_hours=True)["sent"] == 0
+        # 2026-12-14 (Nikko): creator emails are the fewest: none past OUTREACH_CREATOR_DAILY
+        with mock.patch.object(config, "OUTREACH_CREATOR_DAILY", 0), mock.patch.object(local, "website_sends_held", return_value=0):
+            r = outreach.send_due(ignore_hours=True)
+            assert r["sent"] == r["followups"] == 0, r
     finally:
         db.ex("DELETE FROM businesses WHERE id=?", (bid,))
 

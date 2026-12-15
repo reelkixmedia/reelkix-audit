@@ -109,5 +109,11 @@ jobs:
           # Zoho 25, Resend 25) and drop back to 10 + 15 after a spam mark or 3%+ bounces in a week (local.pitch_caps)
           PITCH_RAMP_FROM: "2026-12-15"
           LOCAL_MIN_RATING: "2.5"   # Nikko 2026-12-14: businesses down to 2.5 stars too; who buys is counted by band
-          LOCAL_MIN_REVIEWS: "8"   # new scans skip businesses with fewer Google reviews (barely trading)
+          # 2026-12-14 (Nikko: reach individuals and teams of 2-3 too): 8 -> 3 reviews. Small crews have few reviews.
+          LOCAL_MIN_REVIEWS: "3"   # new scans skip businesses with fewer Google reviews (barely trading)
+          # 2026-12-14 (Nikko): creator emails produce nothing, so they are the fewest emails: creator audits at most
+          # 10 a day, clip pitches at most 5 (was 20); website follow-ups after first emails, at most 5 a day
+          OUTREACH_CREATOR_DAILY: "10"
+          CLIP_DAILY_LIMIT: "5"
+          LOCAL_FOLLOWUP_DAILY: "5"
           EMAIL_SHOTS: "true"

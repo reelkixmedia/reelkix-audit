@@ -308,6 +308,10 @@ def send_due(ignore_hours: bool = False) -> dict:
         return {"skipped": "outside send hours"}
     from .local import website_sends_held
     room = config.OUTREACH_DAILY_SEND_LIMIT - _sent_today() - website_sends_held()  # website emails' share first
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    creators = db.q1("SELECT COUNT(*) n FROM emails WHERE prospect_id IS NOT NULL AND kind IN ('outreach','outreach_followup') "
+                     "AND status IN ('sent','pending') AND created_at>=?", (start,))
+    room = min(room, config.OUTREACH_CREATOR_DAILY - (creators["n"] if creators else 0))  # the fewest emails (2026-12-14)
     res = {"sent": 0, "followups": 0, "blocked": 0, "waiting_on_teaser": 0}
     if room <= 0:
         return res

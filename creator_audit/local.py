@@ -1478,14 +1478,20 @@ def send_emails(weekdays_only: bool = False) -> dict:
                     (db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)),)) \
         if config.LOCAL_VISITOR_FOLLOWUP else []
     res["visitor"] = 0
-    # Warmest first (2026-12-10): with 100+ first emails waiting, a first-emails-first queue filled every pass, so no
-    # follow-up went out after Dec 4 and no preview visitor ever got their note.
+    # Preview visitors' one note first (they opened their preview). 2026-12-14 (Nikko): 99 follow-ups brought no
+    # visits, so first emails now go before follow-ups, and follow-ups are capped at LOCAL_FOLLOWUP_DAILY a day.
     first = queue_order(first)  # most in need first, rating bands in turn (from NEED_FIRST_FROM; top-rated first before)
-    queue = [(b, "visitor") for b in visitors] + [(b, "follow") for b in follow] + [(b, "first") for b in first]
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    fu = db.q("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind='outreach_followup' "
+              "AND status IN ('sent','pending') AND created_at>=?", (start,))
+    follow_left = config.LOCAL_FOLLOWUP_DAILY - (fu[0]["n"] if fu else 0)
+    queue = [(b, "visitor") for b in visitors] + [(b, "first") for b in first] + [(b, "follow") for b in follow]
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:
             break
+        if is_follow and follow_left - res["followups"] <= 0:
+            continue
         done = res["sent"] + res["followups"] + res["visitor"]
         if config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS:
             break
