@@ -947,6 +947,27 @@ def subject_for(name: str, variant: str = "a") -> str:
     return f"I built {name} a website" if variant == "b" else f"{_possessive(name)} new website"
 
 
+def short_first(b) -> bool:
+    """The short plain first email (test from 2026-12-15): business id // 4 odd, so it's apart from the A/B (id % 2)
+    and the price test (id // 2)."""
+    if not config.PITCH_SHORT_TEST or (int(b["id"]) // 4) % 2 != 1:
+        return False
+    try:
+        return db.now() >= db.parse_iso(config.PITCH_SHORT_FROM + "T00:00:00+00:00")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _short_pitch(b, d: dict, ctx: dict, link: str) -> tuple[str, list[tuple]]:
+    """Wording approved by Nikko 2026-12-15. No picture, no price (the preview page and email 2 have both)."""
+    name = d["name"]
+    opener = ("I came across you on Google Maps and made you a new website, to show what it could look like on a phone."
+              if ctx.get("site") else "Your Google listing has no website button, so I made you one.")
+    return f"{name} website", [("p", f"Hi {name} team,"), ("p", opener),
+                                ("link", "Here it is, private to you, nothing to sign up for:", link, ""),
+                                ("p", "Want me to put it live for you?"), ("sig", [SIGN])]
+
+
 def pitch_variant(b) -> str:
     """A/B test of the first email (2026-12-14): "b" = the plain-words version, for odd business ids."""
     return "b" if config.PITCH_AB and int(b["id"]) % 2 == 1 else "a"
@@ -1055,6 +1076,8 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
     link = config.link(f"/b/{b['token']}")
     name = d["name"]
     theme = theme_for(d.get("type", ""), b["category"] or "")["key"]
+    if step == 0 and short_first(b):
+        return _short_pitch(b, d, ctx, link)
     subject = subject or subject_for(name, variant)
     if step == 0:
         with_ = _built_with(d, every_screen=bool(ctx.get("site")))

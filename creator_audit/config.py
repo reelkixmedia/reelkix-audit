@@ -290,6 +290,11 @@ WEBSITE_TERM_DAYS = _i("WEBSITE_TERM_DAYS", 365)  # Nikko 2026-12-14: the one-ti
 # Nikko 2026-12-14: half the first emails (odd business ids) say plainly what the price buys (a year online, your
 # own .com, nothing technical to do, a 1-page plan) under a new subject; the funnel report compares the halves.
 PITCH_AB = _b("PITCH_AB", True)
+# Nikko 2026-12-15 ("Yes do the test"): half the first emails from PITCH_SHORT_FROM (business id // 4 odd, apart from
+# the A/B and price-test halves) are the short plain email top cold emailers use: about 45 words, no picture, no
+# price, one link, a yes/no question. Judged by preview visits per business emailed.
+PITCH_SHORT_TEST = _b("PITCH_SHORT_TEST", True)
+PITCH_SHORT_FROM = _s("PITCH_SHORT_FROM", "2026-12-15")
 MOCK_EXPIRY_DAYS = _i("MOCK_EXPIRY_DAYS", 30)
 DETAILS_CACHE_SECONDS = _i("DETAILS_CACHE_SECONDS", 3600)  # in-memory only; confirm vs Maps terms
 LOCAL_AI_CHECK = _b("LOCAL_AI_CHECK", False)  # ask Claude (web search) whether AI names them; costs per check

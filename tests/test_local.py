@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from creator_audit import config, db, local, tasks  # noqa: E402
+config.PITCH_SHORT_TEST = False  # on only in test_short_first_2026_12_15
 from creator_audit.app import app  # noqa: E402
 
 
@@ -1656,6 +1657,37 @@ def test_price_test_2027_01():
     print("price test 2027-01 OK")
 
 
+def test_short_first_2026_12_15():
+    """Nikko 2026-12-15 ("Yes do the test"): half the first emails (id // 4 odd) are the short plain email: about 45
+    words, no picture, no price, one link, a yes/no question; the other half stay as they are."""
+    from unittest import mock
+    rows = db.q("SELECT * FROM businesses WHERE contact_email IS NOT NULL ORDER BY id")
+    short = next(r for r in rows if (r["id"] // 4) % 2 == 1)
+    long_ = next(r for r in rows if (r["id"] // 4) % 2 == 0)
+    d = {"name": "Rossi Roofing", "rating": 4.8, "reviews": 212, "hours": ["Monday: 7:00 AM - 6:00 PM"],
+         "phone": "(918) 555-0142", "maps_uri": "https://maps.google.com/?cid=9", "type": "roofing_contractor",
+         "photos": 4, "website": None}
+    with mock.patch.object(config, "PITCH_SHORT_TEST", True), mock.patch.object(config, "PITCH_SHORT_FROM", "2000-01-01"):
+        assert local.short_first(short) and not local.short_first(long_)
+        for site in (None, {"domain": "rossiroofing.com", "checks": []}):
+            ctx = dict(local.preview_context(short, d), site=site)
+            subj, html, text = local._business_email(short, d, ctx, 0, {"cents": 5000, "ends": db.now(), "holiday": True},
+                                                     True, "https://x.test/shot.jpg")
+            assert subj == "Rossi Roofing website", subj
+            assert "<img" not in html and "$" not in text and "holiday" not in text.lower()
+            assert html.count("<a ") == 1 and "Want me to put it live for you?" in text and text.endswith("Nikko")
+            assert len(text.split()) <= 60, len(text.split())
+            opener = ("came across you on Google Maps and made you a new website" if site else
+                      "Your Google listing has no website button, so I made you one.")
+            assert opener in text
+        # follow-ups and the other half are unchanged
+        ctx = local.preview_context(short, d)
+        assert "$" in local._business_email(short, d, ctx, 1, None)[2]
+        assert local._business_email(long_, d, local.preview_context(long_, d), 0, None)[0] != "Rossi Roofing website"
+    with mock.patch.object(config, "PITCH_SHORT_FROM", "2099-01-01"):
+        assert not local.short_first(short)
+
+
 def test_website_share_2026_12_14():
     """Nikko 2026-12-14 ("Yes, fix it"): creator emails took 60 of the 70 shared sends in one morning pass and no
     website first email went out. Until 11 a.m. Pacific on weekdays, creator and ad emails leave website emails
@@ -1766,4 +1798,6 @@ if __name__ == "__main__":
     test_seen_plan_for_them_2026_12_14()
     test_website_share_2026_12_14()
     print("website share 2026-12-14 OK")
+    test_short_first_2026_12_15()
+    print("short first email 2026-12-15 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

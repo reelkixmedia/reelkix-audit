@@ -130,11 +130,18 @@ print(f"\n== Website send caps today (Zoho, Resend): {local.pitch_caps()}; last 
       f"{bounces7} hard bounces, {spam7} spam marks")
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
-show("First-email A/B since 2026-12-15 (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
+show("First-email A/B since 2026-12-15, long emails only (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
      "'a' END variant, COUNT(DISTINCT b.id) emailed, COUNT(DISTINCT CASE WHEN b.first_visit_at IS NOT NULL THEN b.id END) "
      "visited, COUNT(DISTINCT CASE WHEN b.replied_at IS NOT NULL THEN b.id END) replied, COUNT(DISTINCT CASE WHEN "
      "b.paid_at IS NOT NULL THEN b.id END) paid FROM emails e JOIN businesses b ON b.id=e.business_id WHERE "
-     "e.kind='outreach' AND e.status='sent' AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+     "e.kind='outreach' AND e.status='sent' AND e.created_at>=? AND (b.id/4)%2=0 GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+# 2026-12-15 (Nikko: "Yes do the test"): short plain first email (id // 4 odd) vs the current one (either A/B half)
+show("Short first-email test since 2026-12-15 (short = plain ~45 words, no picture/price; current = the A/B above)",
+     "SELECT CASE WHEN (b.id/4)%2=1 THEN 'short' ELSE 'current' END arm, COUNT(DISTINCT b.id) emailed, "
+     "COUNT(DISTINCT CASE WHEN b.first_visit_at IS NOT NULL THEN b.id END) visited, COUNT(DISTINCT CASE WHEN "
+     "b.replied_at IS NOT NULL THEN b.id END) replied, COUNT(DISTINCT CASE WHEN b.paid_at IS NOT NULL THEN b.id END) "
+     "paid FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' "
+     "AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
 # 2026-12-14 (Nikko: go down to 2.5 stars "and then keep track of who is actually buying"): every website business
 # ever emailed, by Google rating band (unknown = built before bands and not emailed with full details since)
 # 2026-12-14 (Nikko approved): price test for businesses first emailed from 2027-01-01, $399 vs $299 (the quote is
