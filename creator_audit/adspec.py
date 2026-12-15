@@ -1038,7 +1038,7 @@ def ad_email(b, step: int) -> tuple[str, list]:
         if price:
             blocks += [("p", f"It's yours for {price}, one time: the {config.ADS_SECONDS}-second ad in vertical, square and wide, "
                              "ready to post or run as an ad.")]
-        blocks += [("p", "Reply with any change you'd like and I'll make it first."), sig]
+        blocks += [("p", "Reply with 1 or 2 changes you'd like and I'll make them first."), sig]
     else:
         blocks = [("p", "Hi,"),
                   ("p", f"Last note from me about your {p['short_title']} ad. I'll take the preview down on "

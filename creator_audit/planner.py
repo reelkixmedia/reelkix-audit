@@ -43,8 +43,8 @@ FIX_ACTION = {
                       "Cut it from one of your long videos and point it at the full video."),
     "format_long": ("Lean into long-form", "Go deeper into the topic than a Short can.",
                     "Make it a trailer for one of your long videos."),
-    "content_direction": ("Go back to what works", "Pick the topic from your best performers, not a brand-new experiment.",
-                          "Pick the topic from your best performers, not a brand-new experiment."),
+    "content_direction": ("Go back to what works", "Pick the topic from your most-viewed videos, not a brand-new experiment.",
+                          "Pick the topic from your most-viewed videos, not a brand-new experiment."),
 }
 GOAL_PUSH = {
     "Subscribers": ("Subscriber push", "Make it an episode of a named series and tell viewers to subscribe for the next one.",
@@ -58,7 +58,8 @@ GOAL_PUSH = {
     "Sales of my own product": ("Sales push", "Show your product solving the problem in this video and put the link in the description.",
                                 "Show your product solving the problem and say where to find it. Links in a Short's description or comments can't be clicked."),
 }
-GOAL_WORDS = {"Sales of my own product": "sales of your own product"}
+GOAL_WORDS = {"Sales of my own product": "sales of your own product",
+              "Sponsorship-ready audience": "an audience sponsors want to reach"}
 
 
 def _action_for(problem: dict, metrics: dict) -> tuple[str, str, str]:
@@ -149,9 +150,9 @@ def build(metrics: dict, problems: list[dict], goals: dict | None) -> dict:
 
     # ---- days 31-60: grow
     gtheme, *gaction = GOAL_PUSH.get(goal, GOAL_PUSH["Views"])
-    usual = "Keep this one in your usual format, so you have something to compare with."
+    usual = "Keep this one in the planned format, so you have something to compare with."
     weeks60 = [
-        ("Week five: Start a series", ["Make it an episode of a named series built on your best-performing topic, with the same title style each time."] * 2),
+        ("Week five: Start a series", ["Make it an episode of a named series built on the topic of one of your most-viewed videos, with the same title style each time."] * 2),
         (f"Week six: {gtheme}", gaction),
         ("Week seven: Format experiment", [usual] * 2),
         ("Week eight: Lock in the habit", ["Keep the same posting days as in the last weeks; consistency is the goal now."] * 2),
@@ -160,11 +161,12 @@ def build(metrics: dict, problems: list[dict], goals: dict | None) -> dict:
     for w, (theme, action) in enumerate(weeks60):
         rows = _week(30 + w * 7, slots, theme, action, topics, ti, main)
         if w == 2:  # the experiment week switches format once (day 45 is the check-in, so that slot isn't used)
-            r = next(r for r in rows if r["day"] != 45)
+            free = [r for r in rows if r["day"] != 45]
+            r = next((r for r in free if r["format"] == main), free[0])
             if r["format"] == "short":
-                r["format"], new = "long-form", "Make this one a long video instead of a Short, and compare it with your usual uploads."
+                r["format"], new = "long-form", "Make this one a long video instead of a Short, and compare it with the other uploads of this plan."
             else:
-                r["format"], new = "short", "Make this one a Short instead of a long video, and compare it with your usual uploads."
+                r["format"], new = "short", "Make this one a Short instead of a long video, and compare it with the other uploads of this plan."
             r["idea"] = r["idea"].replace(usual, new)
         plan60 += rows
     plan60 = [r for r in plan60 if r["day"] <= 59 and r["day"] != 45]
@@ -177,10 +179,10 @@ def build(metrics: dict, problems: list[dict], goals: dict | None) -> dict:
     cap_words = CAPACITY_WORDS.get(capacity, "a steady rhythm")
     goal_words = GOAL_WORDS.get(goal, goal.lower())
     return {
-        "plan_intro": (f"Your first month takes one fix a week and ends with a week on the topics that already work for you. "
+        "plan_intro": (f"Your first month takes one fix a week and ends with a week on the topics of your most-viewed videos. "
                        f"Posting rhythm: {cap_words}, aimed at {goal_words}."),
         "schedule": plan30,
-        "plan60_intro": ("Days thirty-one to sixty build on those fixes: a series on your best topic, a push for "
+        "plan60_intro": ("Days thirty-one to sixty build on those fixes: a series on a topic from your most-viewed videos, a push for "
                          f"{goal_words}, one format experiment, and at the end a reminder to run a fresh audit."),
         "schedule60": plan60,
     }

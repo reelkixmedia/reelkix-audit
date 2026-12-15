@@ -49,7 +49,7 @@ video{width:100%;max-width:360px;border-radius:14px;display:block}
 {% elif tier == 'premium' and video_due %}<div class="card"><h3>Your video walkthrough is being made</h3>
 <p class="muted" style="margin:0">Our mascot is recording a walkthrough of this audit and your 60-day plan. A person checks it, then we email you. Expect it by <b>{{ video_due }}</b>. It will also show up right here.</p></div>{% endif %}
 
-{% if nar.problems %}<h2>{% if teaser and nar.problems[0].key.startswith('opportunity_') %}Where to start{% elif teaser %}The biggest problem{% else %}Top problems and fixes{% endif %}</h2>{% endif %}
+{% if nar.problems %}<h2>{% if nar.problems[0].key.startswith('opportunity_') or nar.problems[0].key == 'outliers_not_repeated' %}Where to start{% elif teaser %}The biggest problem{% else %}Top problems and fixes{% endif %}</h2>{% endif %}
 {% for p in nar.problems %}
 <div class="prob">
   <h3>{{ loop.index }}. {{ p.title }}</h3>

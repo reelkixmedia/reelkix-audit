@@ -146,11 +146,54 @@ def test_plan_advice_fits_the_format():
                 week7 = [r for r in data["schedule60"] if r["theme"].startswith("Week seven")]
                 new = [r for r in week7 if "Make this one a" in r["idea"]]
                 assert len(new) == 1, (cap, week7)
+                if cap != "Daily Shorts":  # the stronger format is what gets switched for once
+                    assert (new[0]["format"] == "short") == (rows is STEADY), (cap, new)
+                assert "best perform" not in json.dumps(data) and "already work" not in json.dumps(data)
                 assert ("a Short instead" in new[0]["idea"]) == (new[0]["format"] == "short")
-                assert all("usual format" in r["idea"] for r in week7 if r is not new[0])
+                assert all("planned format" in r["idea"] for r in week7 if r is not new[0])
                 text = data["plan_intro"] + data["plan60_intro"]
                 assert "my own" not in text and "growth" not in text and "costing" not in text
                 assert "a new order" in data["schedule60"][-1]["idea"] and "shows your new score" not in json.dumps(data)
+
+
+def test_young_and_very_busy_channels():
+    """The days before the first video we know are not a gap and don't thin out the weekly number."""
+    m, s, _, probs = measure([(i * 3 + 1, 600, 1000) for i in range(14)])      # first video 40 days ago
+    assert m["cadence"]["longest_gap_days"] == 3 and 2.2 <= m["cadence"]["uploads_per_week"] <= 2.6, m["cadence"]
+    assert not {"long_gap", "low_cadence"} & {p["key"] for p in probs}
+    m, *_ = measure([(i / 4, 600, 1000) for i in range(200)])                  # 4 a day: the newest 200 reach back 50 days
+    assert m["cadence"]["longest_gap_days"] <= 1 and 27 <= m["cadence"]["uploads_per_week"] <= 29, m["cadence"]
+    m, *_ = measure([(1, 600, 10), (200, 600, 10)])                            # an old channel: the gap is real
+    assert m["cadence"]["longest_gap_days"] >= 85 and m["cadence"]["uploads_per_week"] == 0.1, m["cadence"]
+    assert measure([(0, 600, 10)])[0]["cadence"]["uploads_per_week"] == 1.0
+
+
+def test_good_news_is_never_called_a_problem():
+    from creator_audit import video
+    hits = measure([(i * 3, 600, 9000 if i in (5, 20, 33) else 1000) for i in range(60)])
+    assert hits[3][0]["key"] == "outliers_not_repeated"
+    for got, start in ((hits, True), (measure(STEADY), True), (measure(QUIET), False)):
+        data = write("premium", got, {"posting_capacity": "2 videos a week", "goal": "Views"})
+        audit = {"metrics": got[0], "score": got[2], "subscores": got[1], "narrative": data}
+        pipeline._deliver({"tier": "premium", "email": "jo@example.com", "report_token": "t", "id": None, "order_id": None},
+                          audit, None)
+        mail = sorted(config.OUTBOX_DIR.glob("*delivery*"))[-1].read_text()
+        spoken = " ".join(x["text"] for x in video.segments({}, audit))
+        assert ("Where to start: " in mail) == start and ("Biggest issue: " in mail) != start, mail
+        assert ("Point one" in spoken) == start and ("Problem one" in spoken) != start
+        assert ("Here's what to do." in spoken) == start and "holding you back" not in spoken
+        if start:
+            assert "biggest issue" not in data["summary"]
+
+
+def test_a_job_the_server_dropped_is_not_forgotten():
+    oid = db.insert("orders", {"tier": "standard", "price_cents": 1999, "status": "paid", "email": "jo@example.com",
+                               "upload_token": db.token(), "created_at": db.iso()})
+    jid = db.insert("jobs", {"kind": "audit", "tier": "standard", "order_id": oid, "status": "running", "csv_path": "x",
+                             "started_at": db.iso(NOW - timedelta(days=9)), "created_at": db.iso(NOW - timedelta(days=9))})
+    res = pipeline.problem_jobs()
+    j = db.q1("SELECT * FROM jobs WHERE id=?", (jid,))
+    assert j["status"] == "failed" and j["csv_path"] is None and res["open"] >= 1, (dict(j), res)
 
 
 def _prospect(rows, read_days_ago=0.0, old_words=None, **kw):

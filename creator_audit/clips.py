@@ -191,7 +191,7 @@ def checked_note(lead, note: str | None) -> str | None:
     """Twitch and Kick leads are stored with 0 Shorts because nobody looked (2026-12-15: at least 10 of 31 do post
     Shorts), so the "no Shorts yet" line is never for them."""
     text = next((v for k, v in NOTES.items() if (note or "").startswith(k)), None)
-    return None if text and is_stream(lead) and "doesn't post Shorts" in text else text
+    return None if text and is_stream(lead) and "doesn't post Shorts" in (note or "") else text
 
 
 def draft(lead: dict, note: str | None = None) -> tuple[str, str]:

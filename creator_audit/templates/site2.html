@@ -24,7 +24,7 @@
 {% set fd = FONTS.get(c.font_display, (c.font_display|replace(' ', '+') ~ ':wght@400..700', 600, '-.03em', '100%')) %}{% set ds = fd[4] if fd|length > 4 else 1 %}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ fd[0] }}{% if c.font_display != 'Instrument Serif' %}&family=Instrument+Serif:ital@0;1{% endif %}&family={{ c.font_body|replace(' ', '+') }}:wght@400..700&display=swap">
-{% if not mock %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": c.seo.type, "name": c.name, "telephone": c.phone, "address": c.address, "url": "", "image": c.hero_photo, "aggregateRating": ({"@type": "AggregateRating", "ratingValue": c.rating, "reviewCount": c.reviews} if c.rating and c.reviews else none), "sameAs": c.socials.values()|list}|tojson }}</script>{% endif %}
+{% if not mock %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": c.seo.type, "name": c.name, "telephone": c.phone, "address": c.address, "url": "", "image": none if c.photo_source == 'stock' else c.hero_photo, "aggregateRating": ({"@type": "AggregateRating", "ratingValue": c.rating, "reviewCount": c.reviews} if c.rating and c.reviews else none), "sameAs": c.socials.values()|list}|tojson }}</script>{% endif %}
 <style>
 :root{--accent:{{ c.accent }};--accent-ink:{{ c.accent_ink }};--deep:{{ c.deep }};--soft:{{ c.soft }};
 --ink:#0d0f13;--ink-2:#41464f;--ink-3:#6b7079;--line:#e6e4df;--line-2:#d8d5ce;--paper:#faf9f6;--card:#fff;--radius:22px;
@@ -250,6 +250,8 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 </head>
 <body>
 {% macro icon(name, cls="ico") %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.icons[name] }}"/></svg>{% endmacro %}
+{# what a picture shows: theirs = their name; ours (stock) = nothing, it isn't a photo of them #}
+{% set pic_alt = '' if c.photo_source == 'stock' else c.name %}
 {# the last words of a heading in the italic serif: same words, a designer's emphasis #}
 {% macro em(text, n=2) %}{% set w = text.split(' ') %}{% set k = n if w|length > n + 1 else 1 %}{% if w|length > 1 %}{{ w[:-k]|join(' ') }} <em>{{ w[-k:]|join(' ') }}</em>{% else %}<em>{{ text }}</em>{% endif %}{% endmacro %}
 {% macro credit(i) %}{% if c.photo_source == 'google' %}{% set cr = c.photo_credits[i] if c.photo_credits|length > i else [] %}<span class="credit">Photo{% if cr %}: {% for a in cr %}{% if a.uri %}<a href="{{ a.uri }}" target="_blank" rel="noopener">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <span translate="no">Google Maps</span></span>{% elif c.photo_source == 'stock' and mock %}<span class="credit">Sample photo</span>{% endif %}{% endmacro %}
@@ -262,14 +264,14 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="#">{% if c.logo %}<img src="{{ c.logo }}" alt="{{ c.name }}" onerror="this.insertAdjacentHTML('afterend','<span class=&quot;mono&quot; aria-hidden=&quot;true&quot;>{{ initials }}</span>');this.remove()">{% else %}<span class="mono" aria-hidden="true">{{ initials }}</span>{% endif %}<span>{{ c.name }}</span></a>
-  <nav class="nav" aria-label="Main"><a href="#services">Services</a><a href="#about">About</a>{% if c.rating %}<a href="#reviews">Reviews</a>{% endif %}<a href="#visit">Visit</a>
+  <nav class="nav" aria-label="Main"><a href="#services">Services</a><a href="#about">About</a>{% if c.rating and c.reviews >= 5 %}<a href="#reviews">{{ 'Reviews' if c.quotes else 'Google rating' }}</a>{% endif %}<a href="#visit">Visit</a>
   <a class="btn btn-primary" href="{{ c.primary.href }}">{{ c.primary.label }}</a></nav>
 </div></header>
 
 <main>
 <section class="hero{% if not c.hero_photo %} noimg{% endif %}{% if mock %} under-concept{% endif %}" id="hero">
   <div class="hero-bg" aria-hidden="true"><span class="mesh m1"></span><span class="mesh m2"></span><span class="lines"></span>{{ icon(c.icon, "ico ghost") }}</div>
-  {% if c.hero_photo %}<div class="hero-photo"><img src="{{ c.hero_photo }}" alt="{{ c.name }}" fetchpriority="high" onerror="document.getElementById('hero').classList.add('noimg');this.parentNode.remove()">{{ credit(0) }}</div>{% endif %}
+  {% if c.hero_photo %}<div class="hero-photo"><img src="{{ c.hero_photo }}" alt="{{ pic_alt }}" fetchpriority="high" onerror="document.getElementById('hero').classList.add('noimg');this.parentNode.remove()">{{ credit(0) }}</div>{% endif %}
   <div class="hero-shade"></div><div class="grain"></div>
   <div class="wrap hero-in">
     <div class="hero-copy">
@@ -303,7 +305,7 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 </div></section>
 
 <section class="sec" id="about"><div class="wrap {{ 'split' if c.photos|length > 1 else 'solo' }}">
-  {% if c.photos|length > 1 %}<div class="frame reveal"><div class="photo"><img src="{{ c.photos[1] }}" alt="{{ c.name }}" loading="lazy" onerror="this.closest('.frame').remove()">{{ credit(1) }}</div></div>{% endif %}
+  {% if c.photos|length > 1 %}<div class="frame reveal"><div class="photo"><img src="{{ c.photos[1] }}" alt="{{ pic_alt }}" loading="lazy" onerror="this.closest('.frame').remove()">{{ credit(1) }}</div></div>{% endif %}
   <div class="about-copy reveal"><span class="eyebrow">About us</span><h2>{{ em("Who we are.", 1) }}</h2>
   <p class="lead">{{ c.about }}</p>
   {% if c.about_note %}<p class="pull">{{ c.about_note }}</p>{% endif %}
@@ -317,11 +319,11 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 
 {% if c.photos|length >= 5 %}<section class="sec" style="padding-top:0"><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>{{ em("Take a look.", 1) }}</h2>{% if c.photo_source == 'google' and c.maps_uri %}<p><a href="{{ c.maps_uri }}" target="_blank" rel="noopener">See every photo on <span translate="no">Google Maps</span></a></p>{% endif %}</div>
-  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ c.name }} photo {{ loop.index }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(loop.index0 + 2) }}</figure>{% endfor %}</div>
+  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ pic_alt ~ ' photo ' ~ loop.index if pic_alt else '' }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(loop.index0 + 2) }}</figure>{% endfor %}</div>
 </div></section>{% endif %}
 
 {% if c.rating and c.reviews >= 5 %}<section class="sec" id="reviews" style="padding-top:0"><div class="wrap rev{% if not c.quotes %} solo-score{% endif %}">
-  <div class="score-card reveal"><div class="grain"></div><span class="eyebrow">Reviews</span><span class="score">{{ '%.1f'|format(c.rating) }}</span>
+  <div class="score-card reveal"><div class="grain"></div><span class="eyebrow">{{ 'Reviews' if c.quotes else 'Google rating' }}</span><span class="score">{{ '%.1f'|format(c.rating) }}</span>
     <div>{{ stars(c.rating) }}<p style="margin-top:8px">from {{ '{:,}'.format(c.reviews) }} Google reviews</p></div>
     {% if c.maps_uri %}<a class="btn btn-light" href="{{ c.maps_uri }}" target="_blank" rel="noopener">Read the reviews on Google {{ arrow() }}</a>{% endif %}</div>
   {% if c.quotes %}<div class="quotes">{% for q in c.quotes %}<figure class="q reveal">{{ stars(q.rating) }}<blockquote>“{{ q.text }}”</blockquote>

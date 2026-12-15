@@ -121,8 +121,10 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
          "Yes, we offer emergency service. Leave your number and we'll call you back.")
         if "Emergency service" in trust else ask, link=call_link, lead=True)
     lic = [x.lower() for x in ("Licensed", "Insured") if x in trust]
-    add("licensed", _kw("license", "licensed", "insured", "insurance", "bonded", "certified", "certification"),
-        f"Yes, we're {' and '.join(lic)}." if lic else ask, lead=not lic)
+    # says which of the two their site states: never a "yes" to "are you bonded?" or "do you take my insurance?"
+    add("licensed", _kw("license", "licensed", "insured"),
+        f"Our website says we're {' and '.join(lic)}. For anything else, please ask the team{call}." if lic else ask,
+        lead=not lic)
     add("warranty", _kw("warranty", "guarantee", "guaranteed"),
         f"Yes, our work is guaranteed. Ask us for the details{call}." if "Work guaranteed" in trust else ask,
         lead=True)
@@ -242,7 +244,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         topics.append({"id": tid, "kw": _kw(*kw), "a": answer, "lead": lead, "link": link, "form": form})
 
     add("stop", ["not interested", "no thanks", "unsubscribe", "stop emailing", "dont email", "remove me", "leave me"],
-        "No problem. Tap \"Delete this preview\" at the bottom of this page and we won't email you again.",
+        "No problem. Tap \"Delete this preview\" at the bottom of this page and we won't email you about this website again.",
         link=["Delete this preview", f"/optout/{b['token']}"])
     add("refund", ["refund", "money back", "return", "dont like", "not happy", "unhappy", "satisfied", "final",
                    "guarantee", "risk"],
@@ -251,7 +253,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     # Nikko 2026-12-14: the price is a year online; the web address is theirs. The next year's price isn't set yet,
     # so that part still goes to a person.
     add("renew", ["renew", "renewal", "second year", "next year", "after the first year", "after a year", "yearly",
-                  "annual", "every year", "stay online", "how long online", "one year", "expire"],
+                  "annual", "every year", "stay online", "how long online", "one year"],
         "Your site stays online for a full year from the day it goes live, web address included. Before the year is "
         "up, I'll email you about keeping it online for another year. Nothing is charged without your OK. "
         f"For the second-year price, {person[0].lower() + person[1:]}", lead=True)
@@ -295,10 +297,10 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     add("seo", ["google", "seo", "rank", "ranking", "search", "first page", "traffic", "more customer", "more call",
                 "lead", "found"],
         "We can't promise a ranking (nobody honest can), but the site covers the basics Google and customers look "
-        "for: your name, services, hours, reviews, a tap-to-call button and directions. Put its link on your Google "
+        "for: your name, services, hours, Google rating, a tap-to-call button and directions. Put its link on your Google "
         "Business Profile so customers find it.")
     add("mobile", ["mobile", "iphone", "android", "on my phone", "on phone", "responsive", "tablet", "cell"],
-        "It's built for phones first, with a tap-to-call button on every screen.")
+        "It's built for phones first, and your phone number is a tap-to-call button.")
     add("online", ["book online", "booking", "appointment", "online order", "ordering", "shop", "store", "sell",
                    "ecommerce", "e commerce", "cart", "take payment", "accept payment"],
         "This site is built to bring you calls and visits: tap-to-call, hours, directions and your services. It "
@@ -312,7 +314,9 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     add("who", ["who are you", "reelkix", "legit", "scam", "real", "trust", "company", "why me", "how did you find"],
         "Reelkix builds websites for local businesses. Your business details here come from Google Maps. This preview "
         "is free and hidden from search engines, and nothing is charged unless you choose to buy.")
-    add("preview", ["expire", "take down", "deadline", "still be here", "how long is", "keep the preview"],
+    add("preview", ["expire", "take down", "deadline", "still be here", "how long is", "keep the preview",
+                    "preview stay", "the preview stay", "this preview stay", "preview be up", "the preview be", "preview last",
+                    "the preview last", "this preview last"],
         (f"This preview comes down {expires}." if expires else "This preview stays up for a few weeks.")
         + (f" The {p} price runs until {offer_until}." if off > 0 and offer_until else ""))
     add("person", ["talk", "person", "human", "someone", "call", "call me", "speak", "contact", "reach", "email you",

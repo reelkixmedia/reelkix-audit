@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from creator_audit import assistant, config, copycheck, copywriter, db, local, outreach, sitepub, tasks  # noqa: E402
+from creator_audit import assistant, config, copycheck, copywriter, db, local, sitecheck, sitepub, tasks  # noqa: E402
 from creator_audit.app import app  # noqa: E402
 from creator_audit.report import env  # noqa: E402
 
@@ -64,6 +64,96 @@ def test_words_inside_other_words_are_not_services():
     assert "Repairs" in found("general contractor", "No job too small: repairs and more. No obligation.")
 
 
+def test_whole_phrases_for_look_alike_services():
+    for cat, text, name in (("hair salon", "Haircuts, color and lash extensions.", "Extensions"),
+                            ("flooring contractor", "We remove your old carpet and install new hardwood.", "Carpet"),
+                            ("fence contractor", "We also install vinyl siding.", "Vinyl fences"),
+                            ("moving company", "We sell boxes and packing supplies.", "Packing")):
+        assert name not in found(cat, text), (text, found(cat, text))
+    for cat, text, name in (("hair salon", "Tape-in extensions.", "Extensions"), ("flooring contractor", "Carpet installation.", "Carpet"),
+                            ("fence contractor", "Vinyl fencing.", "Vinyl fences"), ("moving company", "Packing and unpacking.", "Packing")):
+        assert name in found(cat, text), (text, found(cat, text))
+
+
+def test_google_says_what_they_are():
+    """Google's own name for a business picks its page and its trade line; our search word only when Google says nothing
+    useful (2026-12-15: a barber shop and a Spanish restaurant got the beauty page, a paint store "Local painters.")."""
+    def page(scan, label, place_type=""):
+        key = local.theme_for(place_type, scan, label)["key"]
+        c = copywriter.build(name="Blue Fox", theme_key=key, category=scan, type_label=label, city="Tampa")
+        assert c["theme"] == key and copycheck.check(c) == [], (scan, label, key, c["theme"])
+        # without the label (the emails) the page is never another trade's
+        return key, c["subtrade"], c["sub"]
+    assert page("barber shop", "Barber shop", "barber_shop")[0] == "barber" == local.theme_for("barber_shop", "hair salon")["key"]
+    assert page("restaurant", "Spanish restaurant", "spanish_restaurant")[0] == "food" == local.theme_for("spanish_restaurant")["key"]
+    for scan, label, t in (("painter", "Paint store", ""), ("moving company", "Self-storage facility", "storage"),
+                           ("locksmith", "Hardware store", "hardware_store"), ("appliance repair", "Appliance store", ""),
+                           ("pool hall", "Pool hall", ""), ("plumbing supply store", "Plumbing supply store", ""),
+                           ("garage door repair", "Garage door supplier", ""), ("auto repair", "Used car dealer", "car_dealer"),
+                           ("auto repair", "Towing service", ""), ("auto parts store", "Auto parts store", ""),
+                           ("auto insurance agency", "Auto insurance agency", ""), ("retirement home", "Retirement home", ""),
+                           ("student housing center", "Student housing center", ""), ("car wash", "Gas station", "gas_station"),
+                           ("painter", "Store", "store"), ("moving company", "Truck rental agency", ""), ("hair salon", "Beauty school", "")):
+        assert page(scan, label, t) == ("default", None, "A local business."), (scan, label, page(scan, label, t))
+    assert page("hair salon", "Nail salon", "nail_salon")[:2] == ("beauty", None)
+    assert page("pressure washing service", "Car detailing service") == ("carwash", None, "A local business.")
+    assert page("painter", "Contractor")[1] == page("painter", "")[1] == "paint"  # nothing useful from Google: our word
+    assert page("painter", "General contractor") == ("trades", None, "A local company. Call for a quote.")
+    assert "Your health, in local hands." not in {build("dentist", label="Veterinarian", city=x)["headline"] for x in "abcdefgh"}
+    # every trade we search keeps its page, also under Google's usual name for it
+    for scan, label, key, sub in (
+            ("nail salon", "Nail salon", "beauty", None), ("hair salon", "Hair salon", "beauty", "hair"),
+            ("auto repair", "Auto repair shop", "auto", None), ("restaurant", "Restaurant", "food", None),
+            ("bakery", "Bakery", "food", None), ("plumber", "Plumber", "trades", "plumb"),
+            ("electrician", "Electrician", "trades", "electric"), ("roofing contractor", "Roofing contractor", "trades", "roof"),
+            ("painter", "Painter", "trades", "paint"), ("locksmith", "Locksmith", "trades", "lock"),
+            ("landscaping", "Landscaper", "trades", "landscap"), ("cleaning service", "House cleaning service", "trades", "clean"),
+            ("hvac contractor", "HVAC contractor", "trades", "hvac"), ("car wash", "Car wash", "carwash", None),
+            ("food truck", "Food truck", "food", "truck"), ("pest control", "Pest control service", "trades", "pest"),
+            ("garage door repair", "", "trades", "garage"), ("tree service", "Tree service", "trades", "tree"),
+            ("fence contractor", "Fence contractor", "trades", "fence"), ("concrete contractor", "Concrete contractor", "trades", "concrete"),
+            ("flooring contractor", "Flooring contractor", "trades", "floor"), ("remodeling contractor", "Kitchen remodeler", "trades", "remodel"),
+            ("pool service", "Pool cleaning service", "trades", "pool"), ("moving company", "Moving company", "trades", "moving"),
+            ("pressure washing service", "Pressure washing service", "trades", "pressure"),
+            ("junk removal", "Junk removal service", "trades", "junk"), ("appliance repair", "Appliance repair service", "trades", "appliance"),
+            ("handyman", "Handyman/Handywoman/Handyperson", "trades", "handyman"),
+            ("carpet cleaning", "Carpet cleaning service", "trades", "carpet")):
+        assert page(scan, "")[:2] == page(scan, label)[:2] == (key, sub), (scan, label, page(scan, ""), page(scan, label))
+
+
+def test_pictures_are_credited_to_the_right_person():
+    b = _business("photo")
+    c = TestClient(app)
+    name = "places/ChIJpreviewwordingphoto/photos/p0"
+    src = f"/m/{b['token']}/photo?n={name}&s={local._photo_sig(b['token'], name)}"
+    with mock.patch("creator_audit.places.FakePlaces.photo_uri", side_effect=local.places.PlacesError("busy")):
+        assert c.get(src, follow_redirects=False).status_code == 404  # never our stock photo under their name
+    # our stock photo isn't a picture of the business: no name on it, and not in the details search engines read
+    def page(mock_, source, **kw):
+        x = build("plumber", phone="(813) 555-0100", rating=4.6, reviews=40, photos=[f"/{i}.jpg" for i in range(6)],
+                  photo_source=source, **kw)
+        return env.get_template("site2.html").render(c=x, mock=mock_, preview_link=None, assist=None)
+    paid = page(False, "stock")
+    assert 'alt="Blue Fox' not in paid and paid.count('alt=""') == 6 and '"image": null' in paid
+    theirs = page(False, None)
+    assert theirs.count('alt="Blue Fox') == 6 and '"image": "/0.jpg"' in theirs
+    # only the rating is shown: it is called that
+    assert ">Google rating</a>" in paid and ">Reviews<" not in paid
+    q = [{"rating": 5, "text": "They fixed our leak and explained every step.", "author": "Ann Lee", "lang": "en"}]
+    assert ">Reviews</a>" in page(True, "stock", review_quotes=q)
+
+
+def test_site_check_texts():
+    html = "<html><head><title>Smith</title></head><body><p>Leave a review. Call us. 2012</p></body></html>"
+    c = {x["key"]: x for x in sitecheck._checks(sitecheck._parse("https://a.test/", html), "https://a.test/", 1, 1, [], html, "Tampa FL")}
+    text = " ".join(x["finding"] for x in c.values())
+    for gone in ("scares", "most visitors have to", "32%", "random text", "97%", "show up in local", "no preview picture",
+                 "can't tell", "10 seconds", "shows reviews", "looks current"):
+        assert gone not in text, gone
+    assert c["reviews"]["passed"] and c["reviews"]["finding"] == "" and c["fresh"]["passed"] and c["fresh"]["finding"] == ""
+    assert "Tampa" in c["local"]["finding"] and "some phone visitors" in c["call"]["finding"]
+
+
 def test_sample_list_says_so():
     for cat in ("nail salon", "restaurant", "auto repair", "pest control", "moving company", "pool service", "general contractor",
                 "electrician", "roofing contractor", "barber shop", "dentist", "remodeling contractor", "appliance repair"):
@@ -100,9 +190,14 @@ def test_facts_only_from_clear_words_about_themselves():
                  "Our technician has been ASE certified since 2009.", "At this address since 2011.", "BBB member since 2009.",
                  "Free consultation.", "Hassle-free quotes.", "We sell licensed products.", "We are not licensed for gas work.",
                  "Always hire a licensed and insured roofer.", "Are you licensed and insured?", "Support family-owned businesses.",
-                 "Emergency lights and brakes."):
+                 "Emergency lights and brakes.", "Online booking is available 24/7, so pick the time that suits you.",
+                 # a year that isn't the year they started
+                 "We have been offering lash extensions since 2019.", "We have been roofing homes since 1998.",
+                 "We have been serving breakfast since 2020.", "Our second shop has been serving Brandon since 2018.",
+                 "The building, established in 1905, is listed."):
         assert not any(f(text).values()), (text, f(text))
-    for text, key, val in (("We have been roofing homes since 1998.", "since", 1998), ("Established 1987.", "since", 1987),
+    for text, key, val in (("We have been in business since 1998.", "since", 1998), ("Established 1987.", "since", 1987),
+                           ("We've been serving Tampa since 2004.", "since", 2004), ("Our plumbers are on call 24/7.", "emergency", True),
                            ("Family-owned and operated since 1975.", "since", 1975), ("Serving St. Petersburg since 2009.", "since", 2009),
                            ("24/7 emergency service.", "emergency", True), ("24-hour plumbing.", "emergency", True),
                            ("Satisfaction guaranteed.", "warranty", True), ("We guarantee our work.", "warranty", True),
@@ -124,12 +219,28 @@ def test_known_for_needs_three_clear_reviews():
     assert not themes("Friendly staff.", "Very friendly crew.")  # two are not enough
     assert not themes("Not the fastest crew, and not quick to call back.", "It was not a fast job.", "Never quick service.")
     assert not themes("Family-friendly place.", "Kid friendly.", "Pet friendly patio.")
+    assert not themes("Eco-friendly products.", "Vegan friendly menu.", "Friendly staff.", "User-friendly website.")
+    assert not themes("I thoroughly enjoyed it.", "Thoroughly enjoyed my visit.", "Careful crew.")
+    assert not themes("My polish chipped quickly.", "It chipped in no time.", "Quick service.")
+    assert themes("They came out quickly.", "Fixed it very promptly.", "Fast service.") == {"quick service": 3}
+    assert themes("Very thorough.", "Careful crew.", "Thoroughly cleaned it.") == {"careful work": 3}
     assert not themes("Asked for the money upfront.", "Paid upfront.", "Upfront payment.")
     assert themes("Friendly staff.", "So friendly and kind.", "Polite, quick.") == {"friendly service": 3}
     assert themes("Delicious pizza.", "Tasty wings.", "Great food.", pack="food") == {"good food": 3}
     q = [{"rating": 5, "text": t, "author": "Ann", "lang": "en"} for t in ("Fair price.", "Great prices!", "Very fair pricing.")]
     c = build("roofing contractor", review_quotes=q)
     assert c["headline"].endswith("known for fair prices.") and c["why"][0]["text"] == "3 Google reviews say so."
+
+
+def _pick(data: dict, text: str):
+    """The topic the page's own script picks (templates/_assist.html best()), in Python."""
+    n = assistant.norm(text)
+    pad, words, top, score = f" {n} ", set(n.split()), None, 0
+    for t in data["topics"]:
+        s = sum(((2 if f" {k} " in pad else 0) if " " in k else (1 if k in words else 0)) for k in t["kw"])
+        if s > score:
+            top, score = t, s
+    return top["id"] if top else None
 
 
 def test_chat_says_only_what_the_page_backs():
@@ -140,6 +251,13 @@ def test_chat_says_only_what_the_page_backs():
         build("plumber", "Drain cleaning, leak repairs and water heaters. In business since 1998."), mode="preview")["topics"]}
     assert a["services"].startswith("We offer Leak repairs") and "svc0" in a and "in business since 1998" in a["story"]
     assert "serving the area" not in a["story"]
+    # "licensed" says what their site says; it's no answer to other questions
+    kb = assistant.knowledge(build("plumber", "We are fully licensed.", phone="(813) 555-0100"), mode="live")
+    lic = next(t for t in kb["topics"] if t["id"] == "licensed")["a"]
+    assert lic.startswith("Our website says we're licensed. For anything else, please ask the team") and "insured" not in lic
+    assert _pick(kb, "are you licensed") == _pick(kb, "are you insured") == "licensed"
+    for q in ("are you bonded", "are your technicians certified", "do you work with my insurance"):
+        assert _pick(kb, q) != "licensed", q
 
 
 def _place(n: str, **kw) -> dict:
@@ -175,11 +293,18 @@ def test_offer_page_and_qa():
     assert "On a reelkix.com link, usually within minutes" in page and "small change to make at the company" in page
     assert "yours goes here" not in mock_page
     free = c.get("/website-preview").text
-    assert "score out of 100" not in free and "only keep the Google place ID" not in free and "IP address" in free
+    assert "score out of 100" not in free and "only keep the Google place ID" not in free
+    assert "IP address are stored for the daily limit" in free and "30 days" not in free  # OLD_DATA_CLEANUP is off
     # the Q&A
     def qa(x, redesign, pictures):
         kb = assistant.sales_knowledge(x, name="Blue Fox", price=24900, full_price=29900, offer_until=None, pro_price=74900,
-                                       expires=None, redesign=redesign, staff=False, pictures=pictures)
+                                       expires="Thursday, January 14", redesign=redesign, staff=False, pictures=pictures)
+        # the preview's last day, not the paid year
+        for q in ("When does this preview expire?", "How long does the preview stay online?", "How long will the preview be up?",
+                  "How long does this preview last?"):
+            assert _pick(kb, q) == "preview", (q, _pick(kb, q))
+        assert _pick(kb, "When does the offer expire?") in ("preview", "price") and _pick(kb, "what about renewal next year") == "renew"
+        assert _pick(kb, "what is the price") == "price" and _pick(kb, "can you change the preview") == "changes"
         return {t["id"]: t["a"] for t in kb["topics"]}
     assert local.preview_pictures(b, _place("offer")) == "own" and local.preview_pictures(mine, _place("selfserve")) == "listing"
     assert local.preview_pictures(dict(b, site_json=json.dumps({"logo": "x"})), {}) == "logo"
@@ -192,6 +317,8 @@ def test_offer_page_and_qa():
     assert "once we have your photos and access to your Google profile" in a["pro"] and "once we have your photos" in a["fast"]
     assert "starts with stock photos" in n["included"] and "stock photos" not in a["included"]
     assert "private" not in a["who"] and "found your business" not in a["who"]
+    assert "Google rating" in a["seo"] and "reviews" not in a["seo"] and "on every screen" not in a["mobile"]
+    assert "we won't email you about this website again" in a["stop"]
     assert not any("—" in x for x in [*a.values(), *n.values()])
 
 
@@ -199,8 +326,10 @@ def test_opt_out_empties_the_website_copy():
     c = TestClient(app)
     b = _business("optout", SITE)
     db.update("businesses", b["id"], {"preview_json": json.dumps({"tagline": "Hi."}), "shot_key": "abc", "shots_at": db.iso()})
-    page = c.post(f"/optout/{b['token']}").text
-    assert "deleted the preview" in page
+    ask, page = c.get(f"/optout/{b['token']}").text, c.post(f"/optout/{b['token']}").text
+    assert "deleted the preview" in page and "stopped our emails about this website" in page
+    for p in (ask, page):  # another Reelkix program has its own list: promise only what this one does
+        assert "hear from us" not in p and "mailing" not in p and "contact us again" not in p
     r = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
     assert r["stage"] == "optout" and r["site_json"] is None and r["preview_json"] is None and r["shot_key"] is None
     assert r["site_url"] and db.q1("SELECT 1 AS x FROM dnc WHERE email='optout@shop.test'")  # what keeps us away stays

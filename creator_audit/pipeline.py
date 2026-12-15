@@ -154,10 +154,12 @@ def _deliver(job: dict, audit: dict, pdf_path: Path | None) -> None:
     h, body, path = UPSELL["premium" if job["tier"] == "standard" and not config.PREMIUM_ENABLED else job["tier"]]
     up = path if path.startswith("http") else config.BASE_URL + path
     title = audit["metrics"]["channel"].get("title") or "your channel"
-    first = audit["narrative"]["problems"][0]["title"] if audit["narrative"]["problems"] else ""
+    top = (audit["narrative"]["problems"] or [None])[0]
+    first = "" if not top else (f"Biggest issue: {top['title']}." if scoring.is_problem(top) else
+                                f"Where to start: {top['title'].removeprefix('Room to grow: ')}.")
     html = (f"<p>Your {config.PRODUCT_NAME} for <b>{title}</b> is ready.</p>"
             f"<p style='font-size:28px;margin:8px 0'><b>{audit['score']}</b>/100</p>"
-            f"<p>Biggest issue: {first}.</p>"
+            + (f"<p>{first}</p>" if first else "") +
             f"<p><a href='{link}' style='display:inline-block;background:#1e5ac8;color:#fff;padding:12px 20px;"
             f"border-radius:8px;text-decoration:none'>Open your report</a></p>"
             f"<p>The PDF is attached too.</p>"
@@ -165,7 +167,7 @@ def _deliver(job: dict, audit: dict, pdf_path: Path | None) -> None:
                f"a separate email within {config.VIDEO_PROMISE_DAYS} days. A person checks it first.</p>" if job["tier"] == "premium" else "")
             + f"<p><b>{h}</b><br>{body} <a href='{up}'>See how</a></p>")
     text = (f"Your {config.PRODUCT_NAME} for {title} is ready.\nScore: {audit['score']}/100\n"
-            f"Biggest issue: {first}\n\nOpen your report: {link}\n\n"
+            f"{first}\n\nOpen your report: {link}\n\n"
             + (f"Your video walkthrough follows in a separate email within {config.VIDEO_PROMISE_DAYS} days. A person "
                f"checks it first.\n\n" if job["tier"] == "premium" else "")
             + f"{h}\n{body} {up}")
@@ -191,6 +193,9 @@ def _end(job: dict, fields: dict) -> None:
 def problem_jobs() -> dict:
     """Once a day. A failed or flagged audit that someone paid for: remind the admin until the customer has a report or
     a refund, and delete its uploaded file within 7 days (the upload link then works again)."""
+    # the server stopped halfway: nobody picks such a job up again by itself, so it counts as failed
+    db.ex("UPDATE jobs SET status='failed', error='stopped halfway' WHERE kind='audit' AND status='running' AND started_at<?",
+          (db.iso(db.now() - timedelta(hours=1)),))
     rows = db.q("SELECT j.*, o.status AS pay FROM jobs j JOIN orders o ON o.id=j.order_id "
                 "WHERE j.kind='audit' AND j.status IN ('failed','flagged') AND j.csv_path IS NOT NULL")
     old = db.iso(db.now() - timedelta(days=config.FAILED_UPLOAD_KEEP_DAYS))

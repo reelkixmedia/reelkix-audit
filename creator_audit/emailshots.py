@@ -65,8 +65,9 @@ def key_for(token: str, version: str = "") -> str:
 
 # Bumped when the preview design changes, so businesses not emailed yet get pictures of the new design (2026-12-13:
 # photo hero, less filler; v3 2026-12-14: full-bleed editorial redesign; v4 2026-12-15: fact-checked wording, a sample
-# service list says it's a sample). Older keys stay valid for emails already sent.
-DESIGN = "v4"
+# service list says it's a sample; v5 same day: the right page for barbers, Spanish restaurants, stores and dealers).
+# Older keys stay valid for emails already sent.
+DESIGN = "v5"
 
 
 def _key(b) -> str:

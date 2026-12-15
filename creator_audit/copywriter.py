@@ -617,7 +617,7 @@ SERVICE_WORDS = {
             "blowouts", "blow outs", "blow dry", "hair blowout", "updo", "hair styling", "cut and style"),
         "Treatments": (
             "keratin", "hair treatment", "smoothing treatment", "conditioning treatment", "deep conditioning"),
-        "Extensions": ("hair extension", "tape in extensions", "extensions"),
+        "Extensions": ("hair extension", "tape in extension", "sew in extension", "hand tied extension"),
         "Bridal & events": ("bridal", "wedding hair", "special occasion hair"),
     },
     "truck": {
@@ -656,7 +656,7 @@ SERVICE_WORDS = {
             "new fence", "custom fence", "install fences"),
         "Fence repair": ("fence repair", "fencing repair", "repair fences", "repair your fence"),
         "Gates": ("gates", "driveway gate", "automatic gate", "gate installation", "gate repair"),
-        "Vinyl fences": ("vinyl",),
+        "Vinyl fences": ("vinyl fence", "vinyl fencing", "vinyl privacy", "wood and vinyl", "vinyl and wood"),
         "Wood fences": ("wood fence", "wood fencing", "wooden fence", "cedar fence"),
         "Privacy fences": ("privacy fence", "privacy fencing"),
         "Chain link": ("chain link",),
@@ -674,7 +674,9 @@ SERVICE_WORDS = {
         "Laminate": ("laminate",),
         "Vinyl plank": ("vinyl plank", "vinyl flooring", "luxury vinyl", "lvp"),
         "Tile": ("tile",),
-        "Carpet": ("carpet", "carpeting"),
+        "Carpet": (
+            "carpet installation", "carpet installer", "carpet install", "install carpet", "installing carpet", "new carpet",
+            "carpet flooring", "hardwood and carpet", "laminate and carpet", "vinyl and carpet", "tile and carpet"),
         "Refinishing": ("refinish", "refinishing", "floor sanding"),
     },
     "remodel": {
@@ -710,7 +712,9 @@ SERVICE_WORDS = {
             "long distance move", "long distance moving", "long distance mover", "local and long distance",
             "interstate move", "interstate moving", "interstate mover", "cross country move",
             "cross country moving", "out of state move", "out of state moving"),
-        "Packing": ("packing",),
+        "Packing": (
+            "packing service", "packing and unpacking", "packing and moving", "packing and loading", "moving and packing",
+            "we pack", "full packing", "packing help", "pack and move"),
         "Storage": ("storage",),
         "Office moves": (
             "office move", "office moving", "office relocation", "commercial move", "commercial moving",
@@ -759,22 +763,104 @@ SERVICE_WORDS = {
 for _packs in (TRADES, SUBTRADES):  # services: (words that show it, name, plain description)
     for _k, _p in _packs.items():
         _p["services"] = [(SERVICE_WORDS[_k][_n], _n, _b) for _n, _b in _p["services"]]
-SUBTRADE_WORDS = {"roof": ("roof",), "plumb": ("plumb",), "electric": ("electric",), "hvac": ("hvac", "heating", "air condition"),
-                  "paint": ("painter", "painting"), "landscap": ("landscap", "lawn", "gardener"),
-                  "clean": ("cleaning", "maid", "janitor"), "lock": ("locksmith",),
-                  "hair": ("hair salon", "hair_salon", "hair care", "hair_care", "hairdresser"), "truck": ("food truck", "food_truck"),
-                  "pest": ("pest",), "garage": ("garage door",), "tree": ("tree service", "tree_service", "arborist", "tree care"),
-                  "fence": ("fence", "fencing"), "concrete": ("concrete",), "floor": ("flooring", "floor"),
-                  "remodel": ("remodel", "renovat"), "pool": ("pool",), "moving": ("moving", "mover"),
-                  "pressure": ("pressure wash", "power wash", "soft wash"), "junk": ("junk", "hauling"),
-                  "appliance": ("appliance",), "handyman": ("handyman",)}
-# carpet cleaners are "cleaning" too but get their own pack, so they're checked first
-SUBTRADE_WORDS = {"carpet": ("carpet clean", "carpet_clean", "upholster"), **SUBTRADE_WORDS}
+# ------------------------------------------------------------------ which page a business gets
+# Google's own name for a business ("Paint store") decides its page and its trade; the word WE searched ("painter")
+# counts only when Google says nothing useful (2026-12-15: a paint store was called "Local painters."). Whole words:
+# never "spa" in "spanish", "bar" in "barber", "tire" in "retirement" or "dent" in "student".
+GENERIC_LABELS = {"services", "service", "point of interest", "establishment", "store", "food court", "corporate office",
+                  "business", "company", "local business", "contractor"}
+# sells, rents, teaches or insures the thing instead of doing it: no trade line and no trade page at all
+_OTHER_KIND = re.compile(
+    r"\b(?:stores?|supply|supplies|suppliers?|dealers?|dealership|rentals?|(?:self )?storage (?:facility|units?)|self storage|"
+    r"schools?|college|university|academy|class(?:es)?|lessons|courses?|studios?|halls?|manufacturers?|wholesalers?|factory|"
+    r"warehouse|museum|agency|insurance|association|union|utility|charging station|parts|salvage|junkyard|parking|"
+    r"dry clean\w*|food (?:bank|pantry|process\w*|produc\w*))\b|^(?:storage|(?:public )?swimming pool)$")
+_PAGE_WORDS = [  # (page, words in Google's name for them or in our search word)
+    ("barber", r"\bbarber(?:s|shop)?\b"),
+    ("beauty", r"\b(?:nails?|beauty|beautician|salons?|spas?|lash(?:es)?|eyelash(?:es)?|brows?|eyebrows?|hair|hairdress\w*|"
+               r"hairstyl\w*|blow ?dry|skin care|waxing|manicur\w*|pedicur\w*|makeup|facials?)\b"),
+    ("food", r"\b(?:restaurants?|cafes?|bakery|bakeries|food|pizza|pizzeria|coffee|espresso|bar|grill|deli|diner|pub|gastropub|"
+             r"bistro|brunch|ice cream|juice|sandwich(?:es)?|steak ?house|tea (?:house|room)|donuts?|doughnuts?|bagels?|buffet|"
+             r"cafeteria|desserts?|taqueria|takeout|takeaway|meal (?:takeaway|delivery))\b"),
+    ("carwash", r"\b(?:car|truck) wash\b|\bdetailing\b"),
+    ("auto", r"\bauto(?:motive)? (?:repair|body|glass|electric\w*|tune|air|restoration|machine|painting|spring|radiator|dent|service|"
+             r"shop|care|muffler)|\b(?:car|truck|vehicle|motorcycle|transmission|brake|muffler|radiator) (?:repair|service|shop|"
+             r"inspection)|\bmechanics?\b|\btires?\b|\boil change\b|\bcollision\b|\bwheel alignment\b|\bbody shop\b"),
+    ("health", r"\b(?:dent(?:ists?|istry|al|ures?)|doctors?|chiropract\w*|physio\w*|physical therap\w*|clinics?|veterinar\w*|"
+               r"mental health|health cent(?:er|re)|\w*odontist|oral surgeon|podiatr\w*|optometr\w*|dermatolog\w*|pediatric\w*|"
+               r"physicians?|medical (?:cent(?:er|re)|group|office)|acupunctur\w*|urgent care|animal hospital)\b"),
+    ("trades", r"\b(?:plumb\w*|electricians?|electrical|roof(?:ing|ers?)|contractors?|painters?|painting|locksmiths?|landscap\w*|"
+               r"lawn|gardeners?|clean(?:ing|ers?)|maid|janitor\w*|hvac|heating|furnace|air condition\w*|moving|movers?|"
+               r"handyman|pest|exterminat\w*|pool (?:service|clean\w*|maintenance|repair|builder)|garage door|tree|arborist|"
+               r"fenc(?:e|es|ing)|concrete|mason\w*|floor(?:ing|s)?|remodel\w*|renovat\w*|junk|haul\w*|(?:pressure|power) wash\w*|"
+               r"appliances?|builders?|construction|carpent\w*|gutters?|siding|insulation|septic|drainage|upholster\w*)\b"),
+]
+SUBTRADE_WORDS = {  # trade pack: words in Google's name for them; a special kind of cleaning comes before "cleaning"
+    "carpet": r"\bcarpet clean|\bupholster",
+    "pressure": r"\b(?:pressure|power|soft) wash",
+    "pool": r"\bpool (?:service|clean|maintenance|repair|contractor|company)",
+    "roof": r"\broof(?:ing|ers?)\b|\broof (?:repair|replace)",
+    "plumb": r"\bplumb",
+    "electric": r"\belectricians?\b|\belectrical\b",
+    "hvac": r"\bhvac\b|\bheating\b|\bfurnace\b|(?<!auto )\bair condition",
+    "paint": r"(?<!auto )\b(?:painters?|painting)\b",
+    "landscap": r"\blandscap|\blawn (?:care|service|maintenance|mowing)|\bgardeners?\b",
+    "clean": r"^cleaners?$|\b(?:maid|janitor\w*|housekeep\w*)\b|^(?:(?:house|home|office|commercial|residential|local) )?"
+             r"cleaning(?: (?:service|company)s?)?$",
+    "lock": r"\blocksmith",
+    "hair": r"\bhair (?:salon|care)|\bhairdress",
+    "truck": r"\bfood truck",
+    "pest": r"\bpest\b|\bexterminat",
+    "garage": r"\bgarage door",
+    "tree": r"\btree (?:service|care|trimming|removal)|\barborist",
+    "fence": r"\bfenc(?:e|ing)\b",
+    "concrete": r"\bconcrete\b",
+    "floor": r"\bfloor(?:ing|s)?\b",
+    "remodel": r"\bremodel|\brenovat",
+    "moving": r"\bmov(?:ing|ers?)\b",
+    "junk": r"\bjunk\b|\bhauling\b",
+    "appliance": r"\bappliances? (?:repair|service)",
+    "handyman": r"\bhandyman\b",
+}
+
+
+def _kind(s: str | None) -> str:
+    """'Barber_Shop' -> 'barber shop': a Google type, Google's label or our search word as plain words."""
+    return re.sub(r"[^a-z0-9&]+", " ", (s or "").lower().replace("\u00e9", "e")).strip()
+
+
+def _page_of(kind: str) -> str | None:
+    return next((page for page, rx in _PAGE_WORDS if re.search(rx, kind)), None)
+
+
+def kind_text(category: str, type_label: str) -> str:
+    """What this business is, in plain words: Google's label, or our search word when Google's says nothing useful."""
+    label = _kind(type_label)
+    return label if label and (label not in GENERIC_LABELS or _OTHER_KIND.search(label)) else _kind(category)
+
+
+def theme_of(category: str, type_label: str = "", place_type: str = "") -> str:
+    """The page (design, words, stock photos) for a business: "barber", "food", "trades" ... or "default", which claims no
+    trade. Our search word never makes a business a salon, a repair shop or a clinic when Google says something else."""
+    google = [k for k in (_kind(type_label), _kind(place_type)) if k]
+    if google and _OTHER_KIND.search(google[0]):
+        return "default"
+    google = [k for k in google if k not in GENERIC_LABELS]
+    page = next((p for p in map(_page_of, google) if p), None)
+    if page:
+        return page
+    word = _kind(category)
+    page = None if _OTHER_KIND.search(word) else _page_of(word)
+    if google and page != "trades":  # "Gas station" found with "car wash"
+        return "default"
+    return page or "default"
 
 
 def _subtrade(category: str, type_label: str) -> str | None:
-    text = f"{category} {type_label}".lower()
-    return next((k for k, words in SUBTRADE_WORDS.items() if any(w in text for w in words)), None)
+    kind = kind_text(category, type_label)
+    if _OTHER_KIND.search(kind):
+        return None
+    return next((k for k, rx in SUBTRADE_WORDS.items() if re.search(rx, kind)), None)
 
 
 TRADES["barber"]["fallback"] = ["Classic cuts", "Fades & tapers", "Beard trims"]
@@ -790,6 +876,7 @@ _FALLBACK_BY_KIND = [
     ("auto", r"\btires?\b", ["Tires", "Wheel alignment", "Brakes"]),
     ("auto", r"\b(?:body|collision|glass|dealer\w*|parts|tow\w*|rental|upholster\w*|tint\w*|audio|detail\w*|salvage|"
              r"transmission|muffler|rv|motorcycle|boat|accessories)\b", []),
+    ("trades", r"\bclean", []),  # window or gutter cleaners: "Repairs, Installations" isn't their usual list
 ]
 
 
@@ -800,6 +887,8 @@ def _fallback(pack: dict, kind: str) -> list[str]:
                  if theme == pack.get("key") and re.search(rx, kind, re.I)), pack["fallback"])
 
 
+# Headlines that don't fit every business on that page: not for these words in what they are.
+HEADLINE_NOT = {"Your health, in local hands.": r"veterinar|animal|\bpets?\b", "Need it fixed? Call us.": r"\bclean"}
 # Headlines that name services: only when all of these were found in their own words (else a neutral line).
 HEADLINE_NEEDS = {
     "Fresh cuts, clean fades, sharp line-ups.": ("Classic cuts", "Fades & tapers", "Line-ups"),
@@ -946,12 +1035,13 @@ def _words(phrases: tuple[str, ...]) -> re.Pattern:
 _ADVICE = re.compile(r"\b(?:make sure|be sure|always (?:hire|use|choose|ask)|hire|choose|choosing|hiring|look for|ask (?:if|whether|for)|"
                      r"should|whether|if (?:you|your|they)|check (?:if|that)|find a)\b")
 _NOT_US_YEAR = re.compile(r"\b(?:certif\w+|members?\w*|accredit\w*|bbb|chamber|address|locations?|award\w*|voted|partner\w*|"
-                          r"sponsor\w*|using|supplier\w*)\b")
+                          r"sponsor\w*|using|supplier\w*|building|district|second|third|another|newest|"
+                          r"new (?:shop|store|menu|owner\w*|management)|ownership|breakfast|brunch|lunch|dinner|delivery)\b")
 _YEAR = r"(19[0-9]\d|20[0-2]\d)\b"
 _SINCE = re.compile(
     rf"\b(?:established|founded|est|opened our doors|started (?:our|the|this) (?:business|company|shop))(?: back)?(?: in| since)? {_YEAR}|"
     rf"\b(?:in business|(?:family|locally|veteran|woman|women) (?:owned|run|operated)|serving)\b[^.]{{0,80}}?\bsince {_YEAR}|"
-    rf"\b(?:we|weve|we have)(?: have)? (?:proudly )?been (?:\w+ing|in)\b[^.]{{0,60}}?\bsince {_YEAR}")
+    rf"\b(?:we|weve|we have)(?: have)? (?:proudly )?been (?:in business|serving|open)\b[^.]{{0,60}}?\bsince {_YEAR}")
 _TRADE_PRO = (r"(?:\w+ )?(?:contractors?|plumbers?|electricians?|roofers?|locksmiths?|technicians?|installers?|professionals?|"
               r"movers?|painters?|builders?|arborists?|pest control|team|company)")
 _LICENSED = re.compile(
@@ -967,7 +1057,8 @@ _FREE_EST = re.compile(
 _EMERGENCY = re.compile(
     r"(?<!call )(?<!dial )(?<!contact )(?<!local )\bemergency (?:services?|repairs?|plumb\w+|locksmiths?|electric(?:al|ians?)|"
     r"roof(?:ing| repairs?| tarp\w*)|hvac|heating|tree|board up|water (?:removal|damage)|calls?|jobs?|response|towing)\b|"
-    r"\b24/7 (?:emergency|service|repairs?|response|locksmiths?|plumb\w+|towing|roadside)\b|\b(?:available|on call) 24/7\b|"
+    r"\b24/7 (?:emergency|service|repairs?|response|locksmiths?|plumb\w+|towing|roadside)\b|"
+    r"\b(?:technicians?|plumbers?|electricians?|locksmiths?|crews?|we) (?:is |are )?(?:always )?on call 24/7\b|"
     r"\b24 hours? (?:emergency|services?|repairs?|locksmiths?|plumb\w+|response|towing|roadside)\b")
 _NOT_EMERGENCY = re.compile(r"\b911\b|\bemergency (?:room|contact|brake|exit|light\w*)\b")
 _WORK = r"(?:work|workmanship|repairs?|installations?|installs?|services?|labor|jobs?)"
@@ -1053,8 +1144,6 @@ def _services(pack: dict, said: str, owner_services: list[str] | None, facts: di
     return hits[:6] or [{"name": "Our services", "blurb": "Call us and ask what we offer.", "icon": icon}], False
 
 
-GENERIC_LABELS = {"services", "service", "point of interest", "establishment", "store", "food court", "corporate office",
-                  "business", "company", "local business", "contractor"}
 _UPPER = {"hvac": "HVAC", "ac": "AC", "bbq": "BBQ", "diy": "DIY"}
 # Scraped lines that are site furniture (forms, navigation, cookie banners), not a description of the business.
 JUNK = re.compile(r"\b(forms?|submit|click|fill out|thank you for|location pages?|follow us|cookies?|subscribe|sign up|"
@@ -1065,7 +1154,7 @@ JUNK = re.compile(r"\b(forms?|submit|click|fill out|thank you for|location pages
 def _label(type_label: str, category: str, noun: str) -> str:
     """'Car Repair And Maintenance Service' -> 'Car repair and maintenance service'; generic Google labels -> our category."""
     lab = (type_label or "").replace("_", " ").strip()
-    if not lab or lab.lower() in GENERIC_LABELS:
+    if not lab or (lab.lower() in GENERIC_LABELS and not _OTHER_KIND.search(lab.lower())):
         lab = (category or noun).replace("_", " ").strip()
     words = [_UPPER.get(w.lower(), w if (w.isupper() and len(w) <= 4 and len(lab.split()) > 1) else w.lower())
              for w in lab.split()]
@@ -1106,15 +1195,17 @@ _THEME_WORDS = {  # phrase: the words in a review that count for it
     "fair prices": r"\b(?:fair|reasonable|good|great|honest|affordable) (?:price|pricing|quote|rate)s?\b|\baffordable\b|"
         r"\b(?:fairly|reasonably) priced\b|\b(?:price|pricing|rate)s? (?:was|were|is|are) (?:\w+ )?"
         r"(?:fair|reasonable|good|great|affordable)\b",
-    "friendly service": r"(?<!family )(?<!family-)(?<!kid )(?<!kid-)(?<!pet )(?<!pet-)(?<!dog )(?<!dog-)(?<!budget )(?<!budget-)"
-        r"\bfriendly\b|\bcourteous\b|\bwelcoming\b|\bpolite\b|\b(?:so|very|really|super|extremely) kind\b|"
+    "friendly service": r"(?<![a-z]-)(?<!family )(?<!kid )(?<!child )(?<!pet )(?<!dog )(?<!budget )(?<!eco )(?<!vegan )"
+        r"(?<!vegetarian )(?<!user )(?<!wheelchair )(?<!environmentally )\bfriendly\b|\bcourteous\b|\bwelcoming\b|\bpolite\b|\b(?:so|very|really|super|extremely) kind\b|"
         r"\bkind (?:and|staff|people)\b",
     "honesty": r"(?<!be )\bhonest\b(?! (?:review|opinion|mistake))|\bhonesty\b|\btrustworthy\b|\btransparent\b",
-    "careful work": r"\battention to detail\b|\bthorough(?:ly)?\b|\bmeticulous(?:ly)?\b|\bcareful(?:ly)?\b|"
+    "careful work": r"\battention to detail\b|\bthorough\b|\bthoroughly (?:clean|explain|inspect|check|wash|vacuum)\w*|"
+        r"\bmeticulous(?:ly)?\b|(?<!be )\bcareful(?:ly)?\b|"
         r"\bquality (?:of )?(?:work|workmanship)\b|\bcleaned up (?:after|everything|the)\b",
     "quick service": r"\b(?:quick|fast|prompt|speedy) (?:service|response|work|repair|turnaround)\b|"
         r"\b(?:quick|fast|prompt) and \w+\b|\b(?:was|were|so|very|super|really) (?:quick|fast|prompt)\b|"
-        r"\bquickly\b|\bpromptly\b|\bin no time\b",
+        r"\b(?:came|arrived|responded|replied|answered|fixed|repaired|finished|completed|done|showed up)(?: \w+){0,3} "
+        r"(?:quickly|promptly)\b",
     "clear answers": r"\bexplained (?:everything|the|what|all|my|each|every|how)\b|\bwalked (?:me|us) through\b|"
         r"\b(?:great|good|excellent|clear) communication\b|\banswered (?:all )?(?:of )?(?:my|our) questions\b",
     "good food": r"\bdelicious\b|\btasty\b|\bflavou?rful\b|\b(?:great|good|amazing|excellent|fresh) food\b|"
@@ -1218,8 +1309,13 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     """photos: the preview's pictures when they aren't the owner's or their own site's (their Google photos, fetched
     when the page is viewed, with photo_credits; or our stock photos). review_quotes: live Google reviews, never stored."""
     # Everything the page template renders. owner = what the business confirmed in the setup form (wins).
+    kind = kind_text(category, type_label)
+    if kind and kind == _kind(type_label):  # Google says what they are: that decides, also for a theme stored earlier
+        theme_key = theme_of(category, type_label)
     pack = dict(TRADES.get(theme_key) or TRADES["default"])
     pack["key"] = theme_key if theme_key in TRADES else "default"
+    if pack["key"] == "carwash" and "wash" not in kind:
+        pack["promise"] = TRADES["default"]["promise"]  # a car detailer isn't always a car wash
     sub_key = _subtrade(category, type_label) if pack["key"] in ("trades", "beauty", "food", "default") else None
     if sub_key:  # trade-specific copy (a roofer is offered roofing, not "cleaning")
         sp = SUBTRADES[sub_key]
@@ -1240,7 +1336,7 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     label = _label(type_label, category, pack["noun"])
     # what they offer: their own text or Google's type for them (never our scan category, that's only a search word)
     services, sample = _services(pack, f"{site_text}\n{(type_label or '').replace('_', ' ')}", owner.get("services"), facts,
-                                 f"{type_label} {category}")
+                                 kind)
     in_where = f" in {where}" if where else ""
 
     themes = review_themes(review_quotes, pack["key"])
@@ -1254,7 +1350,8 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     else:
         own_head = None
     named = set() if sample else {s["name"] for s in services}
-    heads = [h for h in pack["headlines"] if named.issuperset(HEADLINE_NEEDS.get(h, ()))]
+    heads = [h for h in pack["headlines"] if named.issuperset(HEADLINE_NEEDS.get(h, ()))
+             and not (h in HEADLINE_NOT and re.search(HEADLINE_NOT[h], kind))]
     headline = owner.get("tagline") or own_head or _pick(heads, seed)
     head_since = bool(facts["since"]) and headline == own_head  # the year is in the headline: not again below it
     eyebrow = f"{label}{in_where}"

@@ -82,18 +82,22 @@ def compute(df: pd.DataFrame, channel: dict, as_of: datetime | None = None) -> d
     # ---- cadence ----
     cutoff = as_of - pd.Timedelta(days=90)
     recent = df[df["published"] >= cutoff].sort_values("published")
+    # the days before the first video we know (a young channel, or so many uploads that the newest 200 don't reach back
+    # 90 days) are no gap and don't count for "a week"
+    older = bool(len(df)) and bool((df["published"] < cutoff).any())
+    start = cutoff if older or not len(df) else df["published"].min()
     dates = list(recent["published"]) + [pd.Timestamp(as_of)]
     if len(recent):
-        prev = recent["published"].iloc[0]
         gaps = [(dates[i + 1] - dates[i]).days for i in range(len(dates) - 1)]
-        gaps.append((recent["published"].iloc[0] - cutoff).days if len(recent) else 90)
+        if older:
+            gaps.append((recent["published"].iloc[0] - cutoff).days)
         longest_gap = max(gaps) if gaps else 90
     else:
         longest_gap = 90
     days_since = (pd.Timestamp(as_of) - df["published"].max()).days if len(df) else None
     m["cadence"] = {
         "uploads_last_90_days": int(len(recent)),
-        "uploads_per_week": _r(len(recent) / (90 / 7), 1),
+        "uploads_per_week": _r(len(recent) / max((as_of - start).days / 7, 1), 1),
         "longest_gap_days": int(longest_gap),
         "days_since_last_upload": int(days_since) if days_since is not None else None,
     }

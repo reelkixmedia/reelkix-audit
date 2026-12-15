@@ -145,6 +145,11 @@ def is_filler(p: dict) -> bool:
     return p["key"].startswith("opportunity_")
 
 
+def is_problem(p: dict) -> bool:
+    """Something is really wrong there. Fillers and "look at what your best videos share" are advice, not a problem."""
+    return not p.get("key", "").startswith("opportunity_") and p.get("key") != "outliers_not_repeated"
+
+
 def more_findings(probs: list[dict]) -> int:
     """How many real problems the full report has besides the one the free page shows (fillers don't count)."""
     return sum(not is_filler(p) for p in probs[1:5])

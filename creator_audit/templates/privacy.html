@@ -9,13 +9,16 @@ bound by the <a href="https://policies.google.com/privacy">Google Privacy Policy
 <p><b>What we collect.</b> For an audit: your email, your channel link, the YouTube Studio export you upload, and (Premium) your goals form.
 30, 60 and 90 days later we look up your channel's public numbers again, to see how it did. For a website: the details you type into our forms,
 your order and the changes you ask for. We also record whether you open or click emails about your audit, your order or a free channel report,
+when a free report or website preview is opened and whether its chat button is used,
 your IP address when you search for a free website preview, and messages left in the chat on websites and previews.
 For free channel reports we use public YouTube data and an email address the creator published on their channel, website or link-in-bio page.
-For website offers we use business details and contact details that are public on Google, on the business's own website or on its public pages.</p>
+For website offers we use business details and contact details that are public on Google, on the business's own website or on its public pages.
+For clip offers we use an address the show or streamer published in its feed, on its channel page or on its website. For product ads we use
+public product pages and the contact address on the store's own website.</p>
 <p><b>What we keep.</b> An uploaded file is deleted as soon as your report is built, or within {{ cfg.FAILED_UPLOAD_KEEP_DAYS + 1 }} days if we can't build it.
 We keep your email, channel link, goals form, order, computed metrics, score, report, PDF and video until you ask us to delete them.
-Public YouTube data behind a free channel report is deleted after {{ cfg.API_DATA_RETENTION_DAYS }} days; if we emailed the creator, we keep the text and score of that report.
-Chat messages are deleted after {{ cfg.ASSISTANT_KEEP_DAYS }} days and IP addresses after 30 days.</p>
+Public YouTube data behind a free channel report is deleted after {{ cfg.API_DATA_RETENTION_DAYS }} days; if we emailed the creator, we keep the channel name, the email address, and the text and score of that report.
+Chat messages are deleted after {{ cfg.ASSISTANT_KEEP_DAYS }} days. IP addresses from preview searches are {% if cfg.OLD_DATA_CLEANUP %}deleted after 30 days{% else %}kept until you ask us to delete them{% endif %}.</p>
 <p><b>Your choices.</b> <a href="/delete-my-data">Delete your audit data</a> at any time, or email {{ cfg.SUPPORT_EMAIL }}. We then keep only your payment record,
 and your email address and channel ID so we don't email you again. Every outreach email has a one-click unsubscribe, after which we stop emailing that address about it.</p>
 <p><b>Processors.</b> Stripe (payments), Render (runs this app), Neon (database), GitHub (runs our scheduled jobs), Resend and Zoho (email),

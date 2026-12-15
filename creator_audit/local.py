@@ -130,58 +130,36 @@ def ai_mention_check(name: str, category: str, city: str) -> bool | None:
 
 # ------------------------------------------------------------------ mock site themes
 THEMES = {
-    "beauty": {"types": ["nail_salon", "beauty_salon", "hair_salon", "hair_care", "spa", "barber_shop"],
-               "accent": "#c2477a", "bg": "#fff6f9", "tagline": "Look good. Feel better.",
+    "beauty": {"accent": "#c2477a", "bg": "#fff6f9", "tagline": "Look good. Feel better.",
                "services": ["Signature service", "Express appointment", "Deluxe treatment", "Walk-ins welcome", "Gift cards"],
                "blurb": "A friendly neighborhood studio focused on clean, careful work and a relaxing visit."},
-    "barber": {"types": ["barber_shop"], "accent": "#1f4e79", "bg": "#f4f7fb", "tagline": "Sharp cuts. Easy chairs.",
+    "barber": {"accent": "#1f4e79", "bg": "#f4f7fb", "tagline": "Sharp cuts. Easy chairs.",
                "services": ["Classic cut", "Skin fade", "Beard trim & line-up", "Hot towel shave", "Kids' cut"],
                "blurb": "Cuts done right, every time, by barbers who know your name."},
-    "food": {"types": ["restaurant", "cafe", "bakery", "meal_takeaway", "bar", "coffee_shop", "pizza_restaurant"],
-             "accent": "#b5531c", "bg": "#fffaf3", "tagline": "Made fresh, served with care.",
+    "food": {"accent": "#b5531c", "bg": "#fffaf3", "tagline": "Made fresh, served with care.",
              "services": ["Dine in", "Takeout", "Catering", "Daily specials", "Private events"],
              "blurb": "Honest food made from good ingredients, in a place that feels like home."},
-    "carwash": {"types": ["car_wash"], "accent": "#0369a1", "bg": "#f0f7fc", "tagline": "A clean car, close to home.",
+    "carwash": {"accent": "#0369a1", "bg": "#f0f7fc", "tagline": "A clean car, close to home.",
                 "services": ["Exterior wash", "Interior cleaning", "Detailing"], "blurb": "Car washing and cleaning."},
-    "auto": {"types": ["car_repair", "tire_shop"],
-             "accent": "#0f766e", "bg": "#f3faf9", "tagline": "Honest repairs. Fair prices.",
+    "auto": {"accent": "#0f766e", "bg": "#f3faf9", "tagline": "Honest repairs. Fair prices.",
              "services": ["Diagnostics", "Brakes", "Oil change", "Tires & alignment", "A/C repair"],
              "blurb": "Straight answers and quality work to keep you on the road."},
-    "health": {"types": ["dentist", "doctor", "physiotherapist", "chiropractor", "veterinary_care"],
-               "accent": "#2563eb", "bg": "#f5f8ff", "tagline": "Care you can count on.",
+    "health": {"accent": "#2563eb", "bg": "#f5f8ff", "tagline": "Care you can count on.",
                "services": ["New patients welcome", "Consultations", "Routine visits", "Follow-up care", "Insurance help"],
                "blurb": "Attentive, unhurried care from a team that puts you first."},
-    "trades": {"types": ["plumber", "electrician", "roofing_contractor", "general_contractor", "locksmith", "painter"],
-               "accent": "#c2410c", "bg": "#fff8f3", "tagline": "Done right the first time.",
+    "trades": {"accent": "#c2410c", "bg": "#fff8f3", "tagline": "Done right the first time.",
                "services": ["Free estimates", "Repairs", "Installations", "Emergency service", "Maintenance plans"],
                "blurb": "Licensed pros who show up on time and leave the place clean."},
-    "default": {"types": [], "accent": "#1e5ac8", "bg": "#f6f8fc", "tagline": "Proudly serving our neighbors.",
+    "default": {"accent": "#1e5ac8", "bg": "#f6f8fc", "tagline": "Proudly serving our neighbors.",
                 "services": ["Our services", "Friendly team", "Fair prices", "Local and trusted", "Call for details"],
                 "blurb": "A local business that takes pride in great service."},
 }
 
 
-_CATEGORY_THEME = [  # scan category / Google type words -> design + copy pack
-    (("nail", "beauty", "salon", "spa", "lash", "brow", "hair"), "beauty"), (("barber",), "barber"),
-    (("restaurant", "cafe", "bakery", "food", "pizza", "coffee", "bar", "grill", "kitchen"), "food"),
-    (("car wash", "car_wash", "detailing"), "carwash"),
-    (("auto", "car ", "car_", "tire", "mechanic"), "auto"),
-    (("dent", "doctor", "chiro", "physio", "clinic", "veterin", "health"), "health"),
-    (("plumb", "electric", "roof", "contractor", "painter", "locksmith", "landscap", "lawn", "clean", "hvac",
-      "heating", "moving", "handyman", "pest", "pool", "garage door", "tree", "fence", "fencing", "concrete", "floor",
-      "remodel", "renovat", "junk", "haul", "pressure wash", "power wash", "appliance", "mover"), "trades"),
-]
-
-
-def theme_for(place_type: str, category: str = "") -> dict:
-    for key, t in THEMES.items():
-        if place_type in t["types"]:
-            return {"key": key, **t}
-    text = f"{place_type} {category}".lower().replace("_", " ")
-    for words, key in _CATEGORY_THEME:
-        if any(w in text for w in words):
-            return {"key": key, **THEMES[key]}
-    return {"key": "default", **THEMES["default"]}
+def theme_for(place_type: str, category: str = "", type_label: str = "") -> dict:
+    """Design + copy pack for a business, from Google's words for it first (copywriter.theme_of)."""
+    key = copywriter.theme_of(category, type_label, place_type)
+    return {"key": key, **THEMES[key]}
 
 
 def _chain_site(url: str) -> bool:
@@ -205,12 +183,14 @@ GOOGLE_PHOTOS_MAX = 6  # hero + About + up to 4 in the gallery
 
 
 def stock_key(theme_key: str, category: str = "", type_label: str = "") -> str | None:
-    text = f"{category} {type_label}".lower()
+    kind = copywriter.kind_text(category, type_label)
+    if kind and kind == copywriter._kind(type_label):  # Google says what they are (as copywriter.build)
+        theme_key = copywriter.theme_of(category, type_label)
     sub = copywriter._subtrade(category, type_label) if theme_key in ("trades", "beauty", "food", "default") else None
     if sub in _STOCK_SUB:
         return sub
     if theme_key == "health":  # a dentist's chair on a vet's or chiropractor's page would be wrong: no stock there
-        return "dental" if "dent" in text else None
+        return "dental" if re.search(r"\bdent", kind) else None
     return theme_key if (STOCK_DIR / f"{theme_key}-1.jpg").exists() else None
 
 
@@ -249,8 +229,8 @@ def preview_pictures(b, d: dict) -> str:
     site = json.loads(b["site_json"]) if b["site_json"] else None
     if site:
         return "own" if site.get("photos") or site.get("og_image") else "logo" if site.get("logo") else "none"
-    return "listing" if stock_photos(theme_for(d.get("type", ""), b["category"])["key"], b["category"],
-                                     d.get("type_label", "")) else ""
+    label = d.get("type_label", "")
+    return "listing" if stock_photos(theme_for(d.get("type", ""), b["category"], label)["key"], b["category"], label) else ""
 
 
 def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> dict:
@@ -262,7 +242,7 @@ def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> d
     if owner is None and b is not None and _col(b, "preview_json"):  # changes the owner asked for on their preview
         owner = json.loads(b["preview_json"])
     pc = d.get("postal") or {}
-    theme_key = theme_for(d.get("type", ""), b["category"] if b else "")["key"]
+    theme_key = theme_for(d.get("type", ""), b["category"] if b else "", d.get("type_label", ""))["key"]
     category = b["category"] if b else ""
     photos = credits = source = None
     if not site and not (owner or {}).get("photos"):  # the redesign lane keeps their own logo and photos
@@ -688,7 +668,7 @@ def preview_context(b, d: dict) -> dict:
         checks = [c for c in checks if c["key"] != "website"]
         score = round((score + site["score"]) / 2)
     return {"b": b, "d": d, "score": score, "insights": insights(d, checks, b["category"], b["city"]),
-            "theme": theme_for(d.get("type", ""), b["category"]), "site": site,
+            "theme": theme_for(d.get("type", ""), b["category"], d.get("type_label", "")), "site": site,
             "site_fails": sorted(sitecheck.trusted_fails(site),
                                  key=lambda c: -sitecheck.WEIGHTS.get(c["key"], 0))}  # biggest problems first
 
@@ -1222,7 +1202,7 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: st
 # ------------------------------------------------------------------ change requests (page box or a reply)
 def change_hint(d: dict, b) -> str:
     theme = theme_for(d.get("type", ""), (b["category"] if b else "") or "")["key"]
-    return ("e.g. Put the menu first, use our blue logo color" if theme == "food" else
+    return ("e.g. Change the headline, use our blue logo color" if theme == "food" else
             "e.g. Use our blue logo color, change the headline")
 
 

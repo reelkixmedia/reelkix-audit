@@ -166,7 +166,7 @@ def _known_business(username: str):
     if not username:
         return None
     u = username.lower().strip("@")
-    for b in db.q("SELECT * FROM businesses WHERE instagram_url IS NOT NULL AND stage NOT IN ('optout')"):
+    for b in db.q("SELECT * FROM businesses WHERE instagram_url IS NOT NULL AND stage NOT IN ('optout','paid') AND paid_at IS NULL"):
         m = re.search(r"instagram\.com/([A-Za-z0-9._]+)", b["instagram_url"] or "")
         if m and m.group(1).lower() == u:
             return b
@@ -221,11 +221,13 @@ def _handle_new(c: dict, stats: dict) -> None:
     try:
         if b:
             from . import local
+            if b["stage"] == "expired":  # a live link again, as when they look themselves up
+                local.self_serve_build(b["place_id"], "igbot")
             name = ((local.lite_details(b) or {}).get("name") or "")  # names aren't stored (Google terms): fetched live
             rid = _private_reply(c["id"], preview_text(name, b["token"]))
             _set(c["id"], status="preview_sent", recipient_id=rid, business_token=b["token"])
             stats["preview_sent"] += 1
-            _alert("Comment lead: preview sent", f"{name or 'A business we emailed'} commented on our post and got their preview.")
+            _alert("Comment lead: preview sent", f"{name or 'A business on our list'} commented on our post and got their preview.")
         else:
             rid = _private_reply(c["id"], config.IGBOT_ASK_TEXT)
             _set(c["id"], status="asked", recipient_id=rid)
@@ -265,11 +267,13 @@ def _handle_dm(m: dict, stats: dict) -> None:
     try:
         if b:
             from . import local
+            if b["stage"] == "expired":  # a live link again, as when they look themselves up
+                local.self_serve_build(b["place_id"], "igbot")
             name = ((local.lite_details(b) or {}).get("name") or "")
             _dm(m["sender"], preview_text(name, b["token"]))
             _set(m["id"], status="preview_sent", recipient_id=m["sender"], business_token=b["token"])
             stats["preview_sent"] += 1
-            _alert("DM lead: preview sent", f"{name or 'A business we emailed'} messaged us and got their preview.")
+            _alert("DM lead: preview sent", f"{name or 'A business on our list'} messaged us and got their preview.")
         else:
             _dm(m["sender"], config.IGBOT_ASK_TEXT)
             _set(m["id"], status="asked", recipient_id=m["sender"])

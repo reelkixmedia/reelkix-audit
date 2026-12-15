@@ -108,7 +108,7 @@ details p,details ul{margin:8px 0 2px}
   <div class="steps">
     <div class="step"><b>1. Tap "Get my website"</b>Pay {{ price|money }} securely by card, through Stripe.</div>
     <div class="step"><b>2. Pick your web address</b>{% if cfg.DOMAIN_INCLUDED %}A new .com we buy for you, or your current one. It's a short form.{% else %}Point your own web address at it. It's a short form.{% endif %}</div>
-    <div class="step"><b>3. It's live</b>On a reelkix.com link, usually within minutes.{% if cfg.DOMAIN_INCLUDED %} A new .com usually works within a day.{% endif %}{% if cfg.FREE_EDITS %} You get a link to make one round of changes.{% endif %}</div>
+    <div class="step"><b>3. It's live</b>On a reelkix.com link, usually within minutes.{% if cfg.DOMAIN_INCLUDED %} A new .com takes a little longer.{% endif %}{% if cfg.FREE_EDITS %} You get a link to make one round of changes.{% endif %}</div>
   </div>
 </section>
 {% endif %}

@@ -113,14 +113,15 @@ def slide_intro(channel: str, score: int, subs: dict) -> Image.Image:
 
 
 def slide_problem(i: int, n: int, p: dict) -> Image.Image:
-    im, d = _base(f"Problem {i} of {n}")
+    real = scoring.is_problem(p)
+    im, d = _base(f"{'Problem' if real else 'Point'} {i} of {n}")
     y = _text(d, (56, 150), p["title"], _font("Unbounded.ttf", 36), WHITE, 730, max_lines=3)
     y = _text(d, (56, y + 18), p["evidence"], _font("Manrope.ttf", 22, "Medium"), TEXT2, 730, max_lines=4)
     y += 22
     fix_lines = _wrap(d, p["fix"], _font("Manrope.ttf", 21, "Medium"), 680)[:6]
     box_h = 56 + len(fix_lines) * 27
     d.rounded_rectangle([56, y, 786, y + box_h], radius=10, fill=PANEL_BG, outline=(90, 66, 32), width=2)
-    d.text((78, y + 14), "THE FIX", font=_font("Manrope.ttf", 16, "ExtraBold"), fill=AMBER)
+    d.text((78, y + 14), "THE FIX" if real else "WHAT TO DO", font=_font("Manrope.ttf", 16, "ExtraBold"), fill=AMBER)
     _text(d, (78, y + 42), " ".join(fix_lines), _font("Manrope.ttf", 21, "Medium"), WHITE, 680, max_lines=6)
     return im
 
@@ -157,12 +158,13 @@ def segments(job: dict, audit: dict) -> list[dict]:
     me = f"Hi, I'm {config.VIDEO_HOST_NAME} from Reelkix." if config.VIDEO_HOST_NAME else "Hi, it's Reelkix."
     intro = f"{me} I went through the numbers for {channel}, and your score is {score} out of 100."
     if best and worst and best != worst:
-        intro += f" Your strongest area is {best}, and the one holding you back most is {worst}."
+        intro += f" Your strongest area is {best}, and your lowest score is for {worst}."
     intro += " Let's walk through what to fix, and your plan for the next sixty days."
     segs = [{"text": intro, "slide": slide_intro(channel, score, subs), "gesture": "present"}]
     probs = nar.get("problems", [])[:3]
     for i, p in enumerate(probs, 1):
-        segs.append({"text": f"Problem {ORD[i - 1]}: {p['title']}. {p['evidence']} Here's the fix. {p['fix']}",
+        kind, then = ("Problem", "Here's the fix.") if scoring.is_problem(p) else ("Point", "Here's what to do.")
+        segs.append({"text": f"{kind} {ORD[i - 1]}: {p['title']}. {p['evidence']} {then} {p['fix']}",
                      "slide": slide_problem(i, len(probs), p), "gesture": "point"})
     w30 = []
     for r in nar.get("schedule", []):

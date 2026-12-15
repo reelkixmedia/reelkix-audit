@@ -273,7 +273,7 @@ def fulfill(session_id: str, tier: str, email: str | None, ref: str, addon: str 
     from . import emailer
     sales = config.admin_link("/admin/local#sales")
     emailer.alert(f"{config.PRODUCT_NAME} sold: {TIER_NAMES.get(tier, tier)}",
-                  f"Order {oid}, {money(PRICES[tier])}, buyer {email or 'no email'}. Runs by itself. {sales}",
+                  f"Order {oid}, {money(PRICES[tier])}, buyer {email or 'no email'}. {'The report runs by itself; check and release the video within ' + str(config.VIDEO_PROMISE_DAYS) + ' days.' if tier == 'premium' else 'Runs by itself.'} {sales}",
                   push=f"SOLD: {config.PRODUCT_NAME} {TIER_NAMES.get(tier, tier)} ({money(PRICES[tier])})",
                   click=sales, priority="urgent", tags="moneybag,tada", actions=[("Open sales", sales)])
     if tier == "unlock":

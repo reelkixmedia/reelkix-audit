@@ -238,6 +238,8 @@ def _template(tier, metrics, subs, score, probs, goals) -> Narrative:
     first = first[:1].lower() + first[1:]  # not .lower(): YouTube and Shorts keep their capital
     if probs and scoring.is_filler(probs[0]):
         summary += f"Your lowest score is for {probs[0]['key'].replace('opportunity_', '')}. "
+    elif probs and not scoring.is_problem(probs[0]):
+        summary += f"Where we'd start: {first}. "
     elif out_probs:
         summary += f"The biggest issue we found: {first}. "
     if tier != "teaser":

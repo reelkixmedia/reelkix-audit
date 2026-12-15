@@ -86,7 +86,7 @@ details p{margin:8px 0 2px}
     <form method="post" action="/ad/{{ b.token }}/buy"><button class="btn">Get my ad · {{ price }}</button></form>
     {% endif %}
     {% endif %}
-    <form class="chg" id="change" method="post" action="/ad/{{ b.token }}/change">
+    {% if not paid %}<form class="chg" id="change" method="post" action="/ad/{{ b.token }}/change">
       <b>Want 1 or 2 changes first?</b> It's free.
       <textarea name="message" required placeholder="e.g. use the blue one, different words, slower music"></textarea>
       {% if not b.contact_email %}<input name="email" type="email" placeholder="Your email (so I can send it back)">{% endif %}
@@ -96,14 +96,14 @@ details p{margin:8px 0 2px}
       {% if sent %}<p class="done">Got it. I'll make the change and email you when it's ready.</p>{% endif %}
       <p class="done" hidden id="chg-ok">Got it. I'll make the change and email you when it's ready.</p>
       <p class="err" hidden id="chg-err">That didn't send. Reply to my email instead.</p>
-    </form>
+    </form>{% endif %}
   </div>
 </div>
 <div class="psec">
   <h2>Questions</h2>
-  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Only the background, light and music are ours.</p></details>
+  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Only the background, light, movement and music are ours.</p></details>
   <details><summary>Can I use it anywhere?</summary><p>Once it's yours: Instagram, TikTok, YouTube, Facebook, your site, or as a paid ad.</p></details>
-  <details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>
+  {% if not paid %}<details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>{% endif %}
 </div>
 <div class="fine">
   This ad is a sample made from {{ b.domain }}'s public product page. Not affiliated with {{ b.name }}. Hidden from search{% if not paid %}; taken down {{ take_down }}{% endif %}.<br>

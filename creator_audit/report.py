@@ -113,8 +113,9 @@ def render_pdf(job: dict, audit: dict, path: Path) -> Path:
     h("Summary")
     p(nar.get("summary", ""))
 
-    h("Top problems and fixes")
-    for i, pr in enumerate(nar.get("problems", []), 1):
+    probs = nar.get("problems", [])
+    h("Top problems and fixes" if not probs or scoring.is_problem(probs[0]) else "Where to start")
+    for i, pr in enumerate(probs, 1):
         p(f"{i}. {pr['title']}", 11.5, bold=True, color=20)
         p(pr["evidence"], color=70)
         p("Fix: " + pr["fix"])

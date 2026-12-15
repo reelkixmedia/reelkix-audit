@@ -30,9 +30,11 @@ def send_followups() -> int:
         link = f"{config.BASE_URL}/audit?tier={tier}&ref=reaudit{f['job_id']}"
         title = f["channel_title"] or "your channel"
         a = db.q1("SELECT score FROM audit_log WHERE job_id=? ORDER BY id DESC LIMIT 1", (f["job_id"],))
-        then = f" Your score then was {int(a['score'])} out of 100." if a and a["score"] is not None else ""
+        then = f" Your score then was {int(a['score'])} out of 100." if a and a["score"] is not None and f["tier"] != "unlock" else ""
         offer = (f"Want to see where you are now? A new audit is {price}. You upload a fresh export and get a new report "
-                 "with your new score.")
+                 "with your new score.") if f["tier"] != "unlock" else (  # no export yet, and that score had fewer parts
+                 f"Want to see where you are now? A full audit is {price}. You upload your YouTube Studio export and get "
+                 "a full report with a score.")
         html = (f"<p>It's been {f['day_offset']} days since your audit of <b>{escape(title)}</b>.{then}</p>"
                 f'<p>{offer}</p><p><a href="{link}">Get a new audit ({price})</a></p>')
         text = f"It's been {f['day_offset']} days since your audit of {title}.{then}\n\n{offer}\n\nGet a new audit: {link}"

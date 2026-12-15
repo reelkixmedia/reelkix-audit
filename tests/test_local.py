@@ -1413,12 +1413,13 @@ def test_upgrade_2026_12_13():
     assert c.get(f"/m/{b['token']}/photo?n={n}&s={'0' * 24}", follow_redirects=False).status_code == 404
     other = unquote(n).replace("ph0", "ph9")
     assert c.get(f"/m/{b['token']}/photo?n={other}&s={sig}", follow_redirects=False).status_code == 404
-    # budget: the day's photo calls used up -> the page uses stock photos, the route sends stock
+    # budget: the day's photo calls used up -> the page uses stock photos, the route has no picture (never ours under a
+    # photographer's name; the page takes the frame away)
     with mock.patch.object(config, "PLACES_DAILY_CAP_PHOTOS", config.PLACES_DAILY_CAP_PHOTOS - places.photos_left_today()):
         assert places.photos_left_today() == 0
         assert local.site_content(b, d, view=True)["photo_source"] == "stock"
         pr = c.get(src, follow_redirects=False)
-        assert pr.status_code == 302 and pr.headers["location"] == "/m/_stock/roof-1.jpg"
+        assert pr.status_code == 404
     # fewer than 2 photos -> stock for the trade (roofing pictures for a roofer)
     one = {**d, "photo_refs": refs[:1]}
     co = local.site_content(b, one, view=True)
@@ -1461,7 +1462,7 @@ def test_upgrade_2026_12_13():
     assert any("rating is repeated" in p for p in probs) and any("town name is repeated" in p for p in probs), probs
     # without live reviews the headline is still theirs when their own site says a year; else the trade line
     assert copywriter.build(name="X Roofing", theme_key="trades", category="roofing contractor",
-                            site={"paragraphs": ["We have been roofing homes since 1998."]})["headline"] == "Roofing contractor since 1998."
+                            site={"paragraphs": ["We have been in business since 1998."]})["headline"] == "Roofing contractor since 1998."
 
     # two senders: Zoho (10) and Resend (15) take turns, then none for the day
     used = {"z": 0, "r": 0}
@@ -1907,7 +1908,8 @@ def test_true_texts_2026_12_15():
     assert r.headers.get("location") == "/s/true-roof", r.text[:500]
     site = db.q1("SELECT * FROM sites WHERE slug='true-roof'")
     content = sitepub.site_content(site)
-    key = local.stock_key(local.theme_for(json.loads(site["content_json"])["type"])["key"], "roofing contractor", "")
+    sold = json.loads(site["content_json"])  # Google's label decides the pictures, as on the preview
+    key = local.stock_key(sold["theme"], "roofing contractor", sold["type_label"])
     assert key and content["photo_source"] == "stock" and len(content["photos"] or []) + bool(content["hero_photo"]) >= 2
     page = c.get("/s/true-roof").text
     assert f"/m/_stock/{key}-1.jpg" in page and "#123456" in page and "Family roofers since the first day." in page

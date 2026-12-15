@@ -236,7 +236,8 @@ def stock_photo(fname: str):
 def preview_photo(token: str, n: str = "", s: str = ""):
     """One of the business's own Google photos, fetched from Google now, for the page being viewed. Nothing is stored
     or cached: we ask Google for a short-lived link and send the browser there. When today's photo budget is used
-    up or Google doesn't answer, the trade's stock photo is shown instead."""
+    up or Google doesn't answer there is no picture, and the page takes the frame and the photographer's name away
+    (never our stock photo: it would stand under that name)."""
     from . import places
     b = local.get(token)
     if not b or not local.photo_sig_ok(token, n, s):
@@ -248,8 +249,7 @@ def preview_photo(token: str, n: str = "", s: str = ""):
             raise places.PlacesError("unavailable")
         return RedirectResponse(pc.photo_uri(n), status_code=302, headers=no_store)
     except places.PlacesError:
-        stock = local.stock_photos(local.theme_for("", b["category"] or "")["key"], b["category"] or "")             or ["/m/_stock/default-1.jpg"]
-        return RedirectResponse(stock[0], status_code=302, headers=no_store)
+        raise HTTPException(404, headers=no_store)
 
 
 @app.post("/b/{token}/ask")
@@ -371,7 +371,7 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                "type": (d or {}).get("type", ""), "requested_domain": domain or None,
                # snapshot for the premium template: their current site (logo, photos, colours, socials, about text)
                # and the Google rating at publish time
-               "theme": local.theme_for((d or {}).get("type", ""), b["category"] if b else "")["key"],
+               "theme": local.theme_for((d or {}).get("type", ""), b["category"] if b else "", (d or {}).get("type_label", ""))["key"],
                "site": json.loads(b["site_json"]) if b and b["site_json"] else None,
                "rating": (d or {}).get("rating"), "reviews": (d or {}).get("reviews") or 0,
                # changes they asked for on their preview that the form doesn't show
@@ -532,7 +532,7 @@ def business_pdf(tok: str):
     site = db.q1("SELECT * FROM sites WHERE order_id=?", (order["id"],))
     url = config.link(f"/s/{site['slug']}") if site and site["status"] == "live" else None
     from . import bizpdf
-    theme = local.theme_for(d.get("type", ""), b["category"] or "")["key"]
+    theme = local.theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
     data = bizpdf.render(d["name"], d.get("address") or "", local.seen_plan(theme, ctx["insights"], b, d, ctx.get("site")), url,
                          order["tier"] == "website_pro", (d.get("type_label") or b["category"] or "").lower())
     fname = re.sub(r"[^A-Za-z0-9]+", "-", d["name"]).strip("-")[:40] or "check-up"
