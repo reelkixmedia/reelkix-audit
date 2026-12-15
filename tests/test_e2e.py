@@ -205,9 +205,15 @@ def test_scheduled_tasks():
     assert tasks.send_followups() >= 1
     mail = [p for p in outbox() if "followup" in p.name and "outreach" not in p.name]
     from email import message_from_bytes
-    m = message_from_bytes(mail[-1].read_bytes())
-    text = " ".join(m.get_payload(0).get_payload(decode=True).decode().split())
-    assert "Your score then was" in text and "side by side" not in text, text
+    both = {}
+    for p in mail:
+        m = message_from_bytes(p.read_bytes())
+        text = " ".join(m.get_payload(0).get_payload(decode=True).decode().split())
+        both["upload a fresh export" in text] = text
+        assert "side by side" not in text, text
+        # the $4.99 report's score has fewer parts than the full audit's: it is not compared
+        assert ("Your score then was" in text) == ("upload a fresh export" in text), text
+    assert set(both) == {True, False}, both
     assert "$49." in text or "$19.99" in text, "the price of the new audit is in the email"
     assert m["List-Unsubscribe"] and "/u/" in text
     # its unsubscribe link really stops the next one
