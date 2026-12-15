@@ -1580,6 +1580,13 @@ def test_need_first_2026_12_14():
         st = local.daily_scan(max_searches=1)
     assert st.get("kept", 0) == 0, st
     assert "rating_band" in dict(db.q1("SELECT * FROM businesses LIMIT 1")).keys()
+    # a band missing at the email is recorded when the preview opens, and never overwritten
+    b = db.q1("SELECT * FROM businesses ORDER BY id LIMIT 1")
+    db.ex("UPDATE businesses SET rating_band=NULL WHERE id=?", (b["id"],))
+    for d, want in (({}, None), ({"rating": 2.9}, "low"), ({"rating": 4.9}, "low")):
+        local.fill_band(local.get(b["token"]), d)
+        assert db.q1("SELECT rating_band r FROM businesses WHERE id=?", (b["id"],))["r"] == want
+    db.ex("UPDATE businesses SET rating_band=? WHERE id=?", (b["rating_band"], b["id"]))
 
     # send caps: base before the ramp, +5 a week from its first day up to the max, base again after a spam mark
     def when(*a):

@@ -89,6 +89,7 @@ def business_preview(token: str, staff: str = "", sent: str = ""):
     b, d, err = _live_business(token)
     if err:
         return err
+    local.fill_band(b, d)  # emails written without Google's full details couldn't record it (2026-12-15)
     if staff != "1":  # our own reviews (admin links) don't count as the business visiting, which stops its emails
         if local.record_visit(b):  # first visit = hot lead: tell Nikko right away (email + phone push)
             self_serve = (b["source"] or "") == "self_serve"

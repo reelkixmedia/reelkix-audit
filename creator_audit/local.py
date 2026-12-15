@@ -1409,6 +1409,12 @@ def rating_band(d: dict) -> str | None:
     return "top" if r >= config.LOCAL_TOP_RATING else "mid" if r >= 3.5 else "low"
 
 
+def fill_band(b, d: dict) -> None:
+    """Record the rating band of a business built before bands existed, once full details are at hand."""
+    if not _col(b, "rating_band") and rating_band(d):
+        db.ex("UPDATE businesses SET rating_band=? WHERE id=?", (rating_band(d), b["id"]))
+
+
 def big_ticket(category: str, type_label: str = "") -> bool:
     """Trades where one job is worth a lot (roofing, HVAC, plumbing, electrical, landscaping, remodeling, restaurants)."""
     text = f"{category} {type_label}".lower().replace("_", " ")
@@ -1542,8 +1548,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
                 res["blocked"] += 1
                 continue
-            if not _col(b, "rating_band"):  # built before bands: fill it in from today's details
-                db.ex("UPDATE businesses SET rating_band=? WHERE id=?", (rating_band(d), b["id"]))
+            fill_band(b, d)  # built before bands: fill it in from today's details
         if not b["copy_reviewed"] or sitecheck.bad_email(b["contact_email"]):
             # lite details: only the address check (the wording passed on full details when it was built)
             problems = copy_problems(b, d) if full or sitecheck.bad_email(b["contact_email"]) else []
