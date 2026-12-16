@@ -6,8 +6,11 @@ built and approved in another chat). So this module does everything except draw 
 1. find    Live online stores, for free: Shopify stores from the Common Crawl index (their *.myshopify.com address
            redirects to their own domain), stores the website scan reads anyway (decent site + online shop), and
            addresses an admin imports. Each store's own public JSON says its country, size and products.
-2. read    One store at a time, politely (Shopify rate-limits by IP): its products, its homepage (the product it puts
-           first = the hero), its logo, colour and the public contact email on its own pages.
+2. read    One store at a time, politely (Shopify rate-limits by IP). Nikko 2026-12-16: "aim for businesses and
+           products that actually sell ... start with holiday christmas". A store is kept only when a product in stock
+           at $15-150 has real reviews (ADS_MIN_REVIEWS, ADS_MIN_STARS) on the store's own page; that product is the
+           ad. Tracking code on the homepage is only a label for the order (rank_key), never a claim: many stores load
+           it later, so "not found" does not prove "no ads".
 3. plan    A 15-second vertical ad plan from THEIR material only: product title, their photos, short phrases from
            their own description, their price (and their own sale price), their domain. Nothing invented.
 4. render  The slot for the video maker (ADS_RENDER_CMD, not set yet). Job folder in, ad.mp4 out; the engine makes
@@ -41,9 +44,8 @@ import shutil
 import subprocess
 import tempfile
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib import robotparser
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -57,6 +59,7 @@ SHOPIFY_HOSTS = ("myshopify.com", "shopify.com", "shop.app", "shopifycdn.com")
 # products ads platforms restrict or where a claim could hurt someone: never made into a spec ad
 RESTRICTED = re.compile(r"dentur|dental|medical|prescription|\bcbd\b|\bthc\b|delta.?[89]|kratom|hemp|cannabis|"
                         r"\bvape|e-?cig|nicotine|tobacco|firearm|\bguns?\b|\bammo|holster|weapon|"
+                        r"\bhap[eé]\b|\brap[eé]\b|\bsnuff|nukini|"
                         r"\bsex|erotic|supplement|weight.?loss|diet pill|casino|gambl|crypto|"
                         r"\bpharm|drug|\bpills?\b|alcohol|liquor|spirits|whisk(e)?y|vodka|wine|beer", re.I)
 HEADING = re.compile(r"(key )?(features?|details?|description|specifications?|specs|benefits|overview|includes?|"
@@ -88,6 +91,27 @@ MOODS = [  # product type words -> music mood the video maker picks a track by
     (re.compile(r"kid|baby|toy|pet|dog|cat", re.I), "playful"),
     (re.compile(r"jewel|watch|leather|luxury|fragrance|perfume", re.I), "elegant"),
 ]
+
+
+# what the targeting looks for (2026-12-16)
+CLOTHES = re.compile(r"apparel|clothing|\bshirts?\b|t-?shirt|\btees?\b|hoodie|sweater|sweatshirt|\bdress(es)?\b|\bpants\b|"
+                     r"jeans|leggings|shorts\b|skirt|jacket|\bcoats?\b|\bbras?\b|bikini|swimsuit|swimwear|underwear|lingerie|"
+                     r"\bshoes?\b|sneaker|\bboots?\b|sandal|\bheels\b|\btops?\b|blouse|romper|jumpsuit|pajama|\brings?\b", re.I)
+GOOD_KINDS = [
+    ("pet", re.compile(r"\bpets?\b|\bdogs?\b|\bcats?\b|puppy|kitten", re.I)),
+    ("candle", re.compile(r"candle|wax melt", re.I)),
+    ("toys_games", re.compile(r"\btoys?\b|\bgames?\b|puzzle|plush|card deck", re.I)),
+    ("food", re.compile(r"snack|chocolate|candy|cookie|coffee|\btea\b|\bteas\b|sauce|spice|seasoning|honey|jerky|popcorn|"
+                        r"caramel|fudge|\bfood|gourmet", re.I)),
+    ("craft", re.compile(r"craft|crochet|knit|yarn|\bsew|\bquilt|\bpaint|sticker|stationery|journal|hobby|\bdiy\b", re.I)),
+    ("kitchen_home", re.compile(r"kitchen|\bmugs?\b|tumbler|cutting board|cookware|bakeware|\bhome\b|decor|blanket|pillow|"
+                                r"ornament|\bvase|planter|towel|\blamp", re.I)),
+    ("tools", re.compile(r"\btools?\b|gadget|flashlight|multi-?tool|organizer", re.I)),
+    ("bags", re.compile(r"\bbags?\b|tote|wallet|backpack|pouch|keychain|accessor", re.I)),
+]
+GIFT = re.compile(r"\bgifts?\b(?![ -]?(?:cards?|certificates?))|stocking.?stuffer|\bholidays?\b|christmas|\bxmas\b", re.I)
+BEST = re.compile(r"best.?sell|top.?sell|most.?popular", re.I)
+PIXEL = re.compile(r"\bfbq\s*\(|connect\.facebook\.net|analytics\.tiktok\.com|facebook_pixel|\bttq\.", re.I)
 
 
 class RateLimited(Exception):
@@ -242,6 +266,34 @@ def discover_cc(pages: int | None = None) -> dict:
 
 
 # ------------------------------------------------------------------ polite reading of one store
+def robots_ok(txt: str, path: str, agent: str) -> bool:
+    """robots.txt as Google reads it: * and $ count (Python's own parser ignores them, and Shopify's rules use them),
+    the longest matching rule wins, Allow wins a tie."""
+    groups: list[tuple[list[str], list[tuple[bool, str]]]] = []
+    fresh = False
+    for line in txt.splitlines():
+        key, _, val = line.split("#", 1)[0].partition(":")
+        key, val = key.strip().lower(), val.strip()
+        if key == "user-agent":
+            if not fresh:
+                groups.append(([], []))
+            groups[-1][0].append(val.lower())
+            fresh = True
+        elif key in ("allow", "disallow"):
+            fresh = False
+            if groups and val:
+                groups[-1][1].append((key == "allow", val))
+    agent = agent.lower()
+    mine = [g for g in groups if any(a != "*" and a and a in agent for a in g[0])] or [g for g in groups if "*" in g[0]]
+    best = (-1, True)
+    for _, rules in mine:
+        for allow, pat in rules:
+            rx = re.escape(pat.rstrip("$")).replace(r"\*", ".*") + ("$" if pat.endswith("$") else "")
+            if re.match(rx, path):
+                best = max(best, (len(pat), allow))
+    return best[1]
+
+
 class _Reader:
     """One request at a time, ADS_FETCH_GAP_S apart, robots.txt respected (cached per host), 429 = back off once,
     then stop the pass."""
@@ -249,7 +301,7 @@ class _Reader:
     def __init__(self, gap: float | None = None):
         self.gap = config.ADS_FETCH_GAP_S if gap is None else gap
         self.last = 0.0
-        self.robots: dict[str, robotparser.RobotFileParser | None] = {}
+        self.robots: dict[str, str] = {}
         self.requests = 0
 
     def _wait(self) -> None:
@@ -292,15 +344,13 @@ class _Reader:
         u = urlparse(url)
         host = u.hostname or ""
         if host not in self.robots:
-            rp = robotparser.RobotFileParser()
             try:
                 _, txt, status, _ = self._raw(f"https://{host}/robots.txt", "text/plain", 500_000)
-                rp.parse(txt.splitlines() if status < 400 else [])
+                self.robots[host] = txt if status < 400 else ""
             except Skip:
-                rp.parse([])
-            self.robots[host] = rp
-        rp = self.robots[host]
-        return rp is None or rp.can_fetch(sitecheck.UA, url)
+                self.robots[host] = ""
+        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        return robots_ok(self.robots[host], path, sitecheck.UA)
 
     def get(self, url: str, kind: str = "html") -> tuple[str, str, int, str]:
         if not self.allowed(url):
@@ -389,12 +439,16 @@ def _num(v) -> float:
         return 0.0
 
 
+def _tags(v) -> str:
+    return (", ".join(str(x) for x in v) if isinstance(v, list) else str(v or ""))[:400]
+
+
 def shopify_product(p: dict, domain: str, currency: str) -> dict | None:
     """Their product as the ad needs it, or None if it can't carry an ad (no photo, no price, not a real product)."""
     what = f"{p.get('title', '')} {p.get('product_type', '')}"
     if NOT_A_PRODUCT.search(what) or RESTRICTED.search(what):
         return None
-    variants = [v for v in p.get("variants") or [] if v.get("available", True) is not False] or (p.get("variants") or [])
+    variants = [v for v in p.get("variants") or [] if v.get("available", True) is not False]  # sold out = no ad
     prices = [_num(v.get("price")) for v in variants if _num(v.get("price")) > 0]
     images = []
     for im in p.get("images") or []:
@@ -413,12 +467,14 @@ def shopify_product(p: dict, domain: str, currency: str) -> dict | None:
             "price": price, "price_from": max(prices) > price,
             "compare_at": compare if compare > price else None, "currency": currency,
             "images": images[:8], "words": words_from(p.get("body_html") or "", p.get("title") or ""),
-            "product_type": (p.get("product_type") or "")[:60], "updated_at": p.get("updated_at") or ""}
+            "product_type": (p.get("product_type") or "")[:60], "updated_at": p.get("updated_at") or "",
+            "id": str(p.get("id") or ""), "tags": _tags(p.get("tags"))}
 
 
 def woo_product(p: dict) -> dict | None:
     what = p.get("name", "") + " " + " ".join(c.get("name", "") for c in p.get("categories") or [])
-    if NOT_A_PRODUCT.search(what) or RESTRICTED.search(what) or not p.get("is_purchasable", True):
+    if NOT_A_PRODUCT.search(what) or RESTRICTED.search(what) or not p.get("is_purchasable", True) or \
+            not p.get("is_in_stock", True):
         return None
     pr = p.get("prices") or {}
     unit = 10 ** int(pr.get("currency_minor_unit", 2) or 0)
@@ -436,7 +492,9 @@ def woo_product(p: dict) -> dict | None:
             "currency": pr.get("currency_code") or "USD", "images": images[:8],
             "words": words_from((p.get("short_description") or "") + (p.get("description") or ""), name),
             "product_type": ", ".join(c.get("name", "") for c in (p.get("categories") or [])[:2])[:60],
-            "updated_at": ""}
+            "updated_at": "", "id": str(p.get("id") or ""),
+            "tags": _tags([t.get("name", "") for t in p.get("tags") or [] if isinstance(t, dict)]),
+            "reviews": int(_num(p.get("review_count"))), "stars": _num(p.get("average_rating"))}
 
 
 def home_order(links: list[tuple[str, str]], base: str) -> list[str]:
@@ -450,15 +508,140 @@ def home_order(links: list[tuple[str, str]], base: str) -> list[str]:
     return out
 
 
-def pick_hero(products: list[dict], order: list[str]) -> dict | None:
-    """The product their homepage shows first; else the one with the most photos (their most presented product)."""
-    if not products:
-        return None
-    by_handle = {p["handle"]: p for p in products}
-    for h in order:
-        if h in by_handle:
-            return by_handle[h]
-    return max(products, key=lambda p: (len(p["images"]), -products.index(p)))
+def suitable(p: dict) -> bool:
+    """A product a 15-second ad can sell: in the price range, 2+ photos, a first photo big enough, no sizes to fit."""
+    if not config.ADS_MIN_PRICE <= p["price"] <= config.ADS_MAX_PRICE or len(p["images"]) < 2:
+        return False
+    side = max(p["images"][0].get("w") or 0, p["images"][0].get("h") or 0)
+    if side and side < 1000:
+        return False
+    return not CLOTHES.search(f"{p['title']} {p.get('product_type', '')}")
+
+
+def _rating(r) -> tuple[int, float]:
+    """(reviews, stars out of 5) from a schema.org aggregateRating."""
+    if isinstance(r, list):
+        r = r[0] if r else {}
+    if not isinstance(r, dict):
+        return 0, 0.0
+
+    def n(v) -> float:
+        return _num(str(v if v is not None else "").replace(",", ""))
+    best = n(r.get("bestRating")) or 5
+    return int(n(r.get("reviewCount")) or n(r.get("ratingCount"))), round(n(r.get("ratingValue")) * 5 / best, 2)
+
+
+def badge_reviews(html: str, product_id: str) -> tuple[int, float]:
+    """The review app's own star badge for this very product (Judge.me, Loox): they carry the product's id."""
+    if not product_id:
+        return 0, 0.0
+    for m in re.finditer(r"data-id=[\"']" + re.escape(product_id) + r"[\"']", html):
+        part = html[m.end():m.end() + 700].split("data-id=", 1)[0]  # the next product's badge starts there
+        n = re.search(r"data-(?:number-of-reviews|raters)=[\"'](\d+)", part)
+        st = re.search(r"data-(?:average-rating|rating)=[\"']([\d.]+)", part)
+        if n and st:
+            return int(n[1]), _num(st[1])
+    return 0, 0.0
+
+
+def page_reviews(html: str, p: dict) -> tuple[int, float]:
+    """Reviews of this product on its own page: the page's product data (JSON-LD), else the review app's badge.
+    A rating of the whole shop (an Organization block) or of another product is never taken for this product's."""
+    found: list[tuple[dict, tuple[int, float]]] = []
+
+    def walk(x) -> None:
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            kind = x.get("@type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            if x.get("aggregateRating") and any(k in ("Product", "ProductGroup") for k in kinds):
+                found.append((x, _rating(x["aggregateRating"])))
+            for y in x.values():
+                walk(y)
+    for block in re.findall(r"(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>", html or ""):
+        try:
+            walk(json.loads(block.strip(), strict=False))
+        except (ValueError, RecursionError):
+            continue
+    title = _clean_phrase(p["title"]).lower()
+    for x, rating in found:
+        same = _clean_phrase(_html.unescape(str(x.get("name") or ""))).lower() == title or \
+            (p["handle"] and re.search(rf"/products?/{re.escape(p['handle'])}(?:[/?#]|$)",
+                                       str(x.get("url") or x.get("@id") or "")))
+        if same and rating[0]:
+            return rating
+    return badge_reviews(html or "", p.get("id") or "")
+
+
+def proven(n: int, stars: float) -> bool:
+    return n >= config.ADS_MIN_REVIEWS and config.ADS_MIN_STARS <= stars <= 5
+
+
+def best_seller_path(links: list[tuple[str, str]], base: str) -> str | None:
+    """The store's own best-seller collection, when its homepage links one. (Sorting /collections/all by best-selling
+    is closed by Shopify's usual robots.txt, so it is never asked for.)"""
+    for href, text in links:
+        u = urlparse(urljoin(base, href))
+        m = re.search(r"/collections/([^/?#]+)/?$", u.path)
+        if m and _root(u.hostname or "") == _root(urlparse(base).hostname or "") and \
+                (BEST.search(m[1]) or BEST.search(text or "")):
+            return f"/collections/{m[1]}"
+    return None
+
+
+def prove(rd: _Reader, products: list[dict], home_html: str, order: list[str], best: list[str]) -> dict | None:
+    """The product with the most reviews among the likely sellers: star badges on the homepage, then the product pages of
+    the first three in (badge reviews, best-seller order, homepage order). None = nothing proven."""
+    for p in products:
+        p["reviews"], p["stars"] = badge_reviews(home_html, p["id"])
+
+    def place(lst: list[str], h: str) -> int:
+        return lst.index(h) if h in lst else 999
+    line = sorted(products, key=lambda p: (-p["reviews"], place(best, p["handle"]), place(order, p["handle"]),
+                                           -len(p["images"])))
+    for p in line[:3]:
+        try:
+            _, txt, status, _ = rd.get(p["url"])
+        except Skip:
+            continue
+        if status < 400:
+            n, stars = page_reviews(txt, p)
+            if n:
+                p["reviews"], p["stars"] = n, stars
+    good = [p for p in line if proven(p["reviews"], p["stars"])]
+    return max(good, key=lambda p: p["reviews"]) if good else None  # line order breaks a tie
+
+
+def targeting(hero: dict, home_links: list[tuple[str, str]], home_html: str, best: list[str], gift_cards: bool) -> dict:
+    """Why this store and product, for the order only. Nothing here goes on screen or in an email."""
+    core = f"{hero['title']} {hero.get('product_type', '')}"
+    shop_gift = any("/collections/" in h and GIFT.search(f"{h.rsplit('/', 1)[-1].replace('-', ' ')} {t or ''}")
+                    for h, t in home_links)
+    return {"reviews": hero["reviews"], "stars": hero["stars"],
+            "best_seller_place": best.index(hero["handle"]) + 1 if hero["handle"] in best else None,
+            "gift": "product" if GIFT.search(f"{core} {hero.get('tags', '')}") else "store" if shop_gift else None,
+            "tracking_code_seen": bool(PIXEL.search(home_html or "")),
+            "kind": next((k for k, rx in GOOD_KINDS if rx.search(core)), None),
+            "sells_gift_cards": gift_cards, "checked_at": db.iso()}
+
+
+def rank_key(product: dict, today: date | None = None) -> tuple:
+    """Best first. Until Christmas: gift products up to $100, then stores with a gift collection. Then: no tracking code
+    seen on the homepage, the kinds of product that carry a short ad well, and the most reviews."""
+    t = product.get("target") or {}
+    today = today or db.now().date()
+    gift = 0
+    if today.month == 11 or (today.month == 12 and today.day <= 25):
+        gift = {"product": 0, "store": 1}.get(t.get("gift") or "", 2) if product["price"] <= 100 else 2
+    return gift, bool(t.get("tracking_code_seen")), not t.get("kind"), -int(t.get("reviews") or 0)
+
+
+def ranked(extra: str = "") -> list:
+    """Planned ads whose product is proven to sell, best first. Plans from before 2026-12-16 wait to be read again."""
+    rows = db.q(f"SELECT * FROM ad_brands WHERE stage='planned' AND product_json LIKE ? {extra}", ('%"target"%',))
+    return sorted(rows, key=lambda b: (rank_key(json.loads(b["product_json"])), b["id"]))
 
 
 # ------------------------------------------------------------------ the plan
@@ -500,6 +683,7 @@ def make_plan(store: dict, product: dict) -> dict:
                   "color": store.get("color"), "instagram": (store.get("socials") or {}).get("instagram")},
         "product": {k: product.get(k) for k in ("title", "short_title", "url", "price", "compare_at", "currency",
                                                 "words", "product_type")},
+        "target": product.get("target"),  # why this product (never on screen)
         "images": [{"src": im["src"], "w": im.get("w"), "h": im.get("h")} for im in imgs[:6]],
         "music": {"mood": mood, "note": "only a track cleared for paid ads; name it and its licence in out/music.txt"},
         "scenes": scenes,
@@ -540,9 +724,10 @@ def _contact(rd: _Reader, domain: str, home) -> tuple[str | None, str]:
     return None, ""
 
 
-def _taken(domain: str) -> str | None:
-    """Already ours in some way: a brand row, a website-pitch business on the same domain, or do-not-contact."""
-    if db.q1("SELECT 1 AS x FROM ad_brands WHERE domain=?", (domain,)):
+def _taken(domain: str, again=None) -> str | None:
+    """Already ours in some way: a brand row (other than the one being read again), a website-pitch business on the
+    same domain, or do-not-contact."""
+    if db.q1("SELECT 1 AS x FROM ad_brands WHERE domain=? AND id!=?", (domain, again["id"] if again else 0)):
         return "duplicate"
     if db.q1("SELECT 1 AS x FROM businesses WHERE site_url LIKE ?", (f"%{domain}%",)):
         return "website_lane"
@@ -551,11 +736,12 @@ def _taken(domain: str) -> str | None:
     return None
 
 
-def read_store(host: str, source: str = "", rd: _Reader | None = None) -> int:
-    """Read one store and save it with its ad plan. Returns the ad_brands id; raises Skip(why) or RateLimited."""
+def read_store(host: str, source: str = "", rd: _Reader | None = None, again=None) -> int:
+    """Read one store and save it with its ad plan (again = its ad_brands row: read afresh, same row). Returns the
+    ad_brands id; raises Skip(why) or RateLimited."""
     rd = rd or _Reader()
     if source.endswith("woocommerce"):
-        return _read_woo(host, source, rd)
+        return _read_woo(host, source, rd, again)
     meta, _, _ = rd.json(f"https://{host}/meta.json")
     if not isinstance(meta, dict) or not meta.get("myshopify_domain"):
         raise Skip("not_shopify")
@@ -568,7 +754,7 @@ def read_store(host: str, source: str = "", rd: _Reader | None = None) -> int:
     if RESTRICTED.search(f"{meta.get('name', '')} {meta.get('description', '')}"):
         raise Skip("restricted")
     domain = _root(meta.get("domain") or host)
-    why = _taken(domain)
+    why = _taken(domain, again)
     if why:
         raise Skip(why)
     data, final, _ = rd.json(f"https://{domain}/products.json?limit=100")
@@ -576,7 +762,7 @@ def read_store(host: str, source: str = "", rd: _Reader | None = None) -> int:
         raise Skip("no_products")
     if _root(urlparse(final).hostname or "") != domain:  # the domain moved: read under the new name next time
         domain = _root(urlparse(final).hostname or domain)
-        if _taken(domain):
+        if _taken(domain, again):
             raise Skip("duplicate")
     raw = data["products"]
     if not _active(raw):
@@ -585,12 +771,27 @@ def read_store(host: str, source: str = "", rd: _Reader | None = None) -> int:
     products = [x for x in (shopify_product(p, domain, currency) for p in raw) if x]
     if not products:
         raise Skip("no_products")
+    products = [p for p in products if suitable(p)]
+    if not products:
+        raise Skip("no_fit")  # nothing in stock at a price and with photos that suit a short ad
     final, txt, status, _ = rd.get(f"https://{domain}/")
     if status >= 400 or "/password" in urlparse(final).path:
         raise Skip("closed")
     home = sitecheck._parse(final, txt)
-    hero = pick_hero(products, home_order(home.links, final))
-    email, how = _contact(rd, domain, home)
+    best: list[str] = []
+    path = best_seller_path(home.links, final)
+    if path:
+        try:
+            got, _, _ = rd.json(f"https://{domain}{path}/products.json?limit=24")
+            best = [x.get("handle") or "" for x in got.get("products") or []] if isinstance(got, dict) else []
+        except Skip:
+            pass
+    hero = prove(rd, products, txt, home_order(home.links, final), best)
+    if not hero:
+        raise Skip("no_reviews")
+    hero["target"] = targeting(hero, home.links, txt, best,
+                               any(re.search(r"gift ?card", p.get("title") or "", re.I) for p in raw))
+    email, how = (again["contact_email"], again["contact_source"]) if again else _contact(rd, domain, home)
     if not email:
         raise Skip("no_email")
     store = {"name": (meta.get("name") or domain).strip(), "domain": domain, "platform": "shopify",
@@ -598,12 +799,12 @@ def read_store(host: str, source: str = "", rd: _Reader | None = None) -> int:
              "logo": urljoin(final, sitecheck._logo(home)) if sitecheck._logo(home) else None,
              "color": sitecheck._brand_color(home), "socials": sitecheck._socials([home])}
     region = STATES.get((meta.get("province") or "").lower(), "")
-    return _save(store, hero, email, how, source, country, region, count)
+    return _save(store, hero, email, how, source, country, region, count, again)
 
 
-def _read_woo(host: str, source: str, rd: _Reader) -> int:
+def _read_woo(host: str, source: str, rd: _Reader, again=None) -> int:
     domain = _root(host)
-    why = _taken(domain)
+    why = _taken(domain, again)
     if why:
         raise Skip(why)
     data, _, total = rd.json(f"https://{domain}/wp-json/wc/store/v1/products?per_page=40&orderby=popularity")
@@ -622,8 +823,15 @@ def _read_woo(host: str, source: str, rd: _Reader) -> int:
     if status >= 400:
         raise Skip("closed")
     home = sitecheck._parse(final, txt)
-    hero = products[0]  # the Store API sorted them by sales (orderby=popularity)
-    email, how = _contact(rd, domain, home)
+    best = [p["handle"] for p in products]  # the Store API sorted them by sales (orderby=popularity)
+    fit = [p for p in products if suitable(p)]
+    good = [p for p in fit if proven(p["reviews"], p["stars"])]
+    if not good:
+        raise Skip("no_reviews" if fit else "no_fit")
+    hero = max(good, key=lambda p: p["reviews"])
+    hero["target"] = targeting(hero, home.links, txt, best,
+                               any(re.search(r"gift ?card", p.get("name") or "", re.I) for p in data))
+    email, how = (again["contact_email"], again["contact_source"]) if again else _contact(rd, domain, home)
     if not email:
         raise Skip("no_email")
     store = {"name": _html.unescape(home.meta.get("og:site_name") or home.title.split("|")[0].split(" - ")[0]).strip()
@@ -631,12 +839,20 @@ def _read_woo(host: str, source: str, rd: _Reader) -> int:
              "description": (home.meta.get("description") or "")[:300],
              "logo": urljoin(final, sitecheck._logo(home)) if sitecheck._logo(home) else None,
              "color": sitecheck._brand_color(home), "socials": sitecheck._socials([home])}
-    return _save(store, hero, email, how, source, "US" if config.ADS_COUNTRIES == ["US"] else "", "", count)
+    return _save(store, hero, email, how, source, "US" if config.ADS_COUNTRIES == ["US"] else "",
+                 (again["region"] or "") if again else "", count, again)
 
 
-def _save(store: dict, hero: dict, email: str, how: str, source: str, country: str, region: str, count: int) -> int:
+def _save(store: dict, hero: dict, email: str, how: str, source: str, country: str, region: str, count: int,
+          again=None) -> int:
     plan = make_plan(store, hero)
     now = db.iso()
+    if again:
+        db.update("ad_brands", again["id"], {
+            "domain": store["domain"], "name": store["name"][:120], "products_count": count,
+            "store_json": db.dumps(store), "product_json": db.dumps(hero), "plan_json": db.dumps(plan),
+            "render_attempts": 0, "render_error": None, "updated_at": now})
+        return again["id"]
     return db.insert("ad_brands", {
         "domain": store["domain"], "token": db.token(), "stage": "planned", "platform": store["platform"],
         "source": source.split(":")[0] or None, "name": store["name"][:120], "country": country or None,
@@ -645,43 +861,92 @@ def _save(store: dict, hero: dict, email: str, how: str, source: str, country: s
         "created_at": now, "updated_at": now})
 
 
-def read_candidates(limit: int | None = None, budget_s: int | None = None) -> dict:
+def _old_plans(limit: int) -> list:
+    """Plans made before the targeting (2026-12-16): read again, nothing about them was ever made or sent."""
+    return db.q("SELECT * FROM ad_brands WHERE stage='planned' AND emails_sent=0 AND video_key IS NULL "
+                "AND product_json NOT LIKE ? ORDER BY id DESC LIMIT ?", ('%"target"%', limit))
+
+
+def read_candidates(limit: int | None = None, budget_s: int | None = None, rd: _Reader | None = None) -> dict:
     limit = config.ADS_STORES_PER_PASS if limit is None else limit
     budget_s = config.ADS_FIND_BUDGET_S if budget_s is None else budget_s
-    t0, rd = time.monotonic(), _Reader()
+    t0, rd = time.monotonic(), rd or _Reader()
     stats: dict[str, int] = {"read": 0, "planned": 0}
-    for c in db.q("SELECT * FROM ad_candidates WHERE status='new' ORDER BY created_at LIMIT ?", (limit,)):
+    before = rd.requests
+    work = [("again", b) for b in _old_plans(limit)]
+    if len(work) < limit:
+        work += [("new", c) for c in db.q("SELECT * FROM ad_candidates WHERE status='new' ORDER BY created_at LIMIT ?",
+                                          (limit - len(work),))]
+    for kind, c in work:
         if time.monotonic() - t0 > budget_s:
             break
         stats["read"] += 1
+        why = None
         try:
-            read_store(c["host"], c["source"] or "", rd)
-            status = "done"
+            if kind == "again":
+                read_store(c["domain"], "again:" + (c["platform"] or ""), rd, again=c)
+            else:
+                read_store(c["host"], c["source"] or "", rd)
             stats["planned"] += 1
         except Skip as e:
-            status = "skip:" + e.why
-            stats[e.why] = stats.get(e.why, 0) + 1
+            why = e.why
         except RateLimited:
             stats["rate_limited"] = 1
             break  # same store next pass
         except Exception as e:  # noqa: BLE001  one odd store never stops the rest
             log.warning("store read failed: %s", type(e).__name__)
-            status = "skip:error"
-            stats["error"] = stats.get("error", 0) + 1
-        db.ex("UPDATE ad_candidates SET status=?, checked_at=? WHERE host=?", (status, db.iso(), c["host"]))
-    stats["requests"] = rd.requests
+            why = "error"
+        if why:
+            stats[why] = stats.get(why, 0) + 1
+        if kind == "new":
+            db.ex("UPDATE ad_candidates SET status=?, checked_at=? WHERE host=?",
+                  ("skip:" + why if why else "done", db.iso(), c["host"]))
+        elif why:
+            db.update("ad_brands", c["id"], {"stage": "skipped", "skip_reason": why, "updated_at": db.iso()})
+    stats["requests"] = rd.requests - before
     return stats
+
+
+def _top_up() -> dict:
+    waiting = db.q1("SELECT COUNT(*) AS n FROM ad_candidates WHERE status='new'")["n"]
+    return discover_cc() if waiting < config.ADS_CANDIDATES_MAX else {}
 
 
 def find() -> dict:
     """Scheduler task: top up the candidate list from Common Crawl, then read the next stores."""
     if not config.ADS_FIND:
         return {"skipped": "ADS_FIND off"}
-    out: dict = {}
-    waiting = db.q1("SELECT COUNT(*) AS n FROM ad_candidates WHERE status='new'")["n"]
-    if waiting < config.ADS_CANDIDATES_MAX:
-        out.update(discover_cc())
-    out.update(read_candidates())
+    if (_state("batch_until") or "") > db.iso():
+        return {"skipped": "a long store-finding run is on (one reader at a time)"}
+    out: dict = {**_top_up(), **read_candidates()}
+    _set_state("last_find", {**out, "at": db.iso()})
+    return out
+
+
+def batch(minutes: int, want: int) -> dict:
+    """A long run by hand (ads-batch.yml): read stores until `want` proven plans wait or the time is up. Same polite pace
+    as a normal pass, one store at a time; the scheduled finder pauses meanwhile."""
+    t0, rd, pauses = time.monotonic(), _Reader(), 0
+    total: dict[str, int] = {}
+    try:
+        while time.monotonic() - t0 < minutes * 60 and len(ranked()) < want:
+            _set_state("batch_until", db.iso(db.now() + timedelta(minutes=20)))
+            if not _old_plans(1):
+                _top_up()
+            st = read_candidates(limit=10, budget_s=600, rd=rd)
+            for k, v in st.items():
+                total[k] = total.get(k, 0) + v
+            log.info("ads batch: %s", total)
+            if st.get("rate_limited"):
+                pauses += 1
+                if pauses > 3:
+                    break
+                time.sleep(600)  # asked to slow down: a real pause, and after three of them we stop
+            elif not st["read"]:
+                break
+    finally:
+        _set_state("batch_until", None)
+    out = {**total, "ready": len(ranked())}
     _set_state("last_find", {**out, "at": db.iso()})
     return out
 
@@ -851,9 +1116,8 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
         return {"skipped": "Cloudflare secrets missing (the videos are hosted on reelkix.com/i/)"}
     limit = config.ADS_RENDER_PER_PASS if limit is None else limit
     stats = {"rendered": 0, "failed": 0}
-    # plans from before 2026-12-15 don't know whether the price is a "From" price: not made until the store is read again
-    rows = db.q("SELECT * FROM ad_brands WHERE stage='planned' AND video_key IS NULL AND render_attempts < 3 "
-                "AND product_json LIKE ? ORDER BY created_at LIMIT ?", ('%"price_from"%', limit))
+    # only products proven to sell, best first; plans from before that check (2026-12-16) are read again first
+    rows = ranked("AND video_key IS NULL AND render_attempts < 3")[:limit]
     for b in rows:
         # rendered, waits for its fact check: the three videos a buyer gets, plus the music note
         waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{b['id']}.mp4"
@@ -905,15 +1169,23 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
 
 def export_jobs(dest: str, limit: int = 5) -> list[str]:
     """Job folders for trying a video maker by hand (python -m creator_audit ads-jobs <folder>): nothing is
-    uploaded or marked. Each folder is named after the brand id."""
-    out = []
-    for b in db.q("SELECT * FROM ad_brands WHERE stage='planned' ORDER BY created_at LIMIT ?", (limit,)):
-        p = Path(dest) / f"ad_{b['id']}"
+    uploaded or marked. Best first; the folder is named after its place and the brand id (01_ad_123), and ranked.json
+    lists them with the reasons."""
+    out, rows = [], []
+    for b in ranked():
+        if len(out) >= limit:
+            break
+        p = Path(dest) / f"{len(out) + 1:02d}_ad_{b['id']}"
         try:
             make_job(b, p)
             out.append(str(p))
+            pr = json.loads(b["product_json"])
+            rows.append({"place": len(out), "job": p.name, "store": b["name"], "product": pr["title"], "url": pr["url"],
+                         "price": price_text(pr), "photos": len(pr["images"]), **(pr.get("target") or {})})
         except Skip:
-            continue
+            shutil.rmtree(p, ignore_errors=True)
+    Path(dest).mkdir(parents=True, exist_ok=True)
+    (Path(dest) / "ranked.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     return out
 
 

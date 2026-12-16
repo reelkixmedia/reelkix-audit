@@ -442,6 +442,11 @@ ADS_FIND = _b("ADS_FIND", True)  # read stores each pass (free: Common Crawl + t
 ADS_COUNTRIES = [c.upper() for c in _list("ADS_COUNTRIES", "US")]  # US first, the world later
 ADS_MIN_PRODUCTS = _i("ADS_MIN_PRODUCTS", 3)  # fewer = not really trading yet
 ADS_MAX_PRODUCTS = _i("ADS_MAX_PRODUCTS", 400)  # more = a big retailer with its own ad team
+# 2026-12-16 (Nikko: "businesses and products that actually sell"): the ad is for a product with real reviews
+ADS_MIN_REVIEWS = _i("ADS_MIN_REVIEWS", 25)
+ADS_MIN_STARS = _f("ADS_MIN_STARS", 4.0)
+ADS_MIN_PRICE = _f("ADS_MIN_PRICE", 15.0)
+ADS_MAX_PRICE = _f("ADS_MAX_PRICE", 150.0)
 ADS_ACTIVE_DAYS = _i("ADS_ACTIVE_DAYS", 365)  # a product changed in this many days = the store is alive
 ADS_STORES_PER_PASS = _i("ADS_STORES_PER_PASS", 25)
 ADS_FIND_BUDGET_S = _i("ADS_FIND_BUDGET_S", 540)

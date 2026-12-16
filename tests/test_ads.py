@@ -74,7 +74,16 @@ def store_pages(host="glowco.myshopify.com", domain="glowco.example", country="U
                                           "published_products_count": count, "myshopify_domain": host,
                                           "description": "Skincare that melts in."},
             f"https://{domain}/products.json?limit=100": PRODUCTS,
+            f"https://{domain}/products/melt-mask": product_page(),
             f"https://{domain}/": home}
+
+
+def product_page(n="212", stars="4.8", name="BioCollagen Melt Mask - melt-mask", best=None):
+    rating = {"ratingValue": stars, "reviewCount": n} | ({"bestRating": best} if best else {})
+    ld = {"@context": "https://schema.org", "@graph": [
+        {"@type": "Organization", "name": "Glow Co", "aggregateRating": {"ratingValue": "5", "reviewCount": "9999"}},
+        {"@type": "Product", "name": name, "aggregateRating": rating}]}
+    return f'<html><script type="application/ld+json">{json.dumps(ld)}</script></html>'
 
 
 def test_words_and_plan():
@@ -94,8 +103,7 @@ def test_words_and_plan():
     assert mask["compare_at"] == 39.99 and mask["price"] == 29.99 and len(mask["images"]) == 4
     order = adspec.home_order([("/collections/all/products/melt-mask", ""), ("/products/lip-balm", "")],
                               "https://glowco.example/")
-    assert adspec.pick_hero(prods, order)["handle"] == "melt-mask"
-    assert adspec.pick_hero(prods, [])["handle"] == "melt-mask", "no homepage order: most photos"
+    assert order == ["melt-mask", "lip-balm"]
     store = {"name": "Glow Co", "domain": "glowco.example", "logo": "https://example.com/logo.png", "color": "#7a3cff",
              "socials": {}}
     plan = adspec.make_plan(store, mask)
@@ -120,6 +128,55 @@ def test_words_and_plan():
     assert adspec.make_plan(store, mask)["scenes"][-1]["t1"] == 20.0
     config.ADS_SECONDS = 15
     print("words + plan OK")
+
+
+def test_targeting():
+    db.init()
+    p = adspec.shopify_product(_product(3, "melt-mask", images=4) | {"tags": ["Stocking Stuffer"]}, "g.example", "USD")
+    assert adspec.page_reviews(product_page(), p) == (212, 4.8), "the product's reviews, not the shop's"
+    assert adspec.page_reviews(product_page(name="Another thing"), p) == (0, 0.0)
+    assert adspec.page_reviews(product_page(n="1,204", stars="96", best="100"), p) == (1204, 4.8)
+    badge = ("<div class='jdgm-widget' data-id='7'></div><div class='jdgm-widget' data-id='3'><div data-average-rating='4.61' "
+             "data-number-of-reviews='88'></div></div><div class=\"loox-rating\" data-id=\"9\" data-rating=\"4.9\" data-raters=\"40\">")
+    assert adspec.badge_reviews(badge, "3") == (88, 4.61) and adspec.badge_reviews(badge, "9") == (40, 4.9)
+    assert adspec.badge_reviews(badge, "7") == (0, 0.0), "never the next product's stars"
+    assert adspec.proven(25, 4.0) and not adspec.proven(24, 5) and not adspec.proven(400, 3.9) and not adspec.proven(50, 48)
+    # fit: price, photos, size, clothes; sold out = no product
+    assert adspec.suitable(p) and not adspec.suitable({**p, "price": 14.99}) and not adspec.suitable({**p, "price": 151})
+    assert not adspec.suitable({**p, "images": p["images"][:1]}) and not adspec.suitable({**p, "title": "Cozy Hoodie"})
+    assert not adspec.suitable({**p, "images": [{"src": "x", "w": 600, "h": 800}] * 3})
+    gone = _product(5, "gone")
+    gone["variants"][0]["available"] = False
+    assert adspec.shopify_product(gone, "g.example", "USD") is None
+    for bad in ("Hapé Blend", "Rapé", "Nukini"):
+        assert adspec.shopify_product(_product(9, "x", title=bad), "g.example", "USD") is None, bad
+    assert adspec.shopify_product(_product(9, "x", title="Star Shaped Grape Candle"), "g.example", "USD")
+    # labels + order
+    links = [("/collections/holiday-gifts", "Shop"), ("/collections/best-sellers", "Top")]
+    t = adspec.targeting({**p, "reviews": 212, "stars": 4.8}, links, "<script>fbq('init')</script>", ["a", "melt-mask"], False)
+    assert t["gift"] == "product" and t["tracking_code_seen"] and t["best_seller_place"] == 2, t
+    assert adspec.targeting({**p, "tags": "", "reviews": 1, "stars": 1}, links, "", [], False)["gift"] == "store"
+    assert adspec.targeting({**p, "tags": "gift card", "reviews": 1, "stars": 1}, [], "", [], False)["gift"] is None
+    assert adspec.best_seller_path(links, "https://g.example/") == "/collections/best-sellers"
+    assert adspec.best_seller_path([("https://other.example/collections/best-sellers", "")], "https://g.example/") is None
+
+    def prod(price=30, **kw):
+        return {"price": price, "target": {"gift": None, "tracking_code_seen": False, "kind": None, "reviews": 50, **kw}}
+    xmas, jan = adspec.date(2026, 12, 16), adspec.date(2027, 1, 5)
+    gift, quiet = prod(gift="product", tracking_code_seen=True), prod(reviews=900)
+    loud, pricey = prod(tracking_code_seen=True, reviews=9000), prod(140, gift="product")
+    order = sorted([loud, pricey, quiet, gift], key=lambda x: adspec.rank_key(x, xmas))
+    assert order[0] is gift and order[1] is quiet and order[-1] is loud
+    assert min([gift, quiet], key=lambda x: adspec.rank_key(x, jan)) is quiet, "gifts stop leading after Christmas"
+    # robots: wildcards count
+    rob = ("User-agent: *\nDisallow: /collections/*sort_by*\nDisallow: /cart\nAllow: /cart/ok$\n\n"
+           "User-agent: BadBot\nDisallow: /")
+
+    def ok(path, ua=sitecheck.UA):
+        return adspec.robots_ok(rob, path, ua)
+    assert not ok("/collections/all?sort_by=best-selling") and ok("/collections/all/products.json") and not ok("/cart/x")
+    assert ok("/cart/ok") and not ok("/", "BadBot/1.0") and adspec.robots_ok("", "/x", "y")
+    print("targeting OK")
 
 
 def test_discovery():
@@ -162,13 +219,29 @@ def test_read_store():
                         (dict(count=1, host="s.myshopify.com", domain="s.example"), "size"),
                         (dict(host="n.myshopify.com", domain="n.example", home=HOME.replace("mailto:", "x:")
                               .replace("hello@glowco.example", "")), "no_email"),
+                        (dict(host="q.myshopify.com", domain="q.example"), "no_reviews"),
                         (dict(), "duplicate")):
-            adspec._Reader._raw = fake_web(store_pages(**kw))
+            pages = store_pages(**kw)
+            if why == "no_reviews":
+                pages["https://q.example/products/melt-mask"] = product_page(n="3")
+            adspec._Reader._raw = fake_web(pages)
             try:
                 adspec.read_store(kw.get("host", "glowco.myshopify.com"), "commoncrawl")
                 raise AssertionError(f"expected skip {why}")
             except adspec.Skip as e:
                 assert e.why == why, (e.why, why)
+        assert p["target"]["reviews"] == 212 and adspec.ranked()[0]["id"] == bid
+        # a plan from before the targeting is read again: same row and email, and dropped when nothing proves it sells
+        old = {k: v for k, v in p.items() if k != "target"}
+        db.update("ad_brands", bid, {"product_json": json.dumps(old)})
+        assert not adspec.ranked()
+        adspec._Reader._raw = fake_web({k.replace("glowco.myshopify.com", "glowco.example"): v
+                                        for k, v in store_pages().items()})
+        assert adspec.read_candidates(limit=1, budget_s=60)["planned"] == 1 and adspec.ranked()[0]["id"] == bid
+        db.update("ad_brands", bid, {"product_json": json.dumps(old)})
+        adspec._Reader._raw = fake_web({"https://glowco.example/meta.json": (404, "")})
+        assert adspec.read_candidates(limit=1, budget_s=60)["not_shopify"] == 1
+        assert db.q1("SELECT skip_reason FROM ad_brands WHERE id=?", (bid,))["skip_reason"] == "not_shopify"
         # a store the website lane already pitches is left alone
         now = db.iso()
         db.insert("businesses", {"place_id": "p_ads_1", "token": db.token(), "site_url": "https://webshop.example/",
@@ -211,6 +284,10 @@ def test_find_task_public_logs():
         assert res["planned"] == 1, res
         text = json.dumps(res) + json.dumps(adspec.summary(), default=str)
         assert "logtest" not in text and "@" not in text, "task results and logs carry counts only"
+        adspec._set_state("batch_until", db.iso(db.now() + adspec.timedelta(minutes=5)))
+        assert "skipped" in adspec.find(), "one reader at a time"
+        adspec._set_state("batch_until", None)
+        assert adspec.batch(1, 1)["ready"] == 1 and not adspec._state("batch_until")
         config.ADS_FIND = False
         assert "skipped" in adspec.find()
         config.ADS_FIND = True
@@ -239,6 +316,7 @@ if plan["brand"]["name"] != "NO MUSIC":
 def _planned(name: str, domain: str) -> dict:
     store = {"name": name, "domain": domain, "logo": "https://example.com/logo.png", "color": "#7a3cff", "socials": {}}
     hero = adspec.shopify_product(PRODUCTS["products"][2], domain, "USD")
+    hero["target"] = {"reviews": 212, "stars": 4.8, "gift": None, "tracking_code_seen": False, "kind": None}
     bid = adspec._save(store | {"platform": "shopify"}, hero, f"hi@{domain}", "site", "commoncrawl", "US", "FL", 12)
     return db.q1("SELECT * FROM ad_brands WHERE id=?", (bid,))
 
@@ -273,8 +351,8 @@ def test_render_slot():
         assert st == {"rendered": 0, "failed": 0, "held": 1} and not sent, "no fact check = nothing is uploaded"
         assert adspec.render_pending(cmd, limit=5)["held"] == 1
         old = db.q1("SELECT product_json FROM ad_brands WHERE id=?", (ok["id"],))["product_json"]
-        db.update("ad_brands", ok["id"], {"product_json": old.replace('"price_from"', '"x"')})
-        assert adspec.render_pending(cmd, limit=5) == {"rendered": 0, "failed": 0}, "a plan without the From check waits"
+        db.update("ad_brands", ok["id"], {"product_json": old.replace('"target"', '"x"')})
+        assert adspec.render_pending(cmd, limit=5) == {"rendered": 0, "failed": 0}, "a plan without proof that it sells waits"
         db.update("ad_brands", ok["id"], {"product_json": old})
         waits = Path(config.DATA_DIR) / "ads_to_check"
         three = [(waits / f"{n}_{ok['id']}.mp4").read_bytes() for n in ("ad", "ad_square", "ad_wide")]
@@ -456,6 +534,7 @@ def test_emails_gated_and_replies():
 
 if __name__ == "__main__":
     test_words_and_plan()
+    test_targeting()
     test_discovery()
     test_read_store()
     test_find_task_public_logs()

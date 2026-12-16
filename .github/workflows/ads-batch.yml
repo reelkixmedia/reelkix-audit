@@ -1,0 +1,55 @@
+name: ads-batch
+# Manual long run of the spec-ad store finder (2026-12-16): reads stores until enough proven products wait, then exports
+# the best ones as job folders for the video maker. No videos are made and no emails are sent.
+# Public repo: the log shows counts only, and the export is encrypted to scripts/ads_export_cert.pem (the private key
+# is only on Nikko's PC). Delete the artifact once it is downloaded; it goes by itself after a day.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Read stores for at most this many minutes (0 = only export what is ready)"
+        default: "150"
+      want:
+        description: "Stop once this many proven plans wait"
+        default: "25"
+      export:
+        description: "Job folders to export, best first"
+        default: "20"
+concurrency:
+  group: ads-batch
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TZ: America/New_York
+      BASE_URL: https://reelkix.com
+      SITE_URL: https://reelkix.com
+      WAKE_LINKS: "true"
+      MINUTES: ${{ inputs.minutes }}
+      WANT: ${{ inputs.want }}
+      EXPORT: ${{ inputs.export }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m creator_audit ads-batch "$MINUTES" "$WANT"
+      - run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ads_jobs"
+          python -m creator_audit ads-jobs "$out" "$EXPORT"
+          tar -C "$out" -czf "$RUNNER_TEMP/jobs.tgz" .
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/jobs.tgz" \
+            -out "$RUNNER_TEMP/jobs.tgz.cms" scripts/ads_export_cert.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ads-jobs-encrypted
+          path: ${{ runner.temp }}/jobs.tgz.cms
+          retention-days: 1
