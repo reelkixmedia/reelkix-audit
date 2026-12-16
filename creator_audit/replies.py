@@ -205,10 +205,42 @@ def _creator_reply(e, sender: str, text: str) -> str:
     return "reply"
 
 
+# An unsubscribe click reaches only the program whose link it was. Both programs read this mailbox, so each one mails
+# the new addresses here under this subject, and the other one adds them to its own list (2026-12-16).
+STOP_LIST = "Stop list"
+SHARED = "stop list of our other emails"
+
+
+def _read_stop_list(text: str) -> None:
+    for addr in re.findall(r"(?m)^\s*([\w.+'-]+@[\w-]+\.[\w.-]+)\s*$", text):
+        if not addr.lower().endswith(OWN_DOMAINS):
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (addr.lower(), None, SHARED, db.iso()))
+
+
+def share_stops() -> int:
+    """Mail the addresses that opted out here since the last list to the mailbox the outreach program reads too."""
+    last = db.q1("SELECT MAX(created_at) t FROM emails WHERE kind='alert' AND status='sent' AND subject LIKE ?",
+                 (STOP_LIST + "%",))["t"]
+    rows = db.q("SELECT email FROM dnc WHERE email IS NOT NULL AND reason NOT LIKE 'hard bounce%' AND reason<>? "
+                "AND created_at>=? ORDER BY id", (SHARED, last or ""))
+    new = [r["email"] for r in rows if "@" in r["email"]]
+    if not new:
+        return 0
+    text = ("Asked us to stop. The outreach program adds them to its own list by itself, nothing to do here.\n\n"
+            + "\n".join(new) + "\n")
+    emailer.send("alert", config.ZOHO_ADDR, f"{STOP_LIST} (websites)", f"<pre>{html.escape(text)}</pre>", text)
+    return len(new)
+
+
 def handle(msg) -> str:
-    """What one incoming message was: optout | auto | bounce | change | reply (a creator) | other."""
+    """What one incoming message was: optout | auto | bounce | change | reply (a creator) | stop_list | other."""
     sender = parseaddr(msg.get("From", ""))[1].lower()
     subject = str(msg.get("Subject", ""))
+    if sender.endswith(OWN_DOMAINS) and subject.startswith(STOP_LIST):
+        part = msg.get_body(preferencelist=("plain",))
+        _read_stop_list(part.get_content() if part else "")
+        return "stop_list"
     refs = f"{msg.get('In-Reply-To', '')} {msg.get('References', '')}"
     if sender.startswith(("mailer-daemon", "postmaster")) or re.search(r"delivery status|undeliver", subject, re.I):
         body = str(msg)
@@ -281,6 +313,10 @@ def run(days: int = 14) -> dict:
             conn.logout()
         except Exception:  # noqa: BLE001
             pass
+    try:
+        stats["stops_shared"] = share_stops()
+    except Exception as e:  # noqa: BLE001  the replies are in; the list goes out with the next run
+        log.warning("stop list not sent: %s", type(e).__name__)
     return stats
 
 

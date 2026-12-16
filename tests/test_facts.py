@@ -193,7 +193,8 @@ def test_replies_in_the_spam_folder_count():
         def fetch(self, num, what): return "OK", [(b"1", f"Message-ID: <{self.box}@x.test>\nFrom: z@x.test\n\nhi".encode())]
     for boxes, want in ((("INBOX", "Spam"), 2), (("INBOX",), 0)):   # no Spam folder: nothing breaks; seen mail isn't read twice
         Box.boxes = boxes
-        with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), mock.patch.object(replies.imaplib, "IMAP4_SSL", Box):
+        with mock.patch.object(config, "ZOHO_APP_PASSWORD", "x"), mock.patch.object(replies.imaplib, "IMAP4_SSL", Box), \
+                mock.patch.object(replies, "share_stops", lambda: 0):
             assert sum(replies.run().values()) == want
 
 
@@ -324,6 +325,34 @@ def test_clip_note_says_nothing_about_all_their_episodes():
         body = clips.checked_body(lead, f"Hi,\n\n{old}\n\nWant these every week?")
         assert "cover art" not in body and "from the audio of the episode" in body and "\n\nWant these" in body
         assert "cover art" not in (clips.checked_note(lead, old) or "")
+
+
+
+def test_unsubscribe_clicks_reach_the_other_program():
+    db.ex("DELETE FROM dnc")
+    assert replies.share_stops() == 0
+    b = _biz(emails_sent=1)
+    eid = db.insert("emails", {"business_id": b["id"], "to_email": b["contact_email"], "kind": "outreach", "status": "sent",
+                               "created_at": db.iso(), "token": "unsubtok1"})
+    db.insert("dnc", {"email": "gone@dead.test", "reason": "hard bounce: x", "created_at": db.iso()})
+    assert outreach.unsubscribe("unsubtok1") == b["contact_email"] and eid
+    sent = []
+    with mock.patch.object(emailer, "send", lambda kind, to, subject, html, text, **k: sent.append((to, subject, text))):
+        assert replies.share_stops() == 1
+    assert sent[0][0] == config.ZOHO_ADDR and b["contact_email"] in sent[0][2] and "gone@dead.test" not in sent[0][2]
+
+    def msg(frm, subject="Stop list (outreach)"):
+        m = EmailMessage()
+        m["From"], m["Subject"] = frm, subject
+        m.set_content("Asked us to stop.\n\nbob@cuts.test\nAnn@Nails.test\nnikko@getreelkix.com\n")
+        return m
+    assert replies.handle(msg("x@other.test")) == "other" and not emailer.is_dnc("bob@cuts.test")
+    assert replies.handle(msg("Nikko <nikko@getreelkix.com>")) == "stop_list"
+    assert emailer.is_dnc("bob@cuts.test") and emailer.is_dnc("ann@nails.test") and not emailer.is_dnc("nikko@getreelkix.com")
+    with mock.patch.object(emailer, "send", lambda *a, **k: sent.append(a)):      # never sent back
+        db.insert("emails", {"to_email": "x", "kind": "alert", "subject": "Stop list (websites)", "status": "sent",
+                             "created_at": db.iso(db.now() + timedelta(seconds=1)), "token": db.token()})
+        assert replies.share_stops() == 0 and len(sent) == 1
 
 
 if __name__ == "__main__":
