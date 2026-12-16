@@ -306,6 +306,18 @@ def test_no_website_claim_takes_a_full_look():
             assert local._email_details({}) == (lite, False)
         with mock.patch.object(local, "details_left", lambda: config.DETAILS_LOOK_RESERVE):
             assert local._email_details({}, must_look=True) == (lite, False)
+    # last night's scan is the look: no second one is paid for; an older one needs it
+    for days, want in ((0, False), (3, True)):
+        b, asked = _biz(created_at=db.iso(db.now() - timedelta(days=days))), []
+        keep = local.in_local_send_hours
+        local.in_local_send_hours = lambda city: True
+        try:
+            with mock.patch.object(local, "_email_details", lambda row, must_look=False: (asked.append(must_look), False)):
+                local.send_emails()
+        finally:
+            local.in_local_send_hours = keep
+            db.ex("DELETE FROM businesses WHERE id=?", (b["id"],))
+        assert asked == [want], asked
 
 
 def test_old_upload_numbers_of_a_young_channel():

@@ -1729,7 +1729,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]) or is_expired(b):
             res["blocked"] += 1
             continue
-        d, full = _email_details(b, must_look=kind == "first" and not _col(b, "site_json"))
+        built = db.parse_iso(_col(b, "created_at"))
+        scanned_today = bool(built) and built >= db.now() - timedelta(days=LISTING_FRESH_DAYS)
+        d, full = _email_details(b, must_look=kind == "first" and not _col(b, "site_json") and not scanned_today)
         if not d:
             continue
         if d.get("status", "OPERATIONAL") != "OPERATIONAL":  # closed since the scan: never pitch it
@@ -1741,8 +1743,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
                 res["has_website_now"] = res.get("has_website_now", 0) + 1
                 continue
-            built = db.parse_iso(_col(b, "created_at"))
-            if not full and built and built < db.now() - timedelta(days=LISTING_FRESH_DAYS):
+            if not full and not scanned_today:
                 res["listing_too_old"] = res.get("listing_too_old", 0) + 1  # waits for a full look at the listing
                 continue
         if full and d.get("rating") is not None:
