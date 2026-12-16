@@ -70,6 +70,9 @@ def handle(url: str | None, platform: str) -> str | None:
                                                    "login", "home.php", "help", "policies", "privacy", "tr", "watch",
                                                    "marketplace", "facebook", "reel", "hashtag", "wix", "squarespace"):
             return None
+        m = re.search(r"-(\d{10,20})$", parts[0])  # Smith-Homes-123456789012 = page 123456789012
+        if m:
+            return m.group(1)
         return parts[0].lower() if re.fullmatch(r"[A-Za-z0-9.\-]{3,80}", parts[0]) else None
     if platform == "instagram":
         bad = ("p", "reel", "reels", "explore", "accounts", "stories", "tv", "instagram", "wix", "squarespace", "about", "share")
@@ -98,6 +101,18 @@ def links(r) -> list[dict]:
     return out
 
 
+def _fb_key(facebook: str) -> str:
+    """Facebook treats smith.homes and SmithHomes as the same page."""
+    return "fb:" + facebook.lower().replace(".", "")
+
+
+def _site_key(website: str | None) -> str | None:
+    """The exact page they list as their website: "site:smithrealty.com/agents/jo"."""
+    u = (website or "").strip()
+    path = urlparse(u if "://" in u else "https://" + u).path.strip("/").lower() if u else ""
+    return f"site:{_host(website)}/{path}" if _host(website) else None
+
+
 def _host(website: str | None) -> str:
     u = (website or "").strip()
     return (urlparse(u if "://" in u else "https://" + u).hostname or "").lower().removeprefix("www.") if u else ""
@@ -105,7 +120,7 @@ def _host(website: str | None) -> str:
 
 def blocked(email: str | None, website: str | None, facebook: str | None) -> bool:
     """They told one of our engines to stop, by email or here (then their whole website's domain is on the list)."""
-    if emailer.is_dnc(email, f"fb:{facebook.lower()}" if facebook else None):
+    if emailer.is_dnc(email, _fb_key(facebook) if facebook else None) or emailer.is_dnc(None, _site_key(website)):
         return True
     host = _host(website)
     return bool(host and db.q1("SELECT 1 FROM dnc WHERE lower(email) LIKE ?", ("%@" + host,)))
@@ -114,11 +129,13 @@ def blocked(email: str | None, website: str | None, facebook: str | None) -> boo
 def _stop(r) -> None:
     """A no, for every engine: the page, the address and the company's domain ("@smithhomes.com"; share_stops mails it
     to the outreach program). An agent's page on a brokerage's site (smithrealty.com/agents/jo) isn't their own domain."""
-    db.ex("INSERT INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
-          (None, f"fb:{r['facebook'].lower()}", STOP_REASON, db.iso()))
+    for key in (_fb_key(r["facebook"]), _site_key(r["website"])):
+        if key:
+            db.ex("INSERT INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)", (None, key, STOP_REASON, db.iso()))
     host = _host(r["website"])
     u = (r["website"] or "").strip()
-    deep = bool(urlparse(u if "://" in u else "https://" + u).path.strip("/"))
+    path = urlparse(u if "://" in u else "https://" + u).path.strip("/").lower()
+    deep = bool(path) and not re.fullmatch(r"(home|index|main|welcome|about|contact)([-_][a-z]+)*(\.\w+)?|[a-z]{2}", path)
     own = host and "." in host and not (r["lane"] == "realtor" and deep) and not SHARED_HOSTS.search(host)
     for stop in (r["email"], f"@{host}" if own else None):
         if stop:
@@ -132,7 +149,7 @@ def add(rows: list[dict]) -> int:
         fb, email = handle(r.get("facebook"), "facebook"), (r.get("email") or "").strip().lower() or None
         if r["lane"] not in LANES or not fb or not (r.get("name") or "").strip():
             continue
-        if db.q1("SELECT 1 FROM social_leads WHERE lower(facebook)=? OR ref=?", (fb, r["ref"])) or blocked(email, r.get("website"), fb):
+        if db.q1("SELECT 1 FROM social_leads WHERE replace(lower(facebook),'.','')=? OR ref=?", (_fb_key(fb)[3:], r["ref"])) or blocked(email, r.get("website"), fb):
             continue
         if r["lane"] == "website" and email and db.q1("SELECT 1 FROM emails WHERE lower(to_email)=?", (email,)):
             continue  # already has our website emails

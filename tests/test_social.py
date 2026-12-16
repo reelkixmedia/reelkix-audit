@@ -61,10 +61,19 @@ assert emailer.is_dnc("someone@" + r["website"][8:]) and not emailer.is_dnc("som
 assert "@" + r["website"][8:] in [x["email"] for x in db.q("SELECT email FROM dnc WHERE email IS NOT NULL")], "goes to the other program"
 cased = [mk(61, "rental", website=None, email=None, facebook="https://facebook.com/PageOne"), mk(62, "rental", website=None, email=None, facebook="https://facebook.com/pageone")]
 assert social.add(cased) == 1
+same = [mk(70 + i, "rental", website=None, email=None, facebook=f"https://facebook.com/{u}") for i, u in enumerate(
+    ["smith.homes", "smithhomes", "Smith-Homes-123456789012", "pages/Smith-Homes/123456789012"])]
+assert social.add(same) == 2, "one page, spelled two ways"
 agent = mk(63, "realtor", email=None, website="https://bigbroker.example/agents/jo")
 assert social.add([agent]) == 1
 lid = db.q1("SELECT id FROM social_leads WHERE ref='r63'")["id"]
 social.mark_sent(lid, "instagram", "Hi"), social.mark(lid, "said_no")
+assert social.add([mk(80, "realtor", email=None, website="http://www.BigBroker.example/agents/jo/")]) == 0, "their second page"
+assert social.add([mk(81, "realtor", email=None, website="https://bigbroker.example/agents/al")]) == 1
+assert social.add([mk(82, "realtor", email=None, website="https://jo-homes.example/home")]) == 1
+lid = db.q1("SELECT id FROM social_leads WHERE ref='r82'")["id"]
+social.mark_sent(lid, "instagram", "Hi"), social.mark(lid, "said_no")
+assert emailer.is_dnc("jo@jo-homes.example"), "an agent's own site"
 assert not emailer.is_dnc("other@bigbroker.example"), "one agent's no is not the whole brokerage's"
 left = social.queue("builder")[0]["r"]
 db.ex("INSERT INTO dnc (email, reason, created_at) VALUES (?,'unsubscribed',?)", (left["email"], db.iso()))
