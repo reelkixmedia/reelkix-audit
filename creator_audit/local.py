@@ -1648,7 +1648,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? AND last_emailed_at<=? "
                   "AND first_visit_at IS NULL AND hold_reason IS NULL AND replied_at IS NULL "
-                  "AND NOT (COALESCE(email_round,1)=2 AND emails_sent>=2) "  # a second round is two emails, not three
+                  "AND COALESCE(email_round,1)<>2 "  # coming back is one email, no follow-ups
                   "AND id NOT IN (SELECT business_id FROM change_requests) "
                   # businesses first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
                   "AND (emails_sent < 2 OR id IN (SELECT business_id FROM emails WHERE business_id IS NOT NULL "

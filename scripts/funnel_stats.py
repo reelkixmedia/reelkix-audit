@@ -274,7 +274,7 @@ show("Bounces by reason wording and engine", "SELECT CASE WHEN lower(reason) LIK
 # 2026-12-16 (Nikko: what happens after the click, and do people who don't click get another try)
 show("From click to sale, first emails since 2026-12-16 (later steps can also come from a second email)",
      "SELECT COUNT(*) emailed, SUM(link_opened_at IS NOT NULL) clicked, SUM(first_visit_at IS NOT NULL) saw_their_site, "
-     "SUM(price_seen_at IS NOT NULL) saw_the_price, SUM(checkout_at IS NOT NULL) opened_checkout, "
+     "SUM(price_seen_at IS NOT NULL) reached_the_buy_button, SUM(checkout_at IS NOT NULL) opened_checkout, "
      "SUM(paid_at IS NOT NULL) paid FROM businesses WHERE id IN (SELECT business_id FROM emails WHERE kind='outreach' "
      "AND status='sent' AND business_id IS NOT NULL GROUP BY business_id HAVING MIN(created_at)>='2026-12-16')")
 show("Website emails by day: first emails and second tries", "SELECT substr(created_at,1,10) d, SUM(kind='outreach') first_emails, "
