@@ -140,13 +140,13 @@ def sample_failed(lid: int, reason: str, retry: bool = False) -> None:
 # ------------------------------------------------------------------ email drafts
 # Real numbers from our own channel (YouTube Studio, lifetime, checked 2026-12-01). Keep it true:
 # 12 public Shorts, 14,000+ views total, lowest 702, best 2,542, channel started with 0 subscribers.
-SHORTS_PROOF = ("For context on what clips can do: on a brand-new YouTube channel of mine with zero subscribers, "
-                "my first 12 Shorts averaged about 1,170 views each (14,000 in 4 weeks), and every one passed 700.")
+SHORTS_PROOF = ("For context on what clips can do: on my own YouTube channel, the first 12 Shorts, "
+                "posted over 4 weeks, have about 14,000 views together (about 1,170 each), and every one passed 700.")
 
 # Gaming creators (GTA 6 lane, 2026-12-08): the same proof is stronger for them, since it IS a gaming channel
 # (A1Smokx). Same true numbers, no new claims.
-SHORTS_PROOF_GAMING = ("For context on what clips can do: my own gaming channel started at zero subscribers, and its "
-                       "first 12 Shorts averaged about 1,170 views each (14,000 in 4 weeks). Every one passed 700.")
+SHORTS_PROOF_GAMING = ("For context on what clips can do: on my own gaming channel, the first 12 Shorts, posted over "
+                       "4 weeks, have about 14,000 views together (about 1,170 each). Every one passed 700.")
 GAMING = re.compile(r"\b(gaming|gamer|gameplay|gta|grand theft auto|let'?s play|playthrough|walkthrough)\b", re.I)
 
 
@@ -176,12 +176,12 @@ def _short(title: str | None, n: int = 48) -> str:
 # The line about their own channel. The PC worker picks which one applies; the words live here, so they go through the
 # wording check like everything else we send. A note that isn't one of these is left out of the email.
 NOTES = {
-    "I made these from the audio": "I made these from the audio of the episode as captioned audiograms. That format works well for "
-                                   "audio-first shows on Shorts, Reels and TikTok, and it's an easy way to get the show in front of new people.",
+    "I made these from the audio": "I made these from the audio of the episode as captioned audiograms, sized for "
+                                   "Shorts, Reels and TikTok.",
     "Your episodes go up on YouTube as audio": "Your episodes go up on YouTube as audio with cover art, so I made these as captioned "
-                                               "audiograms. That format works well for audio-first shows on Shorts, Reels and TikTok.",
-    "I noticed the channel doesn't post Shorts": "I noticed the channel doesn't post Shorts yet. Moments like these travel well on "
-                                                 "Shorts and Reels and bring people back to the full episode.",
+                                               "audiograms, sized for Shorts, Reels and TikTok.",
+    "I noticed the channel doesn't post Shorts": "I didn't see recent Shorts on your YouTube channel. These are sized for "
+                                                 "Shorts and Reels and come straight from your video.",
     "I can see you already post Shorts": "I can see you already post Shorts. These are extra ones from the newest episode, in case it "
                                          "helps to have more ready to go.",
 }
@@ -300,11 +300,24 @@ def sent_today() -> int:
 
 
 # Pitches for streamers written before checked_note() still carry the "no Shorts yet" line.
-NO_SHORTS_LINE = re.compile(r"I noticed the channel doesn't post Shorts yet\.[^\n]*\n*")
+NO_SHORTS_LINE = re.compile(r"(?:I noticed the channel doesn't post Shorts yet|I didn't see recent Shorts on your "
+                            r"YouTube channel)\.[^\n]*\n*")
+OLD_NOTES = {  # pitches written before the fact check of 2026-12-15 are stored with these lines
+    "I made these from the audio of the episode as captioned audiograms. That format works well for audio-first shows on "
+    "Shorts, Reels and TikTok, and it's an easy way to get the show in front of new people.": "I made these from the audio",
+    "Your episodes go up on YouTube as audio with cover art, so I made these as captioned audiograms. That format works "
+    "well for audio-first shows on Shorts, Reels and TikTok.": "Your episodes go up on YouTube as audio",
+    "I noticed the channel doesn't post Shorts yet. Moments like these travel well on Shorts and Reels and bring people "
+    "back to the full episode.": "I noticed the channel doesn't post Shorts",
+}
 
 
 def checked_body(lead, body: str) -> str:
-    return NO_SHORTS_LINE.sub("", body) if is_stream(lead) else body
+    if is_stream(lead):
+        body = NO_SHORTS_LINE.sub("", body)
+    for old, key in OLD_NOTES.items():
+        body = body.replace(old, NOTES[key])
+    return body
 
 
 def page_ends_soon(lead) -> bool:

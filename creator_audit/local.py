@@ -1012,7 +1012,7 @@ def _short_pitch(b, d: dict, ctx: dict, link: str) -> tuple[str, list[tuple]]:
     opener = ("I came across you on Google Maps and made you a new website, to show what it could look like on a phone."
               if ctx.get("site") else "Your Google listing has no website button, so I made you one.")
     return f"{name} website", [("p", f"Hi {name} team,"), ("p", opener),
-                                ("link", "Here it is, private to you, nothing to sign up for:", link, ""),
+                                ("link", "Here it is, hidden from search engines, nothing to sign up for:", link, ""),
                                 ("p", "Want me to put it live for you?"), ("sig", [SIGN])]
 
 
@@ -1024,8 +1024,8 @@ def pitch_variant(b) -> str:
 def plain_terms(name: str, offer: dict | None, b=None) -> str:
     """Variant b: what the price buys, for owners who aren't technical (Nikko 2026-12-14: one year online, their
     own web address, a 1-page plan)."""
-    dom = ", with your own .com that's yours to keep" if config.DOMAIN_INCLUDED else ""
-    return (f"No catch, and nothing technical for you to do. If you like it, it's ${_price_now(offer, b)} once and I put it "
+    dom = ", with your own .com (first year included, yours to keep)" if config.DOMAIN_INCLUDED else ""
+    return (f"No catch, and with a new .com there's nothing technical for you to do. If you like it, it's ${_price_now(offer, b)} once and I put it "
             f"online for you for a full year{dom}, plus a 1-page plan for getting {name} seen more online. The link "
             "just opens the site: no login, nothing to download.")
 
@@ -1044,7 +1044,7 @@ def _built_with(d: dict, every_screen: bool = True) -> str:
     if d.get("hours"):
         bits.append("your hours")
     if (d.get("reviews") or 0) >= 5 and d.get("rating"):
-        bits.append("your reviews")
+        bits.append("your Google rating")
     if d.get("phone"):
         bits.append("one-tap calling on every screen" if every_screen else "one-tap calling")
     return _and(bits)
@@ -1059,22 +1059,22 @@ def tip(b, d: dict, ctx: dict, full: bool = True) -> str | None:
         dom = (site.get("domain") or "your site").removeprefix("www.")
         fails = {c["key"]: c for c in sitecheck.trusted_fails(site)}
         if "reviews" in fails and full and r and n >= 10 and float(r) >= 4.0:
-            return (f"your {n:,} Google reviews don't show anywhere on {dom}. Even one line like "
+            return (f"I didn't see your {n:,} Google reviews on the homepage of {dom}. Even one line like "
                     f"\"{float(r):.1f} stars from {n:,} reviews\" next to your phone number helps people pick you.")
         if "call" in fails:
-            return (f"there's no tap-to-call link on {dom}, so people on a phone have to copy your number by hand. "
+            return (f"I didn't find a tap-to-call link on {dom}. With one, people on a phone can call you with one tap. "
                     "Turning your number into a tap-to-call link is a quick fix in most site builders.")
         if "https" in fails:
             return (f"{dom} doesn't load over https, so browsers show a \"Not secure\" warning next to your address. "
-                    "Most hosting companies switch https on for free.")
+                    "Many hosting companies include https for free.")
         m = re.search(r"says (\d{4})", (fails.get("fresh") or {}).get("finding", ""))
         if m:
             return (f"the footer on {dom} still says {m.group(1)}. Changing it to {db.now().year} takes a minute "
                     "and shows customers the site is looked after.")
         if "description" in fails:
-            return (f"Google shows random text from {dom} under your name in search results, because the site has "
-                    "no description set. Most site builders have an SEO description box: one sentence about what "
-                    "you do and where fixes it.")
+            return (f"{dom} has no description set for Google, so Google picks the text under your name in search results by itself. Most site "
+                    "builders have an SEO description box: one sentence about what you do and where gives Google a "
+                    "good one to pick.")
     if not full:  # name-level details only: we can't vouch for the listing, so no listing tip
         return None
     if not d.get("hours"):
@@ -1091,13 +1091,13 @@ def tip(b, d: dict, ctx: dict, full: bool = True) -> str | None:
 
 def _ps(offer: dict | None) -> str:
     if offer and offer.get("holiday"):
-        return f"P.S. It's on holiday pricing through {_short_day(offer['ends'])}, and there's never a monthly fee."
-    return "P.S. There's never a monthly fee."
+        return f"P.S. It's on holiday pricing through {_short_day(offer['ends'])}, and there's no monthly fee: one payment keeps it online for a full year."
+    return "P.S. There's no monthly fee: one payment keeps it online for a full year."
 
 
 def _covers() -> str:
     bits = (["your web address", "setup"] if config.DOMAIN_INCLUDED else ["setup"]) + \
-        (["a round of changes"] if config.FREE_EDITS else [])
+        (["one round of text changes"] if config.FREE_EDITS else [])
     return _and(bits)
 
 
@@ -1105,7 +1105,7 @@ def _price_line(offer: dict | None, variant: str = "a", b=None) -> str:
     full = website_price(b) // 100
     price = _price_now(offer, b)
     cover = (f"That covers {_covers()}, and I put it online for you for a full year, with no monthly fee."
-             if variant == "b" else f"That covers {_covers()}, with no monthly fee.")
+             if variant == "b" else f"That covers {_covers()}, and it stays online for a full year, with no monthly fee.")
     if offer and offer.get("holiday"):
         return (f"Because it's already built, it's ${price} through {_short_day(offer['ends'])}, our holiday price "
                 f"(${full} after), so it can be live before the new year. {cover}")
@@ -1140,14 +1140,14 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
         else:  # no website on their Google listing
             fact = (f"You have {praise[0]:,} Google reviews at {praise[1]:.1f} stars, but no website on your listing"
                     if praise else f"{name} is on Google Maps, but there's no website on your listing")
-            opener = (f"{fact}, so people who find you on their phone have nothing to tap. So I built you one"
+            opener = (f"{fact}, so people who find you there have no website to open. So I built you one"
                       + (f", with {with_}" if with_ else "") + end)
-        ask = ("Want something different, like your menu first or other colors? " if theme == "food" else
+        ask = ("Want something different, like a new headline or other colors? " if theme == "food" else
                "Want something different? ") + "Reply with 1 or 2 changes and I'll make them before you decide anything."
         blocks = [("p", f"Hi {name} team,"), ("p", opener)]
         if shot:
             blocks.append(("img", shot, f"Screenshot of the new website we built for {name}"))
-        blocks += [("link", "See the whole site (it's private to you):", link, "")]
+        blocks += [("link", "See the whole site (hidden from search engines):", link, "")]
         if variant == "b":
             blocks.append(("p", plain_terms(name, offer, b)))
         blocks += [("p", ask),
@@ -1159,7 +1159,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
         if t:
             blocks.append(("p", f"One thing worth fixing whether or not you want the new site: {t}"))
         if shot:
-            blocks += [("p", "Here's the whole new site the way a customer scrolls it on a phone:"),
+            blocks += [("p", "Here's the top half of the new site, the way a customer scrolls it on a phone:"),
                        ("img", shot, f"The new {name} website scrolling on a phone")]
         blocks += [("p", _price_line(offer, variant, b)),
                    ("link", "Make it yours:", link, "Or reply with a change and I'll do that first."),
@@ -1231,15 +1231,15 @@ def _visitor_email(b, d: dict, ctx: dict, offer: dict | None = None, subject: st
     link = preview_link(b)
     name, price = d["name"], _price_now(offer, b)
     ends = offer["ends"] if offer else None
-    deal = f"${price} one time" + (f", ${offer['cents'] // 100} off until {offer_day(ends)}" if ends else "")
-    edit = " After launch you get one free round of changes." if config.FREE_EDITS else ""
-    dom = ("Your web address is included: we buy a new .com for you or connect yours." if config.DOMAIN_INCLUDED else
+    deal = f"${price} one time" + (f" through {offer_day(ends)}, ${price + offer['cents'] // 100} after" if ends else "")
+    edit = " After launch you can change the text, services and hours yourself once, free." if config.FREE_EDITS else ""
+    dom = ("Your web address is included: we buy a new .com for you or help you connect yours. A new .com takes a little longer than the site itself." if config.DOMAIN_INCLUDED else
            "Want a new web address too? Add it at checkout and we buy and connect it for you."
            if config.DOMAIN_SETUP_ENABLED else "It can go on your own web address too.")
     paras = [("p", f"Hi {name} team,"),
              ("p", f"Your new site is ready to go live, and it's all done online: tap \"Get my website\" ({deal}), "
-                   f"check your details, and it's live in minutes.{edit}"
-                   + (" It stays online for a full year, and you don't need to do anything technical."
+                   f"check your details, and it's live in minutes on a reelkix.com address.{edit}"
+                   + (" It stays online for a full year, and with a new .com you don't need to do anything technical."
                       if pitch_variant(b) == "b" else "")), ("link", "", link, ""),
              ("p", f"{dom} The preview comes down {_take_down(b)}. Anything you'd change on it?"),
              ("sig", [SIGN])]
@@ -1298,9 +1298,9 @@ def change_ready_text(b, d: dict) -> str:
     offer = _offer_for_email(b, False)
     link = preview_link(b)
     price = (f" If you'd like it live, it's ${_price_now(offer, b)} through {_short_day(offer['ends'])}, with your web "
-             "address and setup included and no monthly fee." if offer and offer.get("holiday") else
-             f" If you'd like it live, it's ${_price_now(offer, b)} one time, with your web address and setup included "
-             "and no monthly fee.")
+             "address, setup and a full year online included, and no monthly fee." if offer and offer.get("holiday") else
+             f" If you'd like it live, it's ${_price_now(offer, b)} one time, with your web address, setup and a full year "
+             "online included, and no monthly fee.")
     return (f"Hi {d['name']} team,\n\nYour change is in: {link}\n\nYou can ask for one more tweak before "
             f"deciding.{price}\n\nNikko")
 

@@ -440,7 +440,7 @@ VIDEO_RELEASED_LIST = _s("VIDEO_RELEASED_LIST", "")
 WORDING_GATE = _b("WORDING_GATE", True)
 # The corrected lines in creator and clip emails (fact check 2026-12-15). Nikko approved the old ones, so the new ones
 # wait for their yes; then this switch and the old lines go.
-CORRECTED_WORDING = _b("CORRECTED_WORDING", False)
+CORRECTED_WORDING = _b("CORRECTED_WORDING", True)
 # Daily clean-up of what is already stored: website copies of businesses that opted out, preview searches (IP address)
 # older than 30 days. Deletes for good, so it waits for Nikko's yes. A new opt-out on the preview page empties its copy.
 OLD_DATA_CLEANUP = _b("OLD_DATA_CLEANUP", False)

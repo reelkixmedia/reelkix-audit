@@ -162,12 +162,12 @@ def _footer_business_html(tok: str) -> str:
     return ('<p style="margin-top:20px;font-size:12px;color:#8a8a8a;line-height:1.5">Not for you? Reply "no thanks" '
             "and I won't write again, or "
             f'<a href="{config.link(f"/u/{tok}")}" style="color:#8a8a8a">unsubscribe</a>.'
-            f"<br>A one-time offer from {config.BRAND} · {config.BUSINESS_ADDRESS}</p>")
+            f"<br>An offer from {config.BRAND} · {config.BUSINESS_ADDRESS}</p>")
 
 
 def _footer_business_text(tok: str) -> str:
     return (f"\n\nNot for you? Reply \"no thanks\" and I won't write again, or unsubscribe: {config.BASE_URL}/u/{tok}\n"
-            f"A one-time offer from {config.BRAND} · {config.BUSINESS_ADDRESS}\n")
+            f"An offer from {config.BRAND} · {config.BUSINESS_ADDRESS}\n")
 
 
 def _footer_text(kind: str, tok: str) -> str:

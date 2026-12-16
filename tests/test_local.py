@@ -132,7 +132,7 @@ def test_local_flow():
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
     assert f"Reply-To: {config.SUPPORT_EMAIL}" in mail  # notify.reelkix.com has no inbox: replies must land somewhere
     text = _plain(mail)
-    assert "List-Unsubscribe" in mail and "s new website" in text and "never a monthly fee" in text and "/o/" not in mail, text
+    assert "List-Unsubscribe" in mail and "s new website" in text and "no monthly fee" in text and "/o/" not in mail, text
     e = db.q1("SELECT * FROM emails WHERE business_id=?", (b2["id"],))
     assert e
 
@@ -297,7 +297,7 @@ def test_redesign_flow():
     assert res["sent"] >= 1, res
     mail = sorted(config.OUTBOX_DIR.glob("*outreach*"))[-1].read_text()
     text = _plain(mail)
-    assert "s new website" in text and "unsubscribe" in text and "never a monthly fee" in text and "/o/" not in mail, text
+    assert "s new website" in text and "unsubscribe" in text and "no monthly fee" in text and "/o/" not in mail, text
     assert "Google reviews at" in text or "came up on Google Maps" in text, text  # kind and true, never a grade
     assert "/100" not in text and "fix" not in text.split("Nikko")[0].lower(), text
     # preview: their new site first (2026-12-11), mock = premium template with THEIR logo + photos
@@ -521,7 +521,7 @@ def test_engine_fixes_2026_12_08():
         config.LOCAL_VISITOR_FOLLOWUP = False
     mail = sorted(config.OUTBOX_DIR.glob("*outreach_followup*visit*"))[-1].read_text()
     body = mail.split("\n\n", 1)[1]
-    assert "Subject: Re: " in mail and "ready to go live" in mail and "one free round of changes" in mail
+    assert "Subject: Re: " in mail and "ready to go live" in mail and "yourself once, free" in mail
     assert "Unsubscribe" in mail and f"/b/{b['token']}" in mail
     words = len(_plain(mail).split("\n\n", 1)[1].split("Not for you?")[0].split())
     assert words < 90, words
@@ -775,7 +775,7 @@ def test_price_with_web_address_2026_12_08():
         assert row["emails_sent"] == 1 and row["offer_ends_at"], dict(row)
         assert db.parse_iso(row["offer_ends_at"]) == local.holiday_ends()
         mail = mails(new["token"])[-1]
-        assert "P.S. It's on holiday pricing through December 31, and there's never a monthly fee." in mail, mail
+        assert "P.S. It's on holiday pricing through December 31, and there's no monthly fee: one payment keeps it online for a full year." in mail, mail
         assert "$249" not in mail and "$299" not in mail and "$749" not in mail, mail
         assert "Reply with 1 or 2 changes" in mail and "Nikko\nI build websites for local businesses\nreelkix.com" in mail
         assert len(mail.split("\n\n", 1)[1].split("Not for you?")[0].split()) < 100, mail
@@ -808,7 +808,7 @@ def test_price_with_web_address_2026_12_08():
             o = local._offer_for_email(dict(row, offer_ends_at=db.iso(kept)), False)
             assert o and not o["holiday"] and abs((o["ends"] - kept).total_seconds()) < 2
             ps = local._business_email(dict(row, emails_sent=0), d, ctx, 0, None)[2]
-            assert "P.S. There's never a monthly fee." in ps and "holiday" not in ps
+            assert "P.S. There's no monthly fee: one payment keeps it online for a full year." in ps and "holiday" not in ps
         # gone by: the preview shows the full price again
         db.ex("UPDATE businesses SET offer_ends_at=? WHERE id=?", (db.iso(db.now() - timedelta(hours=1)), new["id"]))
         assert "Get my website · $299" in c.get(f"/b/{new['token']}?staff=1").text
@@ -1230,7 +1230,7 @@ def test_pitch_rewrite_2026_12_11():
             assert local.pitch_sender() == ("Nikko at Reelkix <nikko@notify.reelkix.com>", None)
             with mock.patch.object(local, "_resend_pitches_today", return_value=config.PITCH_RESEND_DAILY):
                 assert local.pitch_sender() is None
-    assert "Not for you? Reply \"no thanks\"" in emailer._footer_business_text("t") and "A one-time offer from" in emailer._footer_business_text("t")
+    assert "Not for you? Reply \"no thanks\"" in emailer._footer_business_text("t") and "An offer from" in emailer._footer_business_text("t")
 
     # the first email's Message-ID threads the rest (our own domain, so the other engine leaves replies alone)
     eid = emailer.send("outreach", b["contact_email"], f"{local._possessive('Shop')} new website", "<p>x</p>", "x",
@@ -1554,7 +1554,7 @@ def test_plain_terms_2026_12_14():
     assert sb == "I built Summit Peak Roofing a website" and sa == "Summit Peak Roofing's new website"
     assert "online for you for a full year" in tb and "nothing technical" in tb and "1-page plan" in tb
     assert "no login, nothing to download" in tb and f"${config.PRICE_WEBSITE // 100}" in tb
-    assert "full year" not in ta  # the control keeps the approved wording
+    assert "1-page plan" not in ta and "no monthly fee" in ta  # the shorter version
     assert "online for you for a full year" in local._business_email(odd, d, ctx_o, 1, None)[2]
     with mock.patch.object(config, "PITCH_AB", False):
         assert local.pitch_variant(odd) == "a"
@@ -1567,7 +1567,7 @@ def test_plain_terms_2026_12_14():
     with mock.patch.object(config, "DOMAIN_INCLUDED", True):
         kb = assistant.sales_knowledge(odd, name=d["name"], price=24900, full_price=29900, offer_until=None,
                                        pro_price=None, expires=None, redesign=False, staff=True)
-        assert "your own .com that's yours to keep" in local._business_email(odd, d, ctx_o, 0, None)[2]
+        assert "your own .com (first year included, yours to keep)" in local._business_email(odd, d, ctx_o, 0, None)[2]
     by = {t["id"]: t["a"] for t in kb["topics"]}
     assert "full year" in by["renew"] and "yours to keep" in by["own"] and "full year" in by["monthly"]
     # the 1-page plan: their own checks, their trade's channels, three priorities, one page

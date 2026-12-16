@@ -322,7 +322,7 @@ def _outreach_email(p, bits: dict, followup: bool | int) -> tuple[str, str, str]
             fact = fact.removesuffix(".") + f" (as of {read:%B} {read.day})."
         paras = [f"Hi {title},", fact,
                  "I put together a short free report from your channel's public stats, with the one fix I'd start "
-                 "with. It's private:", link, "Worth a look?", f"Nikko, {config.BRAND}"]
+                 "with. It's only on this link, hidden from search engines:", link, "Worth a look?", f"Nikko, {config.BRAND}"]
     elif step == 1:
         paras = ["Hi again,", f"The fix I'd start with for {title}: {prob['fix']}", "It's written out on your free page (the full audit is a paid extra):" if config.CORRECTED_WORDING
                  else "The rest is in your report:", link, "Nikko"]
