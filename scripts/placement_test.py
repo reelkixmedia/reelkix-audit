@@ -1,4 +1,4 @@
-"""Inbox or spam? One real website email from each sending address, ONLY to ADMIN_EMAIL (Nikko's own inbox). Same code,
+"""Inbox or spam? One real website email from each sending address, ONLY to PLACEMENT_TO (Nikko's own inbox). Same code,
 wording, headers and footer as the emails businesses get; two made-up businesses, so the preview link opens "not found".
 Uses an empty throwaway database: nothing is counted or scheduled. Prints no address. Started by hand only: test emails
 go out on Mondays, or when Nikko says yes."""

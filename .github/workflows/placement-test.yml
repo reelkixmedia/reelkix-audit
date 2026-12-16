@@ -1,5 +1,5 @@
 name: placement-test
-# Inbox or spam? One real website email from each of our two sending addresses, ONLY to ADMIN_EMAIL (Nikko's own inbox):
+# Inbox or spam? One real website email from each of our two sending addresses, ONLY to PLACEMENT_TO (Nikko's own inbox):
 # scripts/placement_test.py. By hand only: Mondays, or when Nikko says yes. Prints no addresses and no keys.
 on:
   workflow_dispatch: {}
@@ -16,7 +16,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: PYTHONPATH=. python scripts/placement_test.py
         env:
-          TO: ${{ secrets.ADMIN_EMAIL }}
+          TO: ${{ secrets.PLACEMENT_TO }}
           BASE_URL: https://reelkix.com
           SITE_URL: https://reelkix.com
           WAKE_LINKS: "true"
