@@ -1586,7 +1586,8 @@ def _comeback_start() -> str:
 
 
 def comeback_on() -> bool:
-    return bool(config.LOCAL_COMEBACK_FROM) and db.iso() >= _comeback_start()
+    """Off while LOCAL_COMEBACK_FROM is empty, and until its own sentences passed the fact check (lane "comeback")."""
+    return bool(config.LOCAL_COMEBACK_FROM) and db.iso() >= _comeback_start() and not emailer.wording_hold("comeback")
 
 
 def first_order(rows) -> list:
