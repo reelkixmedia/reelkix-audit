@@ -380,14 +380,14 @@ def checkout_success(session_id: str):
         return RedirectResponse(_after_payment(order), status_code=303)
     import stripe
     stripe.api_key = config.STRIPE_SECRET_KEY
-    s = stripe.checkout.Session.retrieve(session_id)
-    if (s.metadata or {}).get("app") != config.STRIPE_APP_TAG:
+    s = json.loads(str(stripe.checkout.Session.retrieve(session_id)))  # a plain dict in every stripe version
+    md = s.get("metadata") or {}
+    if md.get("app") != config.STRIPE_APP_TAG:
         return msg("Not found", "We couldn't find that order.", 404)
-    if s.payment_status != "paid":
+    if s.get("payment_status") != "paid":
         return msg("Payment pending", "We haven't received confirmation from Stripe yet. Refresh in a minute.")
-    md = s.metadata or {}
-    email = (s.customer_details or {}).get("email") if isinstance(s.customer_details, dict) else getattr(s.customer_details, "email", None)
-    return RedirectResponse(fulfill(s.id, md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", ""),
+    email = (s.get("customer_details") or {}).get("email")
+    return RedirectResponse(fulfill(s["id"], md.get("tier", "standard"), email, md.get("ref", ""), md.get("addon", ""),
                                     _off(md)), status_code=303)
 
 
@@ -407,9 +407,10 @@ async def stripe_webhook(request: Request, stripe_signature: str = Header(None))
     import stripe
     payload = await request.body()
     try:
-        event = stripe.Webhook.construct_event(payload, stripe_signature, config.STRIPE_WEBHOOK_SECRET)
+        stripe.Webhook.construct_event(payload, stripe_signature, config.STRIPE_WEBHOOK_SECRET)  # checks the signature
     except Exception:  # noqa: BLE001
         raise HTTPException(400, "bad signature")
+    event = json.loads(payload)  # plain dicts: newer stripe objects have no .get() and paid orders were lost (2026-12-16)
     obj = event["data"]["object"]
     md = obj.get("metadata") or {}
     if event["type"] == "checkout.session.completed" and obj.get("payment_status") == "paid":
