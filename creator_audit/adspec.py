@@ -100,7 +100,7 @@ CLOTHES = re.compile(r"apparel|clothing|\bshirts?\b|t-?shirt|\btees?\b|hoodie|sw
 GOOD_KINDS = [
     ("pet", re.compile(r"\bpets?\b|\bdogs?\b|\bcats?\b|puppy|kitten", re.I)),
     ("candle", re.compile(r"candle|wax melt", re.I)),
-    ("toys_games", re.compile(r"\btoys?\b|\bgames?\b|puzzle|plush|card deck", re.I)),
+    ("toys_games", re.compile(r"\btoys?\b|\bgames?\b|puzzle|plush|card deck|crayon|flash ?card", re.I)),
     ("food", re.compile(r"snack|chocolate|candy|cookie|coffee|\btea\b|\bteas\b|sauce|spice|seasoning|honey|jerky|popcorn|"
                         r"caramel|fudge|\bfood|gourmet", re.I)),
     ("craft", re.compile(r"craft|crochet|knit|yarn|\bsew|\bquilt|\bpaint|sticker|stationery|journal|hobby|\bdiy\b", re.I)),
