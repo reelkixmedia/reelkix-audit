@@ -103,7 +103,7 @@ def links(r) -> list[dict]:
 
 def _fb_key(facebook: str) -> str:
     """Facebook treats smith.homes and SmithHomes as the same page."""
-    return "fb:" + facebook.lower().replace(".", "")
+    return "fb:" + re.sub(r"^.*-(?=\d{10,20}$)", "", facebook.lower().replace(".", ""))
 
 
 def _site_key(website: str | None) -> str | None:
