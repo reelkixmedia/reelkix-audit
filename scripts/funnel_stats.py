@@ -93,6 +93,28 @@ for b in first:
     z["dnc"] += bool(emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]))
 for k, z in sorted(zones.items()):
     print(f"  zone={k} | n={z['n']} | expired={z['expired']} | do_not_contact={z['dnc']}")
+# 2026-12-15 (Nikko: no calls, so email has to reach the owners without a website): how many are waiting, and how many
+# of them can't go out because the scan is older than LISTING_FRESH_DAYS while the month's full Google calls are short
+old = db.iso(db.now() - timedelta(days=local.LISTING_FRESH_DAYS))
+tiers: dict = {}
+for b in first:
+    t = tiers.setdefault(local._tier(b), {"n": 0, "old": 0, "webmail": 0})
+    t["n"] += 1
+    t["old"] += (b["created_at"] or "") < old
+    t["webmail"] += bool(re.search(r"@(gmail|yahoo|hotmail|aol|outlook|icloud)\.", b["contact_email"].lower()))
+for k, t in sorted(tiers.items()):
+    print(f"  tier={k} (0 no website, 1 broken, 2 modern) | n={t['n']} | scanned_over_{local.LISTING_FRESH_DAYS}_days_ago="
+          f"{t['old']} | webmail={t['webmail']}")
+print(f"  full Google calls left this month: {local.details_left()} (emails use them above {config.DETAILS_VISIT_RESERVE})")
+show("No-website businesses found, by stage and age", "SELECT stage, contact_email IS NOT NULL has_email, "
+     "created_at<? scanned_long_ago, COUNT(*) n FROM businesses WHERE kind='no_website' GROUP BY 1,2,3 ORDER BY n DESC", (old,))
+show("Scans by day, last 10 days", "SELECT substr(created_at,1,10) d, COUNT(*) searches, SUM(found) found, "
+     "SUM(no_website) no_website, SUM(kept) built FROM local_scan_log WHERE created_at>=? GROUP BY 1 ORDER BY 1",
+     (db.iso(db.now() - timedelta(days=10)),))
+show("New previews by day and kind, last 10 days", "SELECT substr(created_at,1,10) d, kind, COUNT(*) n, "
+     "SUM(contact_email IS NOT NULL) with_email FROM businesses WHERE created_at>=? GROUP BY 1,2 ORDER BY 1,2",
+     (db.iso(db.now() - timedelta(days=10)),))
+show("Google calls this month", "SELECT sku, n FROM api_calls WHERE month=? ORDER BY sku", (db.now().strftime("%Y-%m"),))
 show("Approved but never emailed, by what is missing", "SELECT stage, contact_email IS NULL no_email, "
      "approved_at IS NULL no_approved_at, hold_reason IS NOT NULL held, COUNT(*) n FROM businesses "
      "WHERE stage IN ('approved','contacted') AND emails_sent=0 GROUP BY 1,2,3,4 ORDER BY n DESC")
@@ -196,8 +218,10 @@ show("Who buys, by Google rating band (low = 2.5-3.4, mid = 3.5-4.6, top = 4.7+)
 import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 codes = []
-for r in db.q("SELECT b.token FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND "
-              "e.status='sent' AND e.created_at>=? ORDER BY e.id DESC LIMIT 2", (since,)):
+# each preview opened costs about 2 full Google calls, so not while the month is nearly out of them
+look = local.details_left() > config.DETAILS_VISIT_RESERVE
+for r in (db.q("SELECT b.token FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND "
+               "e.status='sent' AND e.created_at>=? ORDER BY e.id DESC LIMIT 2", (since,)) if look else []):
     try:
         req = urllib.request.Request(f"https://reelkix.com/b/{r['token']}?staff=1", headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -206,7 +230,7 @@ for r in db.q("SELECT b.token FROM emails e JOIN businesses b ON b.id=e.business
         codes.append(str(e.code))
     except Exception as e:  # noqa: BLE001  the type only: the message could hold the link
         codes.append(type(e).__name__)
-print(f"\n== Previews from today's emails, opened as staff: {' '.join(codes) or 'none sent today'}")
+print(f"\n== Previews from today's emails, opened as staff: {' '.join(codes) or ('none sent today' if look else 'skipped, Google calls are short')}")
 
 # 2026-12-15: the domain check (mailcheck.py) against what really happened, and what it would skip in the queue
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
