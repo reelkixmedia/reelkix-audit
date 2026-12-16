@@ -104,7 +104,7 @@ def served(wait_s: int = 0) -> bool:
 # ------------------------------------------------------------------ which businesses need pictures
 def due(limit: int | None = None) -> list:
     """Businesses this pass will email (email 1 or 2) that have no pictures yet (never tried), in send order:
-    follow-ups first, then first emails (no-site and broken sites first). Only where it's send time now, so the
+    first emails (no-site and broken sites first), then follow-ups, as local.send_emails sends them. Only where it's send time now, so the
     Google details fetched here are the ones the send step reuses (same process, cached for an hour)."""
     from . import local
     limit = limit or config.PITCH_MAX_PER_PASS or 10
@@ -115,7 +115,7 @@ def due(limit: int | None = None) -> list:
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL "
                  "AND (shots_at IS NULL OR shot_key IS NOT NULL) ORDER BY approved_at")
-    now_ok = [b for b in list(follow) + local.queue_order(first)
+    now_ok = [b for b in local.queue_order(first) + list(follow)
               if _needs(b) and local.in_local_send_hours(b["city"]) and local.local_weekday(b["city"]) < 5]
     return now_ok[:limit]
 
@@ -372,9 +372,10 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
             for b in todo:
                 if time.time() - t0 > budget_s:
                     break
-                if local.details_left() <= config.DETAILS_VISIT_RESERVE:  # full details only (the site needs them)
-                    break
-                d = local.live_details(b)
+                # 2026-12-15: while the month's full Google calls are kept for visitors, the name-level call is enough
+                # (no phone button or hours in the picture). Before, no email had ever had a picture: the pictures
+                # started on 12-11 and December's full calls were down to the reserve since the 8th.
+                d, _ = local._email_details(b)
                 if not d:
                     continue
                 try:

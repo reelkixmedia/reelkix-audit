@@ -2035,6 +2035,27 @@ def test_lead_pool_2026_12_15():
         assert leadpool.daily_cap() == config.POOL_DAILY
 
 
+def test_pictures_without_full_calls_2026_12_15():
+    """Pictures are still made when the month's full Google calls are down to the visitors' reserve, first emails first."""
+    from unittest import mock
+    from creator_audit import emailshots
+    b = db.q1("SELECT * FROM businesses WHERE stage NOT IN ('optout','expired') ORDER BY id DESC LIMIT 1")
+    put, seen = {}, []
+    pw = mock.MagicMock()
+    real = emailshots.site_html
+    with mock.patch.dict("sys.modules", {"playwright": pw, "playwright.sync_api": pw}), \
+            mock.patch.object(emailshots, "available", return_value=True), mock.patch.object(emailshots, "due", return_value=[b]), \
+            mock.patch.object(emailshots, "served", return_value=True), mock.patch.object(emailshots, "deploy", put.update), \
+            mock.patch.object(emailshots, "file_hash", return_value="h"), mock.patch.object(local, "details_left", return_value=0), \
+            mock.patch.object(local, "live_details", side_effect=AssertionError("kept for visitors")), \
+            mock.patch.object(emailshots, "site_html", lambda b, d: seen.append(d) or real(b, d)), \
+            mock.patch.object(emailshots, "_capture", return_value=(b"", b"", [])), \
+            mock.patch.object(emailshots, "make_jpg", return_value=b"j"), mock.patch.object(emailshots, "make_gif", return_value=b"g"):
+        assert emailshots.run()["made"] == 1
+    assert len(put) == 2 and seen[0]["name"] and not seen[0]["phone"]
+    assert db.q1("SELECT shot_key FROM businesses WHERE id=?", (b["id"],))["shot_key"]
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -2066,4 +2087,6 @@ if __name__ == "__main__":
     test_true_texts_2026_12_15()
     test_lead_pool_2026_12_15()
     print("lead pool 2026-12-15 OK")
+    test_pictures_without_full_calls_2026_12_15()
+    print("pictures without full calls 2026-12-15 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
