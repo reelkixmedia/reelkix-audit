@@ -818,3 +818,4 @@ def admin_dnc(email: str = Form(""), channel_id: str = Form(""), reason: str = F
 from . import app_local  # noqa: E402,F401  (registers local-business routes)
 from . import app_clips  # noqa: E402,F401  (registers podcast clip outreach routes)
 from . import app_ads  # noqa: E402,F401  (registers spec product ad routes)
+from . import app_social  # noqa: E402,F401  (registers the hand-sent messages page)

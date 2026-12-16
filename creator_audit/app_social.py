@@ -1,0 +1,39 @@
+"""Routes for the messages Nikko sends by hand (social.py): /admin/messages, behind the same login as the other admin pages."""
+from __future__ import annotations
+
+from fastapi import Depends, Form
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from . import config, social
+from .app import admin, app, msg, page
+
+
+def _lane(lane: str) -> str:
+    return lane if lane in social.LANES else ""
+
+
+@app.get("/admin/messages", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_messages(lane: str = "", tab: str = "write"):
+    held = social.held()
+    return page("admin_messages.html", tab="sent" if tab == "sent" else "write", lane=_lane(lane), held=held,
+                items=[] if held or tab == "sent" else social.queue(_lane(lane)),
+                sent=social.sent_list() if tab == "sent" else [], stats=social.stats(), today=social.sent_today(),
+                platforms=social.PLATFORMS, lanes=social.LANES, results=social.RESULTS, cfg=config)
+
+
+@app.post("/admin/messages/{lid}/sent", dependencies=[Depends(admin)])
+def admin_message_sent(lid: int, via: str = Form(""), body: str = Form(""), lane: str = Form("")):
+    try:
+        social.mark_sent(lid, via, body.replace("\r\n", "\n"))
+    except ValueError as e:
+        return msg("Couldn't save", str(e), 400)
+    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}", status_code=303)
+
+
+@app.post("/admin/messages/{lid}/mark", dependencies=[Depends(admin)])
+def admin_message_mark(lid: int, status: str = Form(...), lane: str = Form(""), tab: str = Form("write")):
+    try:
+        social.mark(lid, status)
+    except ValueError as e:
+        return msg("Couldn't save", str(e), 400)
+    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}" + ("&tab=sent" if tab == "sent" else ""), status_code=303)

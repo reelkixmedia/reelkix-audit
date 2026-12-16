@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Messages · {{ cfg.BRAND }}{% endblock %}
+{% block nav %}<nav aria-label="Main"><a href="/admin">Dashboard</a><a href="/admin/local">Local businesses</a></nav>{% endblock %}
+{% block head %}<meta name="robots" content="noindex"><style>
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+.tabs a{font-family:var(--f-hud);font-weight:600;font-size:14px;letter-spacing:.04em;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;
+  padding:8px 14px;border:1px solid var(--line);border-radius:4px;color:#C9D4EA}
+.tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tabs b{color:inherit;margin-left:6px}
+.today{font-size:15px;color:var(--text-2);margin:10px 0}
+.meta{font-size:14px;color:var(--muted);margin:0 0 10px}
+.meta a{margin-right:10px;display:inline-block;padding:6px 0}
+textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.row form{margin:0}
+.row .btn{letter-spacing:.06em}
+.done{border:1px solid var(--accent-line);border-radius:6px;padding:14px;margin-top:14px;background:var(--panel-2)}
+.done p{margin:0 0 4px;color:var(--white)}
+@media (max-width:600px){.row .btn.open{width:100%}.card{padding:18px 16px}}
+</style>{% endblock %}
+{% block body %}
+<h1>Messages</h1>
+<nav class="tabs" aria-label="Kind of business">
+  <a href="/admin/messages" class="{{ 'on' if tab=='write' and not lane else '' }}">All</a>
+  {% for s in stats %}<a href="/admin/messages?lane={{ s.key }}" class="{{ 'on' if tab=='write' and lane==s.key else '' }}">{{ s.label }}<b>{{ s.waiting }}</b></a>{% endfor %}
+  <a href="/admin/messages?tab=sent" class="{{ 'on' if tab=='sent' else '' }}">Sent<b>{{ stats|sum(attribute='sent') }}</b></a>
+</nav>
+
+{% if tab == 'sent' %}
+<div class="card scroll"><table><tr><th></th><th>Sent</th><th>Answered</th><th>Said no</th><th>Customers</th></tr>
+{% for s in stats %}<tr><td>{{ s.label }}</td><td>{{ s.sent }}</td><td>{{ s.answered }}</td><td>{{ s.said_no }}</td><td>{{ s.won }}</td></tr>{% endfor %}</table></div>
+{% for x in sent %}
+<div class="card"><h3>{{ x.r.name }}</h3>
+  <p class="meta">{{ lanes[x.r.lane] }} · {{ platforms.get(x.r.via, '') }} · {{ x.r.sent_at|et }}{% if x.r.status != 'sent' %} · <b>{{ results[x.r.status] }}</b>{% endif %}</p>
+  <p>{{ x.r.body }}</p>
+  <div class="row">{% for l in x.links if l.key == x.r.via %}<a class="btn small" target="_blank" rel="noopener" href="{{ l.chat }}">Open chat</a>{% endfor %}
+  {% for key, label in results.items() if key != x.r.status %}<form method="post" action="/admin/messages/{{ x.r.id }}/mark"><input type="hidden" name="tab" value="sent"><input type="hidden" name="status" value="{{ key }}"><button class="btn small ghost">{{ label }}</button></form>{% endfor %}
+  {% if x.r.status == 'sent' %}<form method="post" action="/admin/messages/{{ x.r.id }}/mark"><input type="hidden" name="tab" value="sent"><input type="hidden" name="status" value="new"><button class="btn small ghost">Didn't send it</button></form>{% endif %}</div>
+</div>
+{% else %}<p>No messages sent yet.</p>{% endfor %}
+
+{% else %}
+<p class="today">Sent today: {% for k, label in platforms.items() %}{{ label }} <b>{{ today[k] }}</b> of {{ cfg.SOCIAL_DAILY }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+{% if held %}<div class="err">The messages are waiting for their wording check, so none are shown yet.</div>
+{% else %}
+<p class="muted">Press a button. The chat opens in a new tab with the message copied. Paste it if the box is empty, press send there, then come back and press "Yes, I sent it".</p>
+{% for x in items %}
+<div class="card lead" id="l{{ x.r.id }}">
+  <h3>{{ x.r.name }}</h3>
+  <p class="meta">{{ lanes[x.r.lane] }}{% if x.r.city %} · {{ x.r.city }}{% endif %}<br>
+    {% for l in x.links %}<a target="_blank" rel="noopener" href="{{ l.page }}">See {{ l.label }}</a>{% endfor %}{% if x.r.website %}<a target="_blank" rel="noopener noreferrer" href="{{ x.r.website }}">Website</a>{% endif %}</p>
+  <form method="post" action="/admin/messages/{{ x.r.id }}/sent">
+    <input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="via" value="">
+    <textarea name="body" aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
+    <div class="row">{% for l in x.links %}{% if today[l.key] < cfg.SOCIAL_DAILY %}<a class="btn open" target="_blank" rel="noopener" data-via="{{ l.key }}" data-chat="{{ l.chat }}" {% if l.fills %}data-fills="1" {% endif %}href="{{ l.chat }}">Open {{ l.label }}</a>{% else %}<span class="muted">{{ l.label }}: done for today</span>{% endif %}{% endfor %}</div>
+    <div class="done" hidden aria-live="polite"><p>Did you send it on <span class="on"></span>?</p><p class="muted copied"></p>
+      <div class="row"><button class="btn small">Yes, I sent it</button><button type="button" class="btn small ghost notsent">Not yet</button></div></div>
+  </form>
+  <div class="row"><form method="post" action="/admin/messages/{{ x.r.id }}/mark"><input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="status" value="skipped"><button class="btn small ghost">Skip</button></form></div>
+</div>
+{% else %}<p>Nothing waiting here right now.</p>{% endfor %}
+{% endif %}{% endif %}
+<script>
+document.querySelectorAll('.lead').forEach(function(card){
+  var box=card.querySelector('textarea'),done=card.querySelector('.done'),note=card.querySelector('.copied');
+  function copy(){
+    function old(){box.focus();box.select();try{return document.execCommand('copy')}catch(e){return false}}
+    function say(ok){note.textContent=ok?'The message is copied. Paste it if the box is empty.':'Copying was blocked. Select the message above and copy it.'}
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(box.value).then(function(){say(true)},function(){say(old())});
+    else say(old());
+  }
+  card.querySelectorAll('a.open').forEach(function(a){
+    a.addEventListener('click',function(){
+      if(a.dataset.fills)a.href=a.dataset.chat+'?text='+encodeURIComponent(box.value);
+      copy();
+      card.querySelector('input[name=via]').value=a.dataset.via;
+      card.querySelector('.on').textContent=a.textContent.replace('Open ','');
+      done.hidden=false;
+    });
+  });
+  card.querySelector('.notsent').addEventListener('click',function(){done.hidden=true});
+});
+</script>
+{% endblock %}

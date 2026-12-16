@@ -305,6 +305,27 @@ CREATE TABLE IF NOT EXISTS lead_pool (
     used_at TEXT
 );
 
+-- Businesses for the messages Nikko sends by hand on Facebook, Instagram and TikTok (social.py)
+CREATE TABLE IF NOT EXISTS social_leads (
+    id INTEGER PRIMARY KEY,
+    ref TEXT UNIQUE NOT NULL,              -- the open data's own id
+    lane TEXT NOT NULL,                    -- rental | builder | realtor | website
+    name TEXT NOT NULL,
+    city TEXT,
+    email TEXT,                            -- only to honour opt-outs across our engines
+    website TEXT,
+    facebook TEXT UNIQUE NOT NULL,         -- page id or username
+    instagram TEXT,
+    tiktok TEXT,
+    status TEXT NOT NULL DEFAULT 'new',    -- new | skipped | blocked | sent | answered | said_no | won
+    via TEXT,                              -- facebook | instagram | tiktok
+    body TEXT,
+    sent_at TEXT,
+    answered_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS social_leads_status ON social_leads(status, lane);
+
 CREATE TABLE IF NOT EXISTS deletion_requests (
     id INTEGER PRIMARY KEY,
     email TEXT,

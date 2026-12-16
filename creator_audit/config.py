@@ -317,6 +317,10 @@ LOCAL_COMEBACK_DAYS = _i("LOCAL_COMEBACK_DAYS", 90)
 # 2026-12-16: company addresses found next to a phone number on other sites bounced 5 times out of 14 (the rest: about
 # 1 in 17), and bounces push every later email toward spam. They wait until there is a way to check them.
 HOLD_RISKY_ADDRESSES = _b("HOLD_RISKY_ADDRESSES", True)
+# 2026-12-16: messages he sends by hand (/admin/messages). Meta publishes no number for how many first messages are fine, only
+# that very high frequencies are not, so it starts low: this many a day on each of Facebook, Instagram and TikTok.
+SOCIAL_DAILY = _i("SOCIAL_DAILY", 10)
+SOCIAL_KEEP_DAYS = _i("SOCIAL_KEEP_DAYS", 90)
 # 2026-12-15 (Nikko: "Yes, add it"): cold emails skip addresses whose domain can't receive mail (mailcheck.py)
 EMAIL_DOMAIN_CHECK = _b("EMAIL_DOMAIN_CHECK", True)
 MOCK_EXPIRY_DAYS = _i("MOCK_EXPIRY_DAYS", 30)
