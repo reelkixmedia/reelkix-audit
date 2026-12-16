@@ -916,7 +916,11 @@ def holiday_on() -> bool:
 def email_offer(b) -> dict | None:
     """What a business we emailed pays: {"cents" off, "ends", "holiday"}; ends None = no end (emailed before the offer
     existed, their emails said $249 with no date). None = the full price. Read at checkout and on the preview page."""
-    if not config.EMAIL_OFFER_CENTS or not _col(b, "emails_sent") or _col(b, "paid_at"):
+    if not config.EMAIL_OFFER_CENTS or _col(b, "paid_at"):
+        return None
+    if _col(b, "source") == "social":  # the site in a message Nikko sends by hand: the same holiday price (his yes, 2026-12-16)
+        return {"cents": config.EMAIL_OFFER_CENTS, "ends": holiday_ends(), "holiday": True} if holiday_on() else None
+    if not _col(b, "emails_sent"):
         return None
     ends = db.parse_iso(_col(b, "offer_ends_at"))
     if ends is None:

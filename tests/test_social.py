@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 os.environ.update({"DATA_DIR": tempfile.mkdtemp(prefix="social_test_"), "WORDING_GATE": "false", "SMTP_HOST": "",
-                   "ADMIN_PASSWORD": "pw", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL", "SOCIAL_DAILY": "2", "SOCIAL_SITES_PER_DAY": "99"})
+                   "ADMIN_PASSWORD": "pw", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL", "SOCIAL_DAILY": "2", "SOCIAL_SITES_PER_DAY": "99", "PRICE_WEBSITE_CENTS": "29900"})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 from creator_audit import app, config, db, emailer, social  # noqa: E402
@@ -125,6 +125,18 @@ x = next(x for x in social.queue("website", 50) if x["r"]["id"] == ids[0])
 assert "/b/" + b["token"] in x["text"] and "staff" not in x["text"] and "staff=1" in x["site"] and "Jo's Nails" in x["text"] and "LLC" not in x["text"]
 assert make([], ids[0]).endswith(f"#l{ids[0]}") and db.q1("SELECT COUNT(*) n FROM businesses WHERE id=?", (bid,))["n"] == 1, "pressed twice"
 assert "not%20for" not in make([fit], ids[1]) and "note=" in make([fit], ids[1]), "another business never gets this site"
+# 2026-12-16 (Nikko: "Yes, $249"): the holiday price on the page and at the checkout, $299 from January 1
+import datetime as dt  # noqa: E402
+real_now = db.now
+for day, off in ((dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc), 5000), (dt.datetime(2027, 1, 1, 7, 58, tzinfo=dt.timezone.utc), 5000),
+                 (dt.datetime(2027, 1, 1, 8, 1, tzinfo=dt.timezone.utc), 0)):
+    with mock.patch.object(db, "now", lambda day=day: day):
+        o = local.email_offer(b)
+        assert (o["cents"] if o else 0) == off and local.website_price(b) == 29900, day
+        with mock.patch.object(local, "live_details", return_value={**fit, "reviews": 20}):
+            h = c.get(f"/b/{b['token']}?staff=1").text
+        assert ("$249" in h) == bool(off) and ("Holiday price" in h) == bool(off) and "$299" in h, day
+assert local.email_offer({**dict(b), "source": "self_serve"}) is None, "nobody else's price changes"
 social.mark_sent(ids[0], "instagram", x["text"])
 st = next(s for s in social.stats() if s["key"] == "website")
 assert (st["with_site"], st["opened"]) == (1, 0)
