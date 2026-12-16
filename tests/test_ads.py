@@ -117,6 +117,8 @@ def test_words_and_plan():
     p2["variants"].append({"price": "59.00", "available": True})
     two = adspec.shopify_product(p2, "glowco.example", "USD")
     assert adspec.make_plan(store, two)["scenes"][3]["text"] == "From $29.99" and not mask["price_from"]
+    assert two["price_option"] == "" and [o["price"] for o in two["options"]] == [29.99, 59.0]
+    assert "Vegan and cruelty-free" in adspec.make_plan(store, two)["check"]["description"]
     woo = {"name": "Mug", "prices": {"price": "2000", "regular_price": "2000", "currency_minor_unit": 2, "currency_code": "USD",
                                      "price_range": {"min_amount": "2000", "max_amount": "6000"}},
            "images": [{"src": "https://example.com/m.jpg"}]}
@@ -231,6 +233,12 @@ def test_read_store():
             except adspec.Skip as e:
                 assert e.why == why, (e.why, why)
         assert p["target"]["reviews"] == 212 and adspec.ranked()[0]["id"] == bid
+        # the full product data for the fact check
+        url = "https://glowco.example/products/melt-mask"
+        adspec._Reader._raw = fake_web({url + ".js": {"variants": [{"title": "One", "price": 2999}]}})
+        assert adspec.export_details(str(Path(TMP) / "det"), [bid, 99999]) == 1
+        det = json.loads((Path(TMP) / "det" / f"ad_{bid}_details.json").read_text("utf-8"))
+        assert det["js"]["variants"][0]["title"] == "One" and det["json"] is None
         # a plan from before the targeting is read again: same row and email, and dropped when nothing proves it sells
         old = {k: v for k, v in p.items() if k != "target"}
         db.update("ad_brands", bid, {"product_json": json.dumps(old)})

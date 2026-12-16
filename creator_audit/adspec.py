@@ -443,6 +443,15 @@ def _tags(v) -> str:
     return (", ".join(str(x) for x in v) if isinstance(v, list) else str(v or ""))[:400]
 
 
+def _what_it_buys(p: dict, cheapest: dict) -> dict:
+    """The full description and every option with its price and stock, so a fact check can tell what the price on
+    screen really buys. For checking only, never on screen."""
+    text = re.sub(r"\s+", " ", _strip_tags(p.get("body_html") or "")).strip()
+    return {"description": text[:4000], "price_option": str(cheapest.get("title") or "")[:120],
+            "options": [{"option": str(v.get("title") or "")[:120], "price": _num(v.get("price")),
+                         "in_stock": v.get("available")} for v in (p.get("variants") or [])[:100]]}
+
+
 def shopify_product(p: dict, domain: str, currency: str) -> dict | None:
     """Their product as the ad needs it, or None if it can't carry an ad (no photo, no price, not a real product)."""
     what = f"{p.get('title', '')} {p.get('product_type', '')}"
@@ -468,7 +477,7 @@ def shopify_product(p: dict, domain: str, currency: str) -> dict | None:
             "compare_at": compare if compare > price else None, "currency": currency,
             "images": images[:8], "words": words_from(p.get("body_html") or "", p.get("title") or ""),
             "product_type": (p.get("product_type") or "")[:60], "updated_at": p.get("updated_at") or "",
-            "id": str(p.get("id") or ""), "tags": _tags(p.get("tags"))}
+            "id": str(p.get("id") or ""), "tags": _tags(p.get("tags")), **_what_it_buys(p, cheapest)}
 
 
 def woo_product(p: dict) -> dict | None:
@@ -683,7 +692,8 @@ def make_plan(store: dict, product: dict) -> dict:
         "brand": {"name": store["name"], "domain": store["domain"], "logo": store.get("logo"),
                   "color": store.get("color"), "instagram": (store.get("socials") or {}).get("instagram")},
         "product": {k: product.get(k) for k in ("title", "short_title", "url", "price", "compare_at", "currency",
-                                                "words", "product_type")},
+                                                "words", "product_type", "price_option")},
+        "check": {"description": product.get("description"), "options": product.get("options")},  # never on screen
         "target": product.get("target"),  # why this product (never on screen)
         "images": [{"src": im["src"], "w": im.get("w"), "h": im.get("h")} for im in imgs[:6]],
         "music": {"mood": mood, "note": "only a track cleared for paid ads; name it and its licence in out/music.txt"},
@@ -1188,6 +1198,31 @@ def export_jobs(dest: str, limit: int = 5) -> list[str]:
     Path(dest).mkdir(parents=True, exist_ok=True)
     (Path(dest) / "ranked.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
     return out
+
+
+def export_details(dest: str, ids: list[int]) -> int:
+    """The stores' own full product data (description, every option, price, stock), read fresh, for the fact check:
+    ad_<id>_details.json each. Counts only in the log."""
+    rd, n = _Reader(), 0
+    Path(dest).mkdir(parents=True, exist_ok=True)
+    for i in ids:
+        b = db.q1("SELECT * FROM ad_brands WHERE id=?", (i,))
+        if not b:
+            continue
+        p = json.loads(b["product_json"])
+        out: dict = {"job": f"ad_{i}", "url": p["url"], "read_at": db.iso()}
+        if b["platform"] == "woocommerce":
+            urls = {"product": f"https://{b['domain']}/wp-json/wc/store/v1/products?slug={p['handle']}"}
+        else:  # .js has each option's stock (prices in cents), .json has the fields as the store wrote them
+            urls = {"js": p["url"] + ".js", "json": p["url"] + ".json"}
+        for key, url in urls.items():
+            try:
+                out[key], _, _ = rd.json(url)
+            except (Skip, RateLimited) as e:
+                out[key + "_error"] = getattr(e, "why", "rate_limited")
+        n += any(out.get(k) for k in urls)
+        (Path(dest) / f"ad_{i}_details.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+    return n
 
 
 # ------------------------------------------------------------------ the preview page

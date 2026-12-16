@@ -15,6 +15,9 @@ on:
       export:
         description: "Job folders to export, best first"
         default: "20"
+      details:
+        description: "Instead of all that: ad numbers (206 183) whose full product data to export for the fact check"
+        default: ""
 concurrency:
   group: ads-batch
   cancel-in-progress: false
@@ -33,6 +36,7 @@ jobs:
       MINUTES: ${{ inputs.minutes }}
       WANT: ${{ inputs.want }}
       EXPORT: ${{ inputs.export }}
+      DETAILS: ${{ inputs.details }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,11 +44,17 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -m creator_audit ads-batch "$MINUTES" "$WANT"
+      - if: inputs.details == ''
+        run: python -m creator_audit ads-batch "$MINUTES" "$WANT"
       - run: |
           set -euo pipefail
           out="$RUNNER_TEMP/ads_jobs"
-          python -m creator_audit ads-jobs "$out" "$EXPORT"
+          if [ -n "$DETAILS" ]; then
+            read -ra ids <<< "$DETAILS"
+            python -m creator_audit ads-details "$out" "${ids[@]}"
+          else
+            python -m creator_audit ads-jobs "$out" "$EXPORT"
+          fi
           tar -C "$out" -czf "$RUNNER_TEMP/jobs.tgz" .
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/jobs.tgz" \
             -out "$RUNNER_TEMP/jobs.tgz.cms" scripts/ads_export_cert.pem
