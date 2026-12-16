@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="clips_test_")
-os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
+os.environ.update({"DATA_DIR": TMP, "CREATOR_LANE_ON": "true", "CLIP_LANE_ON": "true", "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
                    "VIDEO_WORKER_KEY": "wk", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "YOUTUBE_API_KEY": "fake",
                    "GOOGLE_PLACES_API_KEY": "fake", "CLIP_DAILY_LIMIT": "3", "CLIP_REVIEW_BACKLOG": "1", "CLIP_AUTO_APPROVE": "false",
                    "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL"})

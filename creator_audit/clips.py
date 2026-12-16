@@ -81,6 +81,8 @@ def claim(force_id: int | None = None):
     cutoff = db.iso(db.now() - STALE_CLAIM)
     db.ex("UPDATE clip_leads SET stage='new', claimed_at=NULL WHERE stage='sampling' AND claimed_at<?", (cutoff,))
     if force_id is None:
+        if not config.CLIP_LANE_ON:  # on hold: the PC worker finds nothing to do
+            return None
         waiting = db.q1("SELECT COUNT(*) n FROM clip_leads WHERE stage IN ('samples_ready','sampling')")["n"]
         if waiting >= config.CLIP_REVIEW_BACKLOG:
             return None
@@ -372,6 +374,8 @@ def release_clean_review() -> int:
 
 
 def send_due(ignore_hours: bool = False) -> dict:
+    if not config.CLIP_LANE_ON:
+        return {"skipped": "podcast clips on hold"}
     release_clean_review()
     if not ignore_hours and not in_send_window():
         return {"skipped": "outside send window"}

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="facts_test_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake",
+os.environ.update({"DATA_DIR": TMP, "CREATOR_LANE_ON": "true", "CLIP_LANE_ON": "true", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake",
                    "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "WORDING_GATE": "true", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL",
                    "LOCAL_VISITOR_FOLLOWUP": "true"})

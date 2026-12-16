@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="audit_test_")
-os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "PREMIUM_ENABLED": "true", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "CREATOR_LANE_ON": "true", "CLIP_LANE_ON": "true", "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "PREMIUM_ENABLED": "true", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "",
                    "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "ADMIN_EMAIL": "owner@example.com",
                    "BASE_URL": "http://testserver", "VIDEO_WORKER_KEY": "vk"})
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).

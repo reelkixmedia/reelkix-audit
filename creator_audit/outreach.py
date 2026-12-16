@@ -66,6 +66,8 @@ def evaluate_channel(yt: youtube.YouTube, ch: dict) -> tuple[bool, dict]:
 
 
 def daily_scan(max_searches: int | None = None) -> dict:
+    if not config.CREATOR_LANE_ON and max_searches is None:  # on hold; a scan started by hand still runs
+        return {"skipped": "creator audits on hold"}
     yt = youtube.client()
     if not yt:
         log.warning("scanner skipped: YOUTUBE_API_KEY not set")
@@ -221,6 +223,8 @@ def _save_creator_contact(pid: int, found: dict) -> bool:
 def creator_contact_backfill(limit: int | None = None) -> dict:
     """Audits built before contact finding existed: read each channel's description (1 YouTube unit per 50
     channels) and their own website, and approve any business email they published."""
+    if not config.CREATOR_LANE_ON and limit is None:
+        return {"skipped": "creator audits on hold"}
     yt = youtube.client()
     if not yt:
         return {"skipped": "no api key"}
@@ -348,6 +352,8 @@ def _sent_today() -> int:
 
 
 def send_due(ignore_hours: bool = False) -> dict:
+    if not config.CREATOR_LANE_ON:
+        return {"skipped": "creator audits on hold"}
     from .local import local_hour
     h = local_hour(None)  # US Eastern (the scheduler runs on UTC machines)
     if not ignore_hours and not (config.OUTREACH_SEND_HOURS[0] <= h < config.OUTREACH_SEND_HOURS[1]):

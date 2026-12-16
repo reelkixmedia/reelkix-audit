@@ -181,6 +181,10 @@ OUTREACH_WEBSITE_RESERVE = _i("OUTREACH_WEBSITE_RESERVE", 25)
 # creator emails (first + follow-ups) at most this many a day; website follow-ups go after first emails, at most
 # LOCAL_FOLLOWUP_DAILY a day (preview visitors' one note still goes first).
 OUTREACH_CREATOR_DAILY = _i("OUTREACH_CREATOR_DAILY", 10)
+# 2026-12-16 (Nikko: creator audits and podcast clips on hold for the rental, realtor, builder and website engines).
+# Off = no scan, no emails (first or follow-up), no new samples. Reports, clip pages, opt-outs and orders keep working.
+CREATOR_LANE_ON = _b("CREATOR_LANE_ON", False)
+CLIP_LANE_ON = _b("CLIP_LANE_ON", False)
 LOCAL_FOLLOWUP_DAILY = _i("LOCAL_FOLLOWUP_DAILY", 15)  # 5 -> 15 on 2026-12-16, taking turns with first emails (local.mix)
 OUTREACH_WEBSITE_HOLD_UNTIL = _i("OUTREACH_WEBSITE_HOLD_UNTIL", 14)
 # Local-business pitches: random pause between sends and a cap per pass (set in cron.yml; 0 = off, so admin clicks don't hang)

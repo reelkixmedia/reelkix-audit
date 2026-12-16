@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="preview_wording_test_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake",
+os.environ.update({"DATA_DIR": TMP, "CREATOR_LANE_ON": "true", "CLIP_LANE_ON": "true", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake",
                    "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "WORDING_GATE": "false", "OLD_DATA_CLEANUP": "true", "DOMAIN_INCLUDED": "true", "FREE_EDITS": "1",
                    "WEBSITE_PRO_ENABLED": "true"})

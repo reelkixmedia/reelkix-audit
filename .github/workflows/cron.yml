@@ -116,6 +116,9 @@ jobs:
           LOCAL_MIN_REVIEWS: "3"   # new scans skip businesses with fewer Google reviews (barely trading)
           # 2026-12-14 (Nikko): creator emails produce nothing, so they are the fewest emails: creator audits at most
           # 10 a day, clip pitches at most 5 (was 20); (website follow-ups: see LOCAL_FOLLOWUP_DAILY)
+          # 2026-12-16 (Nikko): both on hold for the rental, realtor, builder and website engines. "true" = back on
+          CREATOR_LANE_ON: "false"
+          CLIP_LANE_ON: "false"
           OUTREACH_CREATOR_DAILY: "10"
           CLIP_DAILY_LIMIT: "5"
           # 2026-12-16 (Nikko: people who don't click get another try): 5 -> 15, in turns with first emails
