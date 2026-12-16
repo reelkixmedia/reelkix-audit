@@ -55,7 +55,8 @@ def test_https_and_reviews_are_looked_at_properly():
 def test_old_site_readings_do_not_carry_the_shaky_checks():
     checks = [{"key": k, "passed": False, "finding": k} for k in ("https", "fresh", "reviews", "call")]
     assert [c["key"] for c in sitecheck.trusted_fails({"checks": checks})] == ["call"]
-    assert len(sitecheck.trusted_fails({"checks": checks, "checks_v": 2})) == 4
+    assert {c["key"] for c in sitecheck.trusted_fails({"checks": checks, "checks_v": 2})} == {"reviews", "call"}
+    assert len(sitecheck.trusted_fails({"checks": checks, "checks_v": sitecheck.CHECKS_V})) == 4
     assert sitecheck.trusted_fails(None) == []
 
 
@@ -69,7 +70,7 @@ def _biz(**kw) -> dict:
 
 def _run(details, full=True) -> dict:
     keep = local._email_details, local.in_local_send_hours, local.copy_problems, emailer.wording_hold
-    local._email_details = lambda b: (dict(details), full)
+    local._email_details = lambda b, must_look=False: (dict(details), full)
     local.in_local_send_hours = lambda city: True
     local.copy_problems = lambda b, d: []
     try:
@@ -239,6 +240,90 @@ def test_unchecked_wording_stops_a_cold_lane_but_not_customer_mail():
     except emailer.SendBlocked as e:
         assert "fact check" in str(e)
     emailer.send("report", "buyer@y.test", "Your report", "<p>h</p>", "t")
+
+
+# ---- 2026-12-16: what the final wording check found ----
+def test_footer_year_only_when_a_visitor_sees_it():
+    y = db.now().year
+    for text, html in (("© 2012-", "© 2012-<script>document.write(new Date().getFullYear())</script>"),
+                       ("© 2016 -", '© 2016 - <span id="year"></span>'), ("Photo © 2015 Ann © ", "new Date().getFullYear()")):
+        assert sitecheck.footer_years(text, html) == []
+    assert sitecheck.footer_years(f"© 2019-{y % 100}") == [y]
+    assert sitecheck.footer_years("© 2012 -") == [y]                        # an open range: we don't know, so no claim
+    assert sitecheck.footer_years("© 2012 Shop. All rights reserved") == [2012]
+    assert sitecheck.footer_years("© 2012-2014 Shop") == [2014]
+
+
+def test_https_is_never_judged_by_a_time_out():
+    import requests
+    tries = []
+
+    def answer(exc):
+        def get(*a, **k):
+            tries.append(1)
+            raise exc
+        tries.clear()
+        with mock.patch.object(sitecheck.requests, "get", get), mock.patch.object(sitecheck, "_public_host", lambda h: True), \
+                mock.patch.object(sitecheck.time, "sleep", lambda s: None):
+            return sitecheck.https_works("http://a.test/")
+    assert answer(requests.ConnectTimeout("x")) is None and answer(requests.ReadTimeout("x")) is None
+    assert answer(requests.exceptions.SSLError("unable to get local issuer certificate")) is None
+    assert answer(requests.exceptions.SSLError("certificate has expired")) is False and len(tries) == 2
+    assert answer(requests.exceptions.ConnectionError("connection refused")) is False and len(tries) == 2
+    html = "<html><h1>Shop</h1></html>"
+    page = sitecheck._parse("http://a.test/", html)
+    assert "https" not in {c["key"] for c in sitecheck._checks(page, "http://a.test/", 1, 1, [], html, https="unknown")}
+
+
+def test_website_tip_is_read_again_before_email_two():
+    old = {"domain": "a.test", "final_url": "http://a.test/", "checks_v": sitecheck.CHECKS_V, "score": 50,
+           "checks": [{"key": "call", "passed": False, "finding": "x"}]}
+    fixed = dict(old, checks=[{"key": "call", "passed": True, "finding": ""}])
+    assert "tap-to-call" in local.tip({}, {}, {"site": old}, full=False)
+    for now in (fixed, None):
+        with mock.patch.object(sitecheck, "safe_analyze", lambda u, c="": now):
+            assert local.tip({}, {}, {"site": local.site_today(old, "Tampa FL")}, full=False) is None
+    # and the sender really does it, for email 2 only
+    ago = db.iso(db.now() - timedelta(days=config.LOCAL_FOLLOWUP_DAYS + 1))
+    for sent, looks in ((1, 1), (2, 0)):
+        b = _biz(stage="contacted", emails_sent=sent, last_emailed_at=ago, site_json=json.dumps(old))
+        for i in range(sent):
+            db.insert("emails", {"business_id": b["id"], "to_email": b["contact_email"], "kind": "outreach", "status": "sent",
+                                 "created_at": ago, "token": db.token()})
+        with mock.patch.object(sitecheck, "safe_analyze", return_value=fixed) as look:
+            res = _run(D)
+            assert res["followups"] == 1, (sent, res)
+        assert look.call_count == looks
+        db.ex("DELETE FROM businesses WHERE id=?", (b["id"],))
+
+
+def test_no_website_claim_takes_a_full_look():
+    web, lite = {"website": "https://new.test"}, {"name": "x"}
+    with mock.patch.object(local, "live_details", lambda b: web), mock.patch.object(local, "lite_details", lambda b: lite):
+        with mock.patch.object(local, "details_left", lambda: config.DETAILS_VISIT_RESERVE - 20):
+            assert local._email_details({}, must_look=True) == (web, True)
+            assert local._email_details({}) == (lite, False)
+        with mock.patch.object(local, "details_left", lambda: config.DETAILS_LOOK_RESERVE):
+            assert local._email_details({}, must_look=True) == (lite, False)
+
+
+def test_old_upload_numbers_of_a_young_channel():
+    from creator_audit import narrative
+    m = {"channel": {"videos_analyzed": 14, "title": "T"}, "cadence": {"uploads_last_90_days": 14}}
+    assert narrative.shaky_cadence(m)
+    assert not narrative.shaky_cadence({**m, "channel": {"videos_analyzed": 15}})
+    assert not narrative.shaky_cadence({**m, "cadence": {"uploads_last_90_days": 14, "young": True}})
+
+
+def test_clip_note_says_nothing_about_all_their_episodes():
+    lead = {"feed_url": "https://feeds.test/x", "youtube": "", "niche": ""}
+    for old in ("Your episodes go up on YouTube as audio with cover art, so I made these as captioned audiograms. That format "
+                "works well for audio-first shows on Shorts, Reels and TikTok.",
+                "Your episodes go up on YouTube as audio with cover art, so I made these as captioned audiograms, sized for "
+                "Shorts, Reels and TikTok."):
+        body = clips.checked_body(lead, f"Hi,\n\n{old}\n\nWant these every week?")
+        assert "cover art" not in body and "from the audio of the episode" in body and "\n\nWant these" in body
+        assert "cover art" not in (clips.checked_note(lead, old) or "")
 
 
 if __name__ == "__main__":

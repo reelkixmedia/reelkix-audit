@@ -175,11 +175,11 @@ def _short(title: str | None, n: int = 48) -> str:
 
 # The line about their own channel. The PC worker picks which one applies; the words live here, so they go through the
 # wording check like everything else we send. A note that isn't one of these is left out of the email.
+_FROM_AUDIO = "I made these from the audio of the episode as captioned audiograms, sized for Shorts, Reels and TikTok."
 NOTES = {
-    "I made these from the audio": "I made these from the audio of the episode as captioned audiograms, sized for "
-                                   "Shorts, Reels and TikTok.",
-    "Your episodes go up on YouTube as audio": "Your episodes go up on YouTube as audio with cover art, so I made these as captioned "
-                                               "audiograms, sized for Shorts, Reels and TikTok.",
+    "I made these from the audio": _FROM_AUDIO,
+    # the worker only looks at one episode, so nothing about "your episodes" (2026-12-16)
+    "Your episodes go up on YouTube as audio": _FROM_AUDIO,
     "I noticed the channel doesn't post Shorts": "I didn't see recent Shorts on your YouTube channel. These are sized for "
                                                  "Shorts and Reels and come straight from your video.",
     "I can see you already post Shorts": "I can see you already post Shorts. These are extra ones from the newest episode, in case it "
@@ -302,11 +302,10 @@ def sent_today() -> int:
 # Pitches for streamers written before checked_note() still carry the "no Shorts yet" line.
 NO_SHORTS_LINE = re.compile(r"(?:I noticed the channel doesn't post Shorts yet|I didn't see recent Shorts on your "
                             r"YouTube channel)\.[^\n]*\n*")
+COVER_ART_LINE = re.compile(r"Your episodes go up on YouTube as audio with cover art[^\n]*")
 OLD_NOTES = {  # pitches written before the fact check of 2026-12-15 are stored with these lines
     "I made these from the audio of the episode as captioned audiograms. That format works well for audio-first shows on "
     "Shorts, Reels and TikTok, and it's an easy way to get the show in front of new people.": "I made these from the audio",
-    "Your episodes go up on YouTube as audio with cover art, so I made these as captioned audiograms. That format works "
-    "well for audio-first shows on Shorts, Reels and TikTok.": "Your episodes go up on YouTube as audio",
     "I noticed the channel doesn't post Shorts yet. Moments like these travel well on Shorts and Reels and bring people "
     "back to the full episode.": "I noticed the channel doesn't post Shorts",
 }
@@ -315,6 +314,7 @@ OLD_NOTES = {  # pitches written before the fact check of 2026-12-15 are stored 
 def checked_body(lead, body: str) -> str:
     if is_stream(lead):
         body = NO_SHORTS_LINE.sub("", body)
+    body = COVER_ART_LINE.sub(_FROM_AUDIO, body)
     for old, key in OLD_NOTES.items():
         body = body.replace(old, NOTES[key])
     return body

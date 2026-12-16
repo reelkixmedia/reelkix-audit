@@ -246,6 +246,24 @@ def test_old_free_reports_are_worded_again():
     assert "algorithm" not in outreach._outreach_email(p, outreach._teaser_bits(p), 0)[2]
 
 
+def test_old_upload_numbers_of_a_young_channel():
+    """Before 2026-12-15 the days before a young channel's first video counted as a gap: never shown or sent again."""
+    for views in (lambda i: 1000, lambda i: 100 if i < 10 else 1000):
+        p = _prospect([(i * 3 + 1, 600, views(i)) for i in range(20)], read_days_ago=3)            # first video 58 days ago
+        a = db.q1("SELECT * FROM audit_log WHERE job_id=?", (p["teaser_job_id"],))
+        m = json.loads(a["metrics_json"])
+        m["cadence"].pop("young")
+        m["cadence"].update(uploads_per_week=1.6, longest_gap_days=33)
+        bad = {"summary": "s", "v": narrative.WORDING, "problems": [{"key": "long_gap", "title": "t", "fix": "f", "evidence":
+               "Your longest stretch without an upload in the last 90 days was 33 days."}]}
+        db.update("audit_log", a["id"], {"metrics_json": db.dumps(m), "narrative_json": db.dumps(bad)})
+        page = TestClient(app).get(f"/t/{p['teaser_token']}").text
+        assert "33 days" not in page and "<b>1.6</b>" not in page and "Your longest stretch" not in page
+        bits = outreach._teaser_bits(p)
+        assert bits["shaky"] and bits["problem"]["key"] not in ("long_gap", "low_cadence", "opportunity_consistency"), bits
+        assert not outreach._teaser_bits(_prospect(QUIET))["shaky"]
+
+
 def test_emails():
     p = _prospect(QUIET, read_days_ago=5)
     bits = outreach._teaser_bits(p)

@@ -667,16 +667,27 @@ def details_left() -> int:
     return config.PLACES_MONTHLY_CAP_DETAILS - (used["n"] if used else 0)
 
 
-def _email_details(b) -> tuple[dict | None, bool]:
+def _email_details(b, must_look: bool = False) -> tuple[dict | None, bool]:
     """(details, full) for an email. Full details while the month has more than DETAILS_VISIT_RESERVE left for
     preview visits, then the name-level call, so emails never stop mid-month (2026-12-09: December's full calls
     were gone by the 8th, which would have stopped every email). The wording check ran on full details when the
     preview was built, so an email written from the lite call doesn't run it again."""
-    if details_left() > config.DETAILS_VISIT_RESERVE:
+    # must_look (2026-12-16): the email says "no website on your listing", which only a full look can confirm. It may
+    # use most of the visit reserve (previews are opened a few times a month); without a look the email waits.
+    if details_left() > (config.DETAILS_LOOK_RESERVE if must_look else config.DETAILS_VISIT_RESERVE):
         d = live_details(b)
         if d:
             return d, True
     return lite_details(b), False
+
+
+def site_today(site: dict | None, city: str | None) -> dict | None:
+    """Their website read again right before email 2, whose tip says what is wrong with it today (2026-12-16: the scan
+    can be weeks old). Only the checks are replaced. Can't be read now = no findings, so no tip about the website."""
+    if not site:
+        return site
+    now = sitecheck.safe_analyze(site.get("final_url") or site.get("url") or "", city or "")
+    return dict(site, checks=now["checks"] if now else [], checks_v=now.get("checks_v", 1) if now else 1)
 
 
 def preview_context(b, d: dict) -> dict:
@@ -1539,13 +1550,16 @@ def _tier(b) -> int:
     if not raw:
         return 0
     try:
-        fails = {c["key"] for c in sitecheck.trusted_fails(json.loads(raw))}
+        site = json.loads(raw)
+        if site.get("checks_v") == 2:                    # only the order of sending: good enough for that
+            site["checks_v"] = sitecheck.CHECKS_V
+        fails = {c["key"] for c in sitecheck.trusted_fails(site)}
     except Exception:  # noqa: BLE001
         return 2
     return 1 if fails & _GAP_KEYS else 2
 
 
-LISTING_FRESH_DAYS = 14  # how long "your listing has no website" is taken from our scan without looking again
+LISTING_FRESH_DAYS = 1  # how long "your listing has no website" is taken from our scan without looking again (was 14)
 
 
 def risky_address(b) -> bool:
@@ -1714,7 +1728,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]) or is_expired(b):
             res["blocked"] += 1
             continue
-        d, full = _email_details(b)
+        d, full = _email_details(b, must_look=kind == "first" and not _col(b, "site_json"))
         if not d:
             continue
         if d.get("status", "OPERATIONAL") != "OPERATIONAL":  # closed since the scan: never pitch it
@@ -1758,7 +1772,10 @@ def send_emails(weekdays_only: bool = False) -> dict:
             subject, html, text = _visitor_email(b, d, preview_context(b, d), offer, thread_subject)
         else:
             step = b["emails_sent"] if is_follow else 0
-            subject, html, text = _business_email(b, d, preview_context(b, d), step, offer, full,
+            ctx = preview_context(b, d)
+            if step == 1:                                # the one with a tip about their website
+                ctx["site"] = site_today(ctx["site"], b["city"])
+            subject, html, text = _business_email(b, d, ctx, step, offer, full,
                                                   shot_url(b, step), thread_subject)
         mail_kind = "outreach" if kind == "first" else "outreach_followup"  # visitor note = a follow-up (DNC, unsubscribe, cap)
         ends = offer["ends"] if offer else None

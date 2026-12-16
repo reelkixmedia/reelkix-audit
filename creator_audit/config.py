@@ -250,6 +250,7 @@ PLACES_MONTHLY_CAP_DETAILS_LITE = _i("PLACES_MONTHLY_CAP_DETAILS_LITE", 4500)  #
 PLACES_MONTHLY_CAP_PHOTOS = _i("PLACES_MONTHLY_CAP_PHOTOS", 900)
 PLACES_DAILY_CAP_PHOTOS = _i("PLACES_DAILY_CAP_PHOTOS", 30)
 PREVIEW_GOOGLE_PHOTOS = _b("PREVIEW_GOOGLE_PHOTOS", True)
+DETAILS_LOOK_RESERVE = _i("DETAILS_LOOK_RESERVE", 40)  # "no website on your listing" may go this deep for its fresh look
 DETAILS_VISIT_RESERVE = _i("DETAILS_VISIT_RESERVE", 150)  # full calls kept for preview visits; emails use lite below it
 # Established businesses only: a listing with this many Google reviews has real customers and money coming in
 LOCAL_MIN_REVIEWS = _i("LOCAL_MIN_REVIEWS", 8)

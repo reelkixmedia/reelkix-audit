@@ -376,51 +376,80 @@ def _sub_links(home: _Page, root: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ scoring
-CHECKS_V = 2  # 2026-12-15: https tried directly, footer year from visible text only, reviews looked for in the whole page
+# 2 = 2026-12-15: https tried directly, footer year from visible text only, reviews looked for in the whole page
+# 3 = 2026-12-16: no footer year when a script writes it or the range is open, https never judged by a time-out
+CHECKS_V = 3
 _YEAR = re.compile(r"(?:©|\(c\)|copyright)[\s©:,.]*(?:\(c\)|copyright)?[\s©:,.]*((?:19|20)\d{2})"
                    r"(?:\s*(?:-|\u2013|\u2014|/|to)\s*((?:19|20)\d{2}|present|now|today|current))?", re.I)
 _REVIEW_WORDS = re.compile(r"review|testimonial|what (our )?(customers|clients|patients) say|★|5[- ]star|trustindex|elfsight|"
                            r"birdeye|podium", re.I)
 
 
-def footer_years(visible: str) -> list[int]:
-    """Copyright years a visitor can see, the latest of a range. "2019 - Present" counts as this year."""
+# a year the page fills in by script: "(c) 2012-<script>...getFullYear()</script>" shows 2012-2026 to visitors
+_YEAR_BY_SCRIPT = re.compile(r"getFullYear|currentYear|current_year|[\w-]*year[\w-]*\s*=\s*new Date|"
+                             r"<(?:span|b|time|i)\b[^>]*(?:id|class|data-\w+)\s*=\s*[\"'][^\"']*year[^\"']*[\"'][^>]*>\s*</", re.I)
+_OPEN_RANGE = re.compile(r"\s*(?:-|\u2013|\u2014|/|to\b)\s*(\d{2}(?!\d))?")      # "2012 -" and "2019-26"
+
+
+def footer_years(visible: str, html: str = "") -> list[int]:
+    """Copyright years a visitor can see, the latest of a range. "2019 - Present" counts as this year. Nothing when a
+    script fills in the year: then what we read isn't what a visitor sees (2026-12-16)."""
+    if _YEAR_BY_SCRIPT.search(html):
+        return []
     year, out = db.now().year, []
     for m in _YEAR.finditer(visible):
         last = m.group(2) or m.group(1)
-        out.append(int(last) if last.isdigit() else year)
+        y = int(last) if last.isdigit() else year
+        more = None if m.group(2) else _OPEN_RANGE.match(visible, m.end())
+        if more:                                         # a range without a readable end: this year, unless it says 26
+            y = int(last[:2] + more.group(1)) if more.group(1) else year
+        out.append(y)
     return [y for y in out if 1995 < y]
 
 
-def https_works(final: str) -> bool:
-    """Google often lists the http address of a site that works fine on https: try it before we say otherwise."""
+def https_works(final: str) -> bool | None:
+    """Google often lists the http address of a site that works fine on https: try it before we say otherwise. Twice,
+    and None (= we don't know, so we say nothing) after a time-out or a certificate whose middle link is missing, which
+    browsers fetch by themselves (2026-12-16)."""
     if final.startswith("https://"):
         return True
     host = urlparse(final).hostname or ""
     if not _public_host(host):
-        return False
-    try:
-        with requests.get(f"https://{host}/", headers={"User-Agent": UA}, timeout=10, stream=True) as r:
-            return r.url.startswith("https://")      # any answer over https means the certificate works
-    except requests.RequestException:
-        return False
+        return None
+    for last_try in (False, True):
+        try:
+            with requests.get(f"https://{host}/", headers={"User-Agent": UA}, timeout=10, stream=True) as r:
+                return r.url.startswith("https://")      # any answer over https means the certificate works
+        except requests.Timeout:
+            return None
+        except requests.exceptions.SSLError as e:
+            if "unable to get local issuer" in str(e):
+                return None
+        except requests.exceptions.ConnectionError as e:
+            if re.search(r"timed? ?out|resolve|getaddrinfo|reset", str(e), re.I):
+                return None
+        except requests.RequestException:
+            return None
+        if not last_try:
+            time.sleep(2)
+    return False
 
 
 def trusted_fails(site: dict | None) -> list[dict]:
-    """The failed checks we may tell the owner about. Sites read before CHECKS_V: without the three checks that were
-    wrong now and then (https, footer year, reviews)."""
-    old = (site or {}).get("checks_v", 1) < CHECKS_V
-    return [c for c in (site or {}).get("checks", []) if not c.get("passed")
-            and not (old and c.get("key") in ("https", "fresh", "reviews"))]
+    """The failed checks we may tell the owner about. Sites read with older checks: without the ones that were wrong now
+    and then (https and footer year before 3, reviews before 2)."""
+    v = (site or {}).get("checks_v", 1)
+    shaky = {"https", "fresh", "reviews"} if v < 2 else {"https", "fresh"} if v < 3 else set()
+    return [c for c in (site or {}).get("checks", []) if not c.get("passed") and c.get("key") not in shaky]
 
 
 def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], html: str, city: str = "",
-            https: bool | None = None, more: str = "") -> list[dict]:
-    """`https`: what https_works() said. `more`: the other pages we read (a reviews page counts as showing reviews)."""
+            https: bool | str | None = None, more: str = "") -> list[dict]:
+    """`https`: what https_works() said ("unknown" = no check at all). `more`: the other pages we read (a reviews page counts as showing reviews)."""
     where = (city or "").rsplit(" ", 1)[0].strip().lower() if city and len(city.rsplit(" ", 1)[-1]) == 2 else (city or "").lower()
     seo_text = " ".join([home.title, home.meta.get("description", "")] + home.h1).lower()
     year = db.now().year
-    years = footer_years(_clean(" ".join(home.text)))
+    years = footer_years(_clean(" ".join(home.text)), html)
     gen = home.meta.get("generator", "").lower()
     c = [
         ("https", final.startswith("https://") if https is None else https, "Secure connection (https)",
@@ -468,7 +497,8 @@ def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], 
     ]
     if "wix" in gen or "squarespace" in gen or "weebly" in gen or "godaddy" in gen:
         pass  # a builder is fine; the checks above judge the result, not the tool
-    return [{"key": k, "passed": bool(ok), "label": lab, "finding": good if ok else bad} for k, ok, lab, bad, good in c]
+    return [{"key": k, "passed": bool(ok), "label": lab, "finding": good if ok else bad} for k, ok, lab, bad, good in c
+            if not (k == "https" and https == "unknown")]
 
 
 WEIGHTS = {"https": 12, "mobile": 20, "speed": 14, "call": 12, "headline": 10, "modern": 12, "fresh": 6,
@@ -522,7 +552,8 @@ def analyze(url: str, city: str = "") -> dict:
         except Exception:  # noqa: BLE001
             continue
     phones = _phones(pages)
-    checks = _checks(home, final, secs, size, phones, html, city, https_works(final), more)
+    secure = https_works(final)
+    checks = _checks(home, final, secs, size, phones, html, city, "unknown" if secure is None else secure, more)
     logo = _logo(home)
     domain = urlparse(final).hostname or ""
     paras = []

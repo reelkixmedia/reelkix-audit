@@ -263,13 +263,14 @@ def _teaser_bits(p) -> dict | None:
         return None
     import json
     nar = json.loads(a["narrative_json"])
-    if nar.get("v") != narrative.WORDING:  # written before the fact check: the same numbers in today's wording
+    shaky = bool(a["metrics_json"]) and narrative.shaky_cadence(json.loads(a["metrics_json"]))
+    if shaky or nar.get("v") != narrative.WORDING:  # written before the fact check: the same numbers in today's wording
         if not a["metrics_json"]:
             return None
         nar = narrative.current_teaser({"metrics": json.loads(a["metrics_json"]), "narrative": nar,
                                         "subscores": json.loads(a["subscores_json"]), "score": int(a["score"])})["narrative"]
     prob = nar["problems"][0] if nar.get("problems") else None
-    return {"score": int(a["score"]), "problem": prob, "read_at": a["created_at"]}
+    return {"score": int(a["score"]), "problem": prob, "read_at": a["created_at"], "shaky": shaky}
 
 
 def page_ends(p):
@@ -384,6 +385,11 @@ def send_due(ignore_hours: bool = False) -> dict:
         if exp and exp < db.now() + timedelta(days=3):
             db.update("prospects", p["id"], {"teaser_expires_at": db.iso(db.now() + timedelta(days=config.TEASER_EXPIRY_DAYS))})
         bits = _teaser_bits(p)
+        if bits and bits["shaky"] and not is_follow:  # old upload numbers of a young channel: a new report first. Later
+            # emails use what the page they already have shows: the same report without those numbers (current_teaser)
+            _rebuild(p)
+            res["waiting_on_teaser"] += 1
+            continue
         if not bits or not bits["problem"]:
             res["waiting_on_teaser"] += 1
             continue

@@ -118,16 +118,31 @@ def generate(tier, metrics, subs, score, probs, goals=None, feedback=None) -> Na
     return nar
 
 
+def shaky_cadence(metrics: dict) -> bool:
+    """Numbers from before b71e93a (2026-12-15) of a channel whose videos all fall in the last 90 days: the days before
+    its first video were counted as a gap, and its videos a week were divided over 90 days."""
+    c = metrics["cadence"]
+    return "young" not in c and 0 < metrics["channel"]["videos_analyzed"] <= (c["uploads_last_90_days"] or 0)
+
+
 def current_teaser(audit: dict) -> dict:
     """A free report written before the 2026-12-15 fact check, worded again from its stored numbers. The Shorts and
     weekday findings are left out: they were worked out with the old rules."""
-    if audit["narrative"].get("v") == WORDING:
+    shaky = shaky_cadence(audit["metrics"])
+    if audit["narrative"].get("v") == WORDING and not shaky:
         return audit
     m = json.loads(json.dumps(audit["metrics"]))
     (m["outliers"].get("traits") or {}).pop("top_weekday", None)
-    probs = [p for p in scoring.problems(m, audit["subscores"]) if not p["key"].startswith("format_")]
-    data = _template("teaser", m, audit["subscores"], audit["score"], probs, None).data
-    return {**audit, "metrics": m, "problems": probs, "narrative": {**data, "v": WORDING}}
+    subs, total = audit["subscores"], audit["score"]
+    if shaky and any(v is not None for k, v in subs.items() if k != "consistency"):  # its score counted those days too
+        subs = {**subs, "consistency": None}
+        total = scoring.overall(subs)
+    probs = [p for p in scoring.problems(m, subs) if not p["key"].startswith("format_")]
+    if shaky:  # upload gaps and videos a week are left out, not shown wrong
+        probs = [p for p in probs if p["key"] not in ("low_cadence", "long_gap", "opportunity_consistency")]
+        m["cadence"].update(uploads_per_week=None, longest_gap_days=None)
+    data = _template("teaser", m, subs, total, probs, None).data
+    return {**audit, "metrics": m, "problems": probs, "subscores": subs, "score": total, "narrative": {**data, "v": WORDING}}
 
 
 def _claude(tier, metrics, subs, score, probs, goals, feedback) -> Narrative:
