@@ -172,7 +172,7 @@ class _Page(HTMLParser):
             self.legacy["flash"] += 1
         if tag == "meta":
             k = (a.get("name") or a.get("property") or "").lower()
-            if k:
+            if k and not self.meta.get(k):               # a second, empty description doesn't undo the first
                 self.meta[k] = a.get("content", "")
         if tag == "link" and "icon" in a.get("rel", "").lower() and a.get("href"):
             self.icons.append(urljoin(self.base, a["href"]))
@@ -387,16 +387,18 @@ _REVIEW_WORDS = re.compile(r"review|testimonial|what (our )?(customers|clients|p
 
 # a year the page fills in by script: "(c) 2012-<script>...getFullYear()</script>" shows 2012-2026 to visitors
 _YEAR_BY_SCRIPT = re.compile(r"getFullYear|currentYear|current_year|[\w-]*year[\w-]*\s*=\s*new Date|"
-                             r"<(?:span|b|time|i)\b[^>]*(?:id|class|data-\w+)\s*=\s*[\"'][^\"']*year[^\"']*[\"'][^>]*>\s*</", re.I)
+                             r"<\w+\b[^>]*\s(?:id|class|data-[\w-]+)\s*=\s*[\"']?[^\"'>]*year", re.I)
 _OPEN_RANGE = re.compile(r"\s*(?:-|\u2013|\u2014|/|to\b)\s*(\d{2}(?!\d))?")      # "2012 -" and "2019-26"
 
 
 def footer_years(visible: str, html: str = "") -> list[int]:
     """Copyright years a visitor can see, the latest of a range. "2019 - Present" counts as this year. Nothing when a
-    script fills in the year: then what we read isn't what a visitor sees (2026-12-16)."""
+    script or a "year" tag fills in the year (what we read isn't what a visitor sees), or when this or last year stands
+    next to an older one: "(c) 2012, 2026", "Theme (c) 2017" (2026-12-16)."""
     if _YEAR_BY_SCRIPT.search(html):
         return []
     year, out = db.now().year, []
+    recent = {int(y) for y in re.findall(r"(?<!\d)20\d{2}(?!\d)", visible)} & {year - 1, year, year + 1}
     for m in _YEAR.finditer(visible):
         last = m.group(2) or m.group(1)
         y = int(last) if last.isdigit() else year
@@ -404,13 +406,15 @@ def footer_years(visible: str, html: str = "") -> list[int]:
         if more:                                         # a range without a readable end: this year, unless it says 26
             y = int(last[:2] + more.group(1)) if more.group(1) else year
         out.append(y)
-    return [y for y in out if 1995 < y]
+    out = [y for y in out if 1995 < y]
+    return [] if recent and out and max(out) < year - 1 else out
 
 
 def https_works(final: str) -> bool | None:
     """Google often lists the http address of a site that works fine on https: try it before we say otherwise. Twice,
-    and None (= we don't know, so we say nothing) after a time-out or a certificate whose middle link is missing, which
-    browsers fetch by themselves (2026-12-16)."""
+    and only a refused connection or a certificate that isn't valid counts as "no". Anything else is None (= we don't
+    know, so we say nothing): a time-out, a dropped line, a missing middle certificate, which browsers fetch by
+    themselves (2026-12-16)."""
     if final.startswith("https://"):
         return True
     host = urlparse(final).hostname or ""
@@ -420,16 +424,12 @@ def https_works(final: str) -> bool | None:
         try:
             with requests.get(f"https://{host}/", headers={"User-Agent": UA}, timeout=10, stream=True) as r:
                 return r.url.startswith("https://")      # any answer over https means the certificate works
-        except requests.Timeout:
-            return None
-        except requests.exceptions.SSLError as e:
-            if "unable to get local issuer" in str(e):
+        except requests.RequestException as e:
+            sure = ("CERTIFICATE_VERIFY_FAILED" in str(e) and "unable to get local issuer" not in str(e)
+                    if isinstance(e, requests.exceptions.SSLError) else
+                    isinstance(e, requests.exceptions.ConnectionError) and re.search(r"\brefused\b", str(e), re.I))
+            if not sure:
                 return None
-        except requests.exceptions.ConnectionError as e:
-            if re.search(r"timed? ?out|resolve|getaddrinfo|reset", str(e), re.I):
-                return None
-        except requests.RequestException:
-            return None
         if not last_try:
             time.sleep(2)
     return False
@@ -498,7 +498,8 @@ def _checks(home: _Page, final: str, secs: float, size: int, phones: list[str], 
     if "wix" in gen or "squarespace" in gen or "weebly" in gen or "godaddy" in gen:
         pass  # a builder is fine; the checks above judge the result, not the tool
     return [{"key": k, "passed": bool(ok), "label": lab, "finding": good if ok else bad} for k, ok, lab, bad, good in c
-            if not (k == "https" and https == "unknown")]
+            if not (k == "https" and https == "unknown")
+            and not (k == "call" and not ok and "tel:" in html.lower())]     # a call link we can't read: no claim
 
 
 WEIGHTS = {"https": 12, "mobile": 20, "speed": 14, "call": 12, "headline": 10, "modern": 12, "fresh": 6,

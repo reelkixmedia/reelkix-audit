@@ -253,6 +253,12 @@ def test_footer_year_only_when_a_visitor_sees_it():
     assert sitecheck.footer_years("© 2012 -") == [y]                        # an open range: we don't know, so no claim
     assert sitecheck.footer_years("© 2012 Shop. All rights reserved") == [2012]
     assert sitecheck.footer_years("© 2012-2014 Shop") == [2014]
+    assert sitecheck.footer_years("Since 2008 in Tampa © 2012 Shop") == [2012]
+    for text in (f"© 2012, {y}", f"© 2012 & {y}", f"© 2012 | {y}", f"© 2012 through {y}", f"Photo © 2015 Ann. Roof Co {y} ©",
+                 f"© Roof Co {y}. Theme © 2017 X", f"© 2012 Shop. Holiday hours {y - 1}"):
+        assert sitecheck.footer_years(text) == [], text
+    for html in ('© <span id="year">2019</span>', "© <span class='copyright-year'>2019</span>", "© <b class=year>2019</b>"):
+        assert sitecheck.footer_years("© 2019", html) == [], html
 
 
 def test_https_is_never_judged_by_a_time_out():
@@ -268,12 +274,25 @@ def test_https_is_never_judged_by_a_time_out():
                 mock.patch.object(sitecheck.time, "sleep", lambda s: None):
             return sitecheck.https_works("http://a.test/")
     assert answer(requests.ConnectTimeout("x")) is None and answer(requests.ReadTimeout("x")) is None
-    assert answer(requests.exceptions.SSLError("unable to get local issuer certificate")) is None
-    assert answer(requests.exceptions.SSLError("certificate has expired")) is False and len(tries) == 2
-    assert answer(requests.exceptions.ConnectionError("connection refused")) is False and len(tries) == 2
+    bad = "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
+    for e in (requests.exceptions.SSLError(bad + "unable to get local issuer certificate"), requests.exceptions.SSLError(
+            "UNEXPECTED_EOF_WHILE_READING"), requests.exceptions.SSLError("UNSAFE_LEGACY_RENEGOTIATION_DISABLED"),
+            requests.exceptions.ConnectionError("Remote end closed connection without response"),
+            requests.exceptions.ConnectionError("Network is unreachable"), requests.exceptions.TooManyRedirects("x")):
+        assert answer(e) is None, e
+    assert answer(requests.exceptions.SSLError(bad + "certificate has expired")) is False and len(tries) == 2
+    assert answer(requests.exceptions.ConnectionError("[Errno 111] Connection refused")) is False and len(tries) == 2
     html = "<html><h1>Shop</h1></html>"
     page = sitecheck._parse("http://a.test/", html)
     assert "https" not in {c["key"] for c in sitecheck._checks(page, "http://a.test/", 1, 1, [], html, https="unknown")}
+
+
+def test_description_and_call_link_we_might_have_missed():
+    def keys(html):
+        return {c["key"]: c["passed"] for c in sitecheck._checks(sitecheck._parse("https://a.test/", html), "https://a.test/", 1, 1, [], html)}
+    assert keys('<meta name="description" content="Roofs in Tampa"><meta name="description" content="">')["description"]
+    assert keys("<p>x</p>")["call"] is False and keys("<p>x</p>")["description"] is False
+    assert "call" not in keys('<a href=" tel:1-800-ROOFERS">Call</a>') and "call" not in keys("<button onclick=\"location='TEL:813'\">")
 
 
 def test_website_tip_is_read_again_before_email_two():
@@ -365,6 +384,17 @@ def test_unsubscribe_clicks_reach_the_other_program():
         db.insert("emails", {"to_email": "x", "kind": "alert", "subject": "Stop list (websites)", "status": "sent",
                              "created_at": db.iso(db.now() + timedelta(seconds=1)), "token": db.token()})
         assert replies.share_stops() == 0 and len(sent) == 1
+
+
+def test_a_bare_no_to_the_second_round_is_a_no():
+    for n, (rnd, want) in enumerate(((2, "optout"), (1, "change"))):
+        b = _biz(stage="visited", emails_sent=1, first_visit_at=db.iso(), email_round=rnd)
+        db.insert("emails", {"business_id": b["id"], "to_email": b["contact_email"], "kind": "outreach", "status": "sent",
+                             "created_at": db.iso(), "token": f"round{n}", "message_id": f"<round{n}@websites.reelkix.com>"})
+        m = EmailMessage()
+        m["From"], m["Subject"], m["In-Reply-To"] = b["contact_email"], "Re: website", f"<round{n}@websites.reelkix.com>"
+        m.set_content("No")
+        assert replies.handle(m) == want and emailer.is_dnc(b["contact_email"]) == (want == "optout")
 
 
 if __name__ == "__main__":

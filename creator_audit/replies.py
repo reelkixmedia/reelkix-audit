@@ -282,8 +282,9 @@ def handle(msg) -> str:
         adspec.add_request(b, "reply", text or "(empty reply)", from_email=sender,
                            msg_id=str(msg.get("Message-ID", ""))[:300] or None)
         return "change"
-    # "No" to "Anything you'd change on it?" (the note after a visit, or a finished change) may mean they like it as it is
-    unclear = bare_no(text) and (b["first_visit_at"] or db.q1("SELECT 1 FROM change_requests WHERE business_id=?", (b["id"],)))
+    # "No" to "Anything you'd change on it?" (the note after a visit, or a finished change) may mean they like it as it is.
+    # Not in the second round: its one email asks for exactly that "no"
+    unclear = bare_no(text) and local._col(b, "email_round") != 2 and (b["first_visit_at"] or db.q1("SELECT 1 FROM change_requests WHERE business_id=?", (b["id"],)))
     if said_no(text) and not unclear:
         local.optout(b, "replied no thanks")
         if sender and not emailer.is_dnc(sender):  # a colleague answered from another address: that one too
