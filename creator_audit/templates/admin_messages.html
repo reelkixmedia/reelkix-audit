@@ -16,7 +16,12 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 .row .btn{letter-spacing:.06em}
 .done{border:1px solid var(--accent-line);border-radius:6px;padding:14px;margin-top:14px;background:var(--panel-2)}
 .done p{margin:0 0 4px;color:var(--white)}
-@media (max-width:600px){.row .btn.open{width:100%}.card{padding:18px 16px}}
+#list{scroll-margin-top:70px}
+/* on a phone the question waits at the bottom of the screen, so coming back from the app takes one tap */
+@media (max-width:600px){.row .btn.open{width:100%}.card{padding:18px 16px}
+.done{position:fixed;left:0;right:0;bottom:0;z-index:60;margin:0;border-radius:12px 12px 0 0;border-width:1px 0 0;box-shadow:0 -12px 30px rgba(0,0,0,.55);
+  padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.done .btn{flex:1;min-height:52px}}
 </style>{% endblock %}
 {% block body %}
 <h1>Messages</h1>
@@ -43,7 +48,8 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 <p class="today">Sent today: {% for k, label in platforms.items() %}{{ label }} <b>{{ today[k] }}</b> of {{ cfg.SOCIAL_DAILY }}{{ ' · ' if not loop.last }}{% endfor %}</p>
 {% if held %}<div class="err">The messages are waiting for their wording check, so none are shown yet.</div>
 {% else %}
-<p class="muted">Press a button. The chat opens in a new tab with the message copied. Paste it if the box is empty, press send there, then come back and press "Yes, I sent it".</p>
+<p class="muted">Press a button. The chat opens in a new tab with the message copied. Paste it if the box is empty, press send there, then come back and press "Yes, next one".</p>
+<div id="list"></div>
 {% for x in items %}
 <div class="card lead" id="l{{ x.r.id }}">
   <h3>{{ x.r.name }}</h3>
@@ -54,7 +60,7 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
     <textarea name="body" aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
     <div class="row">{% for l in x.links %}{% if today[l.key] < cfg.SOCIAL_DAILY %}<a class="btn open" target="_blank" rel="noopener" data-via="{{ l.key }}" data-chat="{{ l.chat }}" {% if l.fills %}data-fills="1" {% endif %}href="{{ l.chat }}">Open {{ l.label }}</a>{% else %}<span class="muted">{{ l.label }}: done for today</span>{% endif %}{% endfor %}</div>
     <div class="done" hidden aria-live="polite"><p>Did you send it on <span class="on"></span>?</p><p class="muted copied"></p>
-      <div class="row"><button class="btn small">Yes, I sent it</button><button type="button" class="btn small ghost notsent">Not yet</button></div></div>
+      <div class="row"><button class="btn small">Yes, next one</button><button type="button" class="btn small ghost notsent">Not yet</button></div></div>
   </form>
   <div class="row"><form method="post" action="/admin/messages/{{ x.r.id }}/mark"><input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="status" value="skipped"><button class="btn small ghost">Skip</button></form></div>
 </div>
@@ -75,6 +81,7 @@ document.querySelectorAll('.lead').forEach(function(card){
       copy();
       card.querySelector('input[name=via]').value=a.dataset.via;
       card.querySelector('.on').textContent=a.textContent.replace('Open ','');
+      document.querySelectorAll('.done').forEach(function(d){d.hidden=true});
       done.hidden=false;
     });
   });

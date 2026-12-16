@@ -27,7 +27,7 @@ def admin_message_sent(lid: int, via: str = Form(""), body: str = Form(""), lane
         social.mark_sent(lid, via, body.replace("\r\n", "\n"))
     except ValueError as e:
         return msg("Couldn't save", str(e), 400)
-    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}", status_code=303)
+    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}#list", status_code=303)  # straight to the next one
 
 
 @app.post("/admin/messages/{lid}/mark", dependencies=[Depends(admin)])
@@ -36,4 +36,4 @@ def admin_message_mark(lid: int, status: str = Form(...), lane: str = Form(""), 
         social.mark(lid, status)
     except ValueError as e:
         return msg("Couldn't save", str(e), 400)
-    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}" + ("&tab=sent" if tab == "sent" else ""), status_code=303)
+    return RedirectResponse(f"/admin/messages?lane={_lane(lane)}" + ("&tab=sent" if tab == "sent" else "#list"), status_code=303)
