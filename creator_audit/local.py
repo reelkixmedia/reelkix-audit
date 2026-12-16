@@ -1671,7 +1671,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                   (config.LOCAL_MAX_FOLLOWUPS, cutoff, config.LOCAL_SEQUENCE_V2_FROM))
     # 2026-12-08: businesses that opened their preview get one "how it goes live" email (they used to get nothing)
     visitors = db.q("SELECT * FROM businesses WHERE stage IN ('visited','consult') AND contact_email IS NOT NULL "
-                    "AND emails_sent>=1 AND visit_followup_at IS NULL AND paid_at IS NULL AND hold_reason IS NULL "
+                    "AND emails_sent>=1 AND visit_followup_at IS NULL AND paid_at IS NULL AND hold_reason IS NULL AND COALESCE(email_round,1)<>2 "
                     "AND replied_at IS NULL AND id NOT IN (SELECT business_id FROM change_requests) "
                     # the last email says "This is my last email about it": a visit after that one gets no note
                     "AND emails_sent<=? AND first_visit_at<=? ORDER BY first_visit_at",
