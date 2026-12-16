@@ -148,7 +148,7 @@ def test_targeting():
     gone = _product(5, "gone")
     gone["variants"][0]["available"] = False
     assert adspec.shopify_product(gone, "g.example", "USD") is None
-    for bad in ("Hapé Blend", "Rapé", "Nukini"):
+    for bad in ("Hapé Blend", "Rapé", "Nukini", "Superfood Greens Powder", "Postpartum Tonic"):
         assert adspec.shopify_product(_product(9, "x", title=bad), "g.example", "USD") is None, bad
     assert adspec.shopify_product(_product(9, "x", title="Star Shaped Grape Candle"), "g.example", "USD")
     # labels + order

@@ -59,7 +59,7 @@ SHOPIFY_HOSTS = ("myshopify.com", "shopify.com", "shop.app", "shopifycdn.com")
 # products ads platforms restrict or where a claim could hurt someone: never made into a spec ad
 RESTRICTED = re.compile(r"dentur|dental|medical|prescription|\bcbd\b|\bthc\b|delta.?[89]|kratom|hemp|cannabis|"
                         r"\bvape|e-?cig|nicotine|tobacco|firearm|\bguns?\b|\bammo|holster|weapon|"
-                        r"\bhap[eé]\b|\brap[eé]\b|\bsnuff|nukini|"
+                        r"\bhap[eé]\b|\brap[eé]\b|\bsnuff|nukini|superfood|greens powder|\btonic\b|detox|postpartum|"
                         r"\bsex|erotic|supplement|weight.?loss|diet pill|casino|gambl|crypto|"
                         r"\bpharm|drug|\bpills?\b|alcohol|liquor|spirits|whisk(e)?y|vodka|wine|beer", re.I)
 HEADING = re.compile(r"(key )?(features?|details?|description|specifications?|specs|benefits|overview|includes?|"
@@ -641,6 +641,7 @@ def rank_key(product: dict, today: date | None = None) -> tuple:
 def ranked(extra: str = "") -> list:
     """Planned ads whose product is proven to sell, best first. Plans from before 2026-12-16 wait to be read again."""
     rows = db.q(f"SELECT * FROM ad_brands WHERE stage='planned' AND product_json LIKE ? {extra}", ('%"target"%',))
+    rows = [b for b in rows if not RESTRICTED.search(json.loads(b["product_json"])["title"])]  # the list may have grown
     return sorted(rows, key=lambda b: (rank_key(json.loads(b["product_json"])), b["id"]))
 
 
