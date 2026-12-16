@@ -37,7 +37,7 @@ def _live_business(token: str, view: bool = False):
         d = None
     if not d:  # Google's monthly full calls are used up: their name and trade still open the page
         d = local.lite_details(b)
-        d = d and {**d, "name_only": True}
+        d = d and {**d, "phone": local.known_phone(b), "name_only": True}
     if not d:
         return None, None, msg("Not available", "We couldn't load this business's details right now. Try again later.", 503)
     return b, d, None
@@ -87,6 +87,24 @@ def self_serve_pick(request: Request, place_id: str = Form(...)):
     return RedirectResponse(f"/b/{tok}", status_code=303)
 
 
+def note_visit(b, name: str | None = None) -> None:
+    """Their visit counts; the first one = hot lead: tell Nikko right away (email + phone push)."""
+    if not local.record_visit(b):
+        return
+    if not name:  # they're looking at the copy of their site on Cloudflare: the name-level call is enough
+        name = (local.lite_details(b) or {}).get("name") or "A business"
+    self_serve = (b["source"] or "") == "self_serve"
+    what = "built their own free preview" if self_serve else "opened their preview"
+    staff_link = config.link(f"/b/{b['token']}?staff=1")
+    emailer.alert(f"{name} {what}", f"{name} ({b['category']}, {b['city']}) {what}.\n"
+                  f"Emails sent so far: {b['emails_sent']}. Preview: {staff_link}\n"
+                  f"Admin: {config.admin_link('/admin/local#activity')}",
+                  push=f"{name} ({b['city']}) {what}", click=staff_link, priority="high",
+                  tags="wave" if self_serve else "eyes",
+                  actions=[("See their preview", staff_link),
+                           ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
+
+
 @app.get("/b/{token}", response_class=HTMLResponse)
 def business_preview(token: str, staff: str = "", sent: str = ""):
     b, d, err = _live_business(token)
@@ -94,17 +112,7 @@ def business_preview(token: str, staff: str = "", sent: str = ""):
         return err
     local.fill_band(b, d)  # emails written without Google's full details couldn't record it (2026-12-15)
     if staff != "1":  # our own reviews (admin links) don't count as the business visiting, which stops its emails
-        if local.record_visit(b):  # first visit = hot lead: tell Nikko right away (email + phone push)
-            self_serve = (b["source"] or "") == "self_serve"
-            what = "built their own free preview" if self_serve else "opened their preview"
-            staff_link = config.link(f"/b/{token}?staff=1")
-            emailer.alert(f"{d['name']} {what}", f"{d['name']} ({b['category']}, {b['city']}) {what}.\n"
-                          f"Emails sent so far: {b['emails_sent']}. Preview: {staff_link}\n"
-                          f"Admin: {config.admin_link('/admin/local#activity')}",
-                          push=f"{d['name']} ({b['city']}) {what}", click=staff_link, priority="high",
-                          tags="wave" if self_serve else "eyes",
-                          actions=[("See their preview", staff_link),
-                                   ("Sign-ups and sales", config.admin_link("/admin/local#activity"))])
+        note_visit(b, d["name"])
     ctx = local.preview_context(b, d)
     offer = local.email_offer(b)  # the holiday price for businesses we emailed (Nikko 2026-12-11)
     full_price = local.website_price(b)  # what its first email quoted (January price test), else the list price

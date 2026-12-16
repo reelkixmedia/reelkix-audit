@@ -8,7 +8,7 @@ website and puts a sample in the table lead_pool.
 
 lookups() then finds each one on Google by name and town (one search each, inside the same daily search budget). Only a
 listing with the SAME phone number, open, and with no website button is kept, so the email's "no website" line is true.
-The name, phone and email are wiped from lead_pool as soon as a row is used; unused rows go after POOL_KEEP_DAYS.
+The name and email are wiped from lead_pool as soon as a row is used (the phone stays while there is a preview); unused rows go after POOL_KEEP_DAYS.
 
 Nobody knows yet how many of these addresses are dead, so first emails to them start small and stop by themselves
 (daily_cap). Never print a name, phone or address: the logs are public.
@@ -70,9 +70,12 @@ def drop_old() -> None:
           (db.iso(db.now() - timedelta(days=config.POOL_KEEP_DAYS)),))
 
 
-def _used(row, status: str) -> None:
-    db.ex("UPDATE lead_pool SET status=?, name=NULL, phone=NULL, email=NULL, used_at=? WHERE id=?",
-          (status, db.iso(), row["id"]))
+def _used(row, status: str, place_id: str | None = None) -> None:
+    """A row that became a preview keeps its phone (open data) for the Call button, until the preview goes
+    (local.expire_and_purge); everything else is wiped."""
+    b = db.q1("SELECT id FROM businesses WHERE place_id=?", (place_id,)) if place_id else None
+    db.ex("UPDATE lead_pool SET status=?, name=NULL, phone=?, email=NULL, business_id=?, used_at=? WHERE id=?",
+          (status, row["phone"] if b else None, b["id"] if b else None, db.iso(), row["id"]))
 
 
 def _judge(row, results: list[dict]) -> tuple[str, dict | None]:
@@ -145,7 +148,7 @@ def lookups(budget: int) -> dict:
         db.insert("local_scan_log", {"category": row["category"], "city": row["city"], "query": "pool", "found": len(results),
                                      "no_website": int(what in ("kept", "email_found_for_old", "known", "few_reviews", "low_rating")),
                                      "kept": int(bool(d)), "created_at": db.iso()})
-        _used(row, what)
+        _used(row, what, d["place_id"] if d else None)
         stats[what] = stats.get(what, 0) + 1
     log.info("lead pool lookups: %s", stats)
     return stats

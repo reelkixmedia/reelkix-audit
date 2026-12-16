@@ -647,6 +647,20 @@ def lite_details(b) -> dict | None:
         return None
 
 
+def known_phone(b) -> str | None:
+    """Their phone number from somewhere other than Google: the only one on their own website, or the open business
+    directory (leadpool.py). For the Call button while Google's full details aren't asked for."""
+    try:
+        nums = {re.sub(r"\D", "", n)[-10:] for n in (json.loads(_col(b, "site_json") or "{}").get("phones") or [])}
+    except Exception:  # noqa: BLE001
+        nums = set()
+    if not nums and _col(b, "id"):
+        row = db.q1("SELECT phone FROM lead_pool WHERE business_id=? AND phone IS NOT NULL", (b["id"],))
+        nums = {row["phone"]} if row else set()
+    n = nums.pop() if len(nums) == 1 else ""
+    return f"({n[:3]}) {n[3:6]}-{n[6:]}" if len(n) == 10 else None
+
+
 def details_left() -> int:
     """Full (Enterprise) details calls left this month."""
     used = db.q1("SELECT n FROM api_calls WHERE month=? AND sku='places_details'", (db.now().strftime("%Y-%m"),))
@@ -951,6 +965,18 @@ def preview_link(b) -> str:
     new site (2026-12-15), so it carries the picture's key; the key can't open anything by itself."""
     link, key = config.link(f"/b/{b['token']}"), _col(b, "shot_key")
     return link.replace("/go/#", f"/go/?i={key}#", 1) if key and re.fullmatch(r"[a-z0-9]+", key) else link
+
+
+def link_preview(path: str):
+    """The business whose preview an emailed link opens, or None."""
+    m = re.fullmatch(r"/b/([A-Za-z0-9_-]{16,64})", path or "")
+    return get(m.group(1)) if m else None
+
+
+def copy_outdated(b) -> bool:
+    """The copy of their site on Cloudflare (emailshots.instant_html) shouldn't be what they look at: deleted, expired,
+    bought, or changed at their request. The waiting page then goes straight to the real preview."""
+    return is_expired(b) or bool(b["paid_at"] or _col(b, "preview_json"))
 
 
 def record_link_open(path: str) -> None:
@@ -1716,6 +1742,8 @@ def expire_and_purge() -> dict:
     now = db.iso()
     n_exp = db.ex("UPDATE businesses SET stage='expired', updated_at=? WHERE expires_at<? AND paid_at IS NULL "
                   "AND stage NOT IN ('expired','optout','paid')", (now, now))
+    db.ex("UPDATE lead_pool SET phone=NULL WHERE phone IS NOT NULL AND status<>'new' AND business_id NOT IN "
+          "(SELECT id FROM businesses WHERE stage NOT IN ('expired','optout'))")
     cutoff = db.iso(db.now() - timedelta(days=30))
     cur = db.conn().execute("DELETE FROM businesses WHERE stage='expired' AND updated_at<?", (cutoff,))
     # preview searches keep the visitor's IP address for the daily limit only (2026-12-15: they were kept for good)

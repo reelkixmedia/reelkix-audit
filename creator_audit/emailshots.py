@@ -6,6 +6,10 @@ phone-sized browser (Playwright), and turned into
                 shown at 560 px
   /i/<key>.gif  email 2: the page scrolling on a phone, <=1 MB, 280 px wide; its first frame is the top of the site,
                 so Outlook (first frame only) still shows something real
+  /i/<key>.html the site itself (2026-12-15, Nikko: "Yes, build it"): the emailed link shows this copy at once while the
+                free server wakes up (reelkix.com/go/), so nobody waits ~30 s in front of a spinner. It holds only
+                their name, town and trade, their phone when it's from their own site or open data, and our words:
+                no Google rating, hours, address or photos, no price, and no link that opens their preview
 Files are hosted on the Cloudflare Pages project SHOTS_PAGES_PROJECT (free, never sleeps) through the direct-upload
 API, the same calls wrangler makes; reelkix.com/i/* serves them (functions/_middleware.js). Every deployment must list
 all files, so the hashes of earlier files are kept in shot_files and only new files are uploaded. One deployment per
@@ -67,7 +71,7 @@ def key_for(token: str, version: str = "") -> str:
 # photo hero, less filler; v3 2026-12-14: full-bleed editorial redesign; v4 2026-12-15: fact-checked wording, a sample
 # service list says it's a sample; v5 same day: the right page for barbers, Spanish restaurants, stores and dealers).
 # Older keys stay valid for emails already sent.
-DESIGN = "v5"
+DESIGN = "v6"  # v6: + the instant copy (.html)
 
 
 def _key(b) -> str:
@@ -83,6 +87,7 @@ def _needs(b) -> bool:
 
 
 PROBE = "/i/ok.txt"
+PROBE_HASH = "ba473bb0dbf8433c6dcc596c8f55d3da"  # file_hash(b"ok", "txt"): taking files down needs no blake3
 
 
 def served(wait_s: int = 0) -> bool:
@@ -137,6 +142,33 @@ def site_html(b, d: dict) -> tuple[str, dict]:
     html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None, assist=None)
     html = re.sub(r'/m/_stock/([a-z]+-\d\.jpg)', lambda m: _stock_data(m.group(1)), html)  # page has no server here
     return html.replace("</head>", f"<style>{HIDE_CSS}</style></head>", 1), c
+
+
+_GETS_OLD = re.compile(r"[$€£]\s?\d|\b\d+\s?(?:dollars|bucks|% off|percent off)|\b\d{1,2}(?::\d\d)?\s?(?:[ap]\.?m\b|o'clock)|\b\d{1,2}:\d\d\b", re.I)
+
+
+def _lasting(site_json: str | None) -> str | None:
+    """Their own website's words without the lines that name a price or an opening time."""
+    if not site_json:
+        return site_json
+    site = json.loads(site_json)
+    for k, v in list(site.items()):
+        if k in ("title", "description", "headline") and _GETS_OLD.search(str(v or "")):
+            site[k] = ""
+        elif k in ("paragraphs", "subheads", "services") and isinstance(v, list):
+            site[k] = [x for x in v if not _GETS_OLD.search(str(x))]
+    return json.dumps(site)
+
+
+def instant_html(b, d: dict) -> str:
+    """The copy of their site that opens at once (see the top of this file). Stock photos load from reelkix.com itself
+    (the site folder has a copy of static/stock under /m/_stock/)."""
+    from . import local
+    from .report import env
+    d = {**d, "phone": local.known_phone(b), "rating": None, "reviews": 0, "hours": None, "address": "",
+         "photos": 0, "photo_refs": [], "review_quotes": []}
+    b = dict(b, site_json=_lasting(b["site_json"]))
+    return env.get_template("site2.html").render(c=local.site_content(b, d), mock=True, preview_link=None, assist=None)
 
 
 def _stock_data(fname: str) -> str:
@@ -301,11 +333,17 @@ def _project() -> str:
     return name
 
 
+# a file that must not be online: its preview is deleted or expired; a bought or changed one loses its instant copy only
+# (sent emails still show the pictures)
+_GONE = ("(b.stage IN ('expired','optout') OR (s.path LIKE '%.html' AND (b.paid_at IS NOT NULL OR b.preview_json IS NOT "
+         "NULL)))")
+
+
 def live_manifest() -> dict[str, str]:
     """Every file still in use: website-pitch pictures and spec-ad files whose preview hasn't expired or been deleted
     (each deployment lists all of them, so anything left out goes offline)."""
     rows = db.q("SELECT s.path, s.hash FROM shot_files s JOIN businesses b ON b.id=s.business_id "
-                "WHERE b.stage NOT IN ('expired','optout')")
+                f"WHERE NOT {_GONE}")
     rows += db.q("SELECT s.path, s.hash FROM shot_files s JOIN ad_brands a ON a.id=s.ad_brand_id "
                  "WHERE a.stage NOT IN ('expired','optout')")
     return {r["path"]: r["hash"] for r in rows}
@@ -317,10 +355,11 @@ def deploy(new_files: dict[str, bytes]) -> None:
     name = _project()
     jwt = _cf("GET", f"/accounts/{acct}/pages/projects/{name}/upload-token")["jwt"]
     new_files = {**new_files, PROBE: b"ok"}
-    hashes = {p: file_hash(body, p.rsplit(".", 1)[-1]) for p, body in new_files.items()}
+    hashes = {p: PROBE_HASH if p == PROBE else file_hash(body, p.rsplit(".", 1)[-1]) for p, body in new_files.items()}
     missing = set(_cf("POST", "/pages/assets/check-missing", token=jwt, json={"hashes": sorted(set(hashes.values()))})
                   or [])
-    types = {"gif": "image/gif", "jpg": "image/jpeg", "txt": "text/plain", "mp4": "video/mp4"}
+    types = {"gif": "image/gif", "jpg": "image/jpeg", "txt": "text/plain", "mp4": "video/mp4",
+             "html": "text/html; charset=utf-8"}
     batch = [{"key": hashes[p], "value": base64.b64encode(body).decode(), "base64": True,
               "metadata": {"contentType": types[p.rsplit(".", 1)[-1]]}}
              for p, body in new_files.items() if hashes[p] in missing]
@@ -378,12 +417,15 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
                 d, _ = local._email_details(b)
                 if not d:
                     continue
+                d = {**d, "phone": d.get("phone") or local.known_phone(b)}
                 try:
                     html, c = site_html(b, d)
                     top, second, frames = _capture(browser, html)
                     key = _key(b)
                     files[f"/i/{key}.jpg"] = make_jpg(top, second, d["name"], c.get("soft") or "")
                     files[f"/i/{key}.gif"] = make_gif(frames)
+                    if not local._col(b, "preview_json"):  # changed for them: the link goes to the real page
+                        files[f"/i/{key}.html"] = instant_html(b, d).encode()
                     made.append((b, key))
                 except Exception as e:  # noqa: BLE001
                     log.warning("pictures failed for business %s: %s", b["id"], type(e).__name__)
@@ -397,8 +439,10 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
     now = db.iso()
     live = live or served(wait_s=30)
     for b, key in made:
-        for ext in ("jpg", "gif"):
+        for ext in ("jpg", "gif", "html"):
             path = f"/i/{key}.{ext}"
+            if path not in files:
+                continue
             db.ex("INSERT INTO shot_files (path, hash, business_id, created_at) VALUES (?,?,?,?) "
                   "ON CONFLICT(path) DO UPDATE SET hash=excluded.hash, created_at=excluded.created_at",
                   (path, file_hash(files[path], ext), b["id"], now))
@@ -407,6 +451,20 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
     sizes = {p: len(v) for p, v in files.items()}
     return {"made": len(made), "linked": adopted + (len(made) if live else 0), "failed": failed, "max_jpg": max((v for p, v in sizes.items() if p.endswith("jpg")), default=0),
             "max_gif": max((v for p, v in sizes.items() if p.endswith("gif")), default=0)}
+
+
+def take_down() -> dict:
+    """Files that must not be online any more (_GONE) go offline: one new deployment without them."""
+    gone = db.q("SELECT s.path FROM shot_files s LEFT JOIN businesses b ON b.id=s.business_id "
+                f"WHERE s.business_id IS NOT NULL AND (b.id IS NULL OR {_GONE})")
+    if not gone or not (config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID):
+        return {"down": 0}
+    deploy({})  # lists live files only; an error is logged by the scheduler and the next pass tries again
+    for r in gone:
+        db.ex("DELETE FROM shot_files WHERE path=?", (r["path"],))
+    # looked up again later, such a business gets new pictures
+    db.ex("UPDATE businesses SET shot_key=NULL, shots_at=NULL WHERE stage IN ('expired','optout') AND shot_key IS NOT NULL")
+    return {"down": len(gone)}
 
 
 def refresh(b) -> None:

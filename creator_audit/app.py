@@ -76,13 +76,21 @@ def landing(tier: str = "", ref: str = ""):
 
 
 @app.get("/healthz", include_in_schema=False)
-def healthz(p: str = ""):
-    if p:  # the waiting page (reelkix.com/go/) names the preview someone is waiting for
+def healthz(p: str = "", seen: str = ""):
+    """p: the waiting page (reelkix.com/go/) names the preview someone opened. seen=1: they are reading the copy of
+    their site it shows meanwhile, which is a visit. "go" = show them the real preview page instead of the copy."""
+    out = {"ok": True}
+    if p:
         try:
             local.record_link_open(p)
+            b = local.link_preview(p)
+            if local.copy_outdated(b) if b else p.startswith("/b/"):  # no such preview any more: the page says so
+                out["go"] = True
+            elif b and seen == "1":
+                app_local.note_visit(b)
         except Exception:  # noqa: BLE001  counting never makes the server look down
             pass
-    return {"ok": True}
+    return out
 
 
 # /privacy and /terms on reelkix.com are the main site's pages; the audit-specific ones live under /audit/

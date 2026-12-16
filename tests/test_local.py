@@ -2008,7 +2008,8 @@ def test_lead_pool_2026_12_15():
     with mock.patch.object(places.FakePlaces, "text_search", search), mock.patch.object(config, "POOL_SEARCHES", 20):
         got = leadpool.lookups(20)
     assert got == {"kept": 2, "has_website": 1, "social_page_only": 1, "not_on_google": 1, "closed": 1}, got
-    assert db.q1("SELECT COUNT(*) n FROM lead_pool WHERE email IS NOT NULL OR phone IS NOT NULL OR name IS NOT NULL")["n"] == 0
+    assert db.q1("SELECT COUNT(*) n FROM lead_pool WHERE email IS NOT NULL OR name IS NOT NULL OR "
+                 "(phone IS NOT NULL AND (status<>'kept' OR business_id IS NULL))")["n"] == 0
     kept = db.q("SELECT * FROM businesses WHERE contact_source=?", (leadpool.SOURCE,))
     assert len(kept) == 2 and all(b["kind"] == "no_website" and b["stage"] == "approved" and local._tier(b) == 0 for b in kept)
     assert leadpool.add([dict(rows[0], ref="again")]) == 0  # we already hold that address
@@ -2052,8 +2053,64 @@ def test_pictures_without_full_calls_2026_12_15():
             mock.patch.object(emailshots, "_capture", return_value=(b"", b"", [])), \
             mock.patch.object(emailshots, "make_jpg", return_value=b"j"), mock.patch.object(emailshots, "make_gif", return_value=b"g"):
         assert emailshots.run()["made"] == 1
-    assert len(put) == 2 and seen[0]["name"] and not seen[0]["phone"]
+    assert len(put) == 3 and seen[0]["name"] and seen[0]["phone"] == local.known_phone(b)
     assert db.q1("SELECT shot_key FROM businesses WHERE id=?", (b["id"],))["shot_key"]
+
+
+def test_instant_copy_2026_12_15():
+    """The emailed link shows a copy of their site while the server wakes: nothing in it that gets old or opens the
+    preview; reading it is a visit; deleted, bought or changed previews go to the real page and their files go offline."""
+    from unittest import mock
+    from creator_audit import emailshots
+    c = TestClient(app)
+    tok, n = "instant_copy_token_12345", db.iso()
+    bid = db.insert("businesses", {"place_id": "place_instant", "category": "nail salon", "city": "Tampa FL", "token": tok,
+                                   "stage": "contacted", "emails_sent": 1, "created_at": n, "updated_at": n,
+                                   "expires_at": "2099-01-01T00:00:00+00:00"})
+    db.insert("lead_pool", {"ref": "inst", "category": "nail salon", "city": "Tampa FL", "status": "kept",
+                            "phone": "8135550177", "business_id": bid, "created_at": n})
+    b = local.get(tok)
+    d = dict(local.live_details(b), rating=4.8, reviews=321, hours=["Monday: 9:00 AM - 6:00 PM"])
+    html = emailshots.instant_html(b, d)
+    assert d["name"] in html and "(813) 555-0177" in html and "tel:" in html
+    assert tok not in html and "321" not in html and d["address"] not in html and "9:00 AM" not in html and d["phone"] not in html
+    assert local.known_phone(dict(b, site_json=json.dumps({"phones": ["+18135550100"]}))) == "(813) 555-0100"
+    assert local.known_phone(dict(b, site_json=json.dumps({"phones": ["8135550100", "8135550101"]}))) is None
+
+    alerts = len(list(config.OUTBOX_DIR.glob("*alert*")))
+    assert c.get(f"/healthz?p=/b/{tok}").json() == {"ok": True} and not local.get(tok)["first_visit_at"]
+    assert c.get(f"/healthz?p=/b/{tok}&seen=1").json() == {"ok": True}
+    assert local.get(tok)["stage"] == "visited" and len(list(config.OUTBOX_DIR.glob("*alert*"))) == alerts + 1
+    c.get(f"/healthz?p=/b/{tok}&seen=1")
+    assert len(list(config.OUTBOX_DIR.glob("*alert*"))) == alerts + 1  # told once
+    db.update("businesses", bid, {"preview_json": "{}"})
+    assert c.get(f"/healthz?p=/b/{tok}&seen=1").json() == {"ok": True, "go": True}
+    db.update("businesses", bid, {"preview_json": None})
+    assert c.get("/healthz?p=/b/no_such_preview_12345").json() == {"ok": True, "go": True}
+    # their own site's prices and hours get old: those lines stay out of the copy
+    old = json.loads(emailshots._lasting(json.dumps({"headline": "Nails since 1999", "services": ["Gel from $25", "Pedicure"],
+                     "paragraphs": ["Open 9am to 5pm on weekdays.", "Call 24/7.", "Doors open 10:30 daily", "A family shop."]})))
+    assert old == {"headline": "Nails since 1999", "services": ["Pedicure"], "paragraphs": ["Call 24/7.", "A family shop."]}
+
+    for ext in ("jpg", "gif", "html"):
+        db.insert("shot_files", {"path": f"/i/inst.{ext}", "hash": "h", "business_id": bid, "created_at": n})
+    went = []
+    with mock.patch.object(emailshots, "deploy", went.append), mock.patch.object(config, "CLOUDFLARE_API_TOKEN", "x"), \
+            mock.patch.object(config, "CLOUDFLARE_ACCOUNT_ID", "x"):
+        emailshots.take_down()
+        went.clear()
+        assert emailshots.take_down() == {"down": 0} and "/i/inst.html" in emailshots.live_manifest()
+        for col in ("paid_at", "preview_json"):  # bought or changed: the copy goes, the pictures in sent emails stay
+            db.update("businesses", bid, {col: "{}" if col == "preview_json" else n})
+            assert emailshots.take_down() == {"down": 1} and "/i/inst.jpg" in emailshots.live_manifest()
+            db.update("businesses", bid, {col: None})
+            db.insert("shot_files", {"path": "/i/inst.html", "hash": "h", "business_id": bid, "created_at": n})
+        went.clear()
+        local.optout(local.get(tok))
+        assert c.get(f"/healthz?p=/b/{tok}&seen=1").json() == {"ok": True, "go": True}
+        assert emailshots.take_down() == {"down": 3} and went == [{}] and "/i/inst.html" not in emailshots.live_manifest()
+    local.expire_and_purge()
+    assert db.q1("SELECT phone FROM lead_pool WHERE ref='inst'")["phone"] is None
 
 
 if __name__ == "__main__":
@@ -2089,4 +2146,6 @@ if __name__ == "__main__":
     print("lead pool 2026-12-15 OK")
     test_pictures_without_full_calls_2026_12_15()
     print("pictures without full calls 2026-12-15 OK")
+    test_instant_copy_2026_12_15()
+    print("instant copy 2026-12-15 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

@@ -152,6 +152,7 @@ TASKS = [
     # 2026-12-13: Resend bounces / spam marks / suppressions -> do-not-contact before anything is sent
     ("resend_events", timedelta(minutes=15), None, None, resend_events.run),
     ("email_shots", timedelta(minutes=15), None, None, emailshots.run),
+    ("previews_down", timedelta(minutes=15), None, None, emailshots.take_down),  # deleted + expired previews' files
     ("local_send", timedelta(minutes=15), None, None, local.send_due),
     ("outreach_send", timedelta(minutes=15), None, None, outreach.send_due),
     ("creator_contact_backfill", timedelta(hours=1), None, None, outreach.creator_contact_backfill),
