@@ -417,6 +417,7 @@ def daily_scan(max_searches: int | None = None) -> dict:
     if not pc:
         return {"skipped": "GOOGLE_PLACES_API_KEY not set"}
     budget = min(max_searches or config.LOCAL_SEARCHES_PER_DAY, config.LOCAL_SEARCHES_PER_DAY) - _searches_today()
+    budget -= _lookups_since(24, "social")  # sites made from /admin/messages come out of the same free Google searches
     # fixed shuffled order: consecutive days hit different cities and trades across the country
     pairs = sorted(itertools.product(config.LOCAL_CATEGORIES, config.LOCAL_CITIES),
                    key=lambda p: hashlib.sha1(f"{p[0]}|{p[1]}".encode()).hexdigest())
@@ -559,7 +560,7 @@ def contact_backfill(limit: int | None = None) -> dict:
     web = contactfind.search_ready()
     cond = "(contact_checked IS NULL OR contact_checked='site')" if web else "contact_checked IS NULL"
     # least recently tried first, so previews still waiting on Google don't block the rest of the queue
-    rows = db.q(f"SELECT * FROM businesses WHERE stage='built' AND contact_email IS NULL AND {cond} "
+    rows = db.q(f"SELECT * FROM businesses WHERE stage='built' AND contact_email IS NULL AND COALESCE(source,'')<>'social' AND {cond} "
                 "ORDER BY updated_at, COALESCE(site_score, score), id LIMIT ?", (limit or config.BACKFILL_PER_PASS,))
     stats = {"checked": 0, "found": 0, "skipped": 0, "waiting": 0, "batch_searches": 0, "from_batch": 0}
     month = db.now().strftime("%Y-%m")
@@ -1932,7 +1933,7 @@ def _lookups_since(hours: int, ip: str | None = None) -> int:
     since = db.iso(db.now() - timedelta(hours=hours))
     if ip:
         return db.q1("SELECT COUNT(*) n FROM lookups WHERE created_at>=? AND ip=?", (since, ip))["n"]
-    return db.q1("SELECT COUNT(*) n FROM lookups WHERE created_at>=?", (since,))["n"]
+    return db.q1("SELECT COUNT(*) n FROM lookups WHERE created_at>=? AND (ip IS NULL OR ip<>'social')", (since,))["n"]  # /admin/messages has its own limit
 
 
 def _check_limits(ip: str) -> None:

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 os.environ.update({"DATA_DIR": tempfile.mkdtemp(prefix="social_test_"), "WORDING_GATE": "false", "SMTP_HOST": "",
-                   "ADMIN_PASSWORD": "pw", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL", "SOCIAL_DAILY": "2"})
+                   "ADMIN_PASSWORD": "pw", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL", "SOCIAL_DAILY": "2", "SOCIAL_SITES_PER_DAY": "99"})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 from creator_audit import app, config, db, emailer, social  # noqa: E402
@@ -81,6 +81,61 @@ assert left["id"] not in [x["r"]["id"] for x in social.queue("builder")], "opted
 skip = social.queue("realtor")[0]["r"]["id"]
 social.mark(skip, "skipped")
 assert skip not in [x["r"]["id"] for x in social.queue("realtor")]
+
+# 2026-12-16: their finished site in the message
+from unittest import mock  # noqa: E402
+from creator_audit import local, places  # noqa: E402
+assert social.add([mk(90 + i, "website", name="Jo's Nails, LLC" if i == 0 else f"Other {i}", website=None, city="Springfield, MO") for i in range(5)]) == 5
+ids = [db.q1("SELECT id FROM social_leads WHERE ref=?", (f"r{90 + i}",))["id"] for i in range(5)]
+base = places.FakePlaces().text_search("nail salon Springfield MO", 1)[0] if hasattr(places, "FakePlaces") else places.client().text_search("nail salon Springfield MO", 1)[0]
+fit = {**base, "name": "Jo\u2019s Nails", "postal": {"city": "Springfield", "state": "MO"}, "website": None, "status": "OPERATIONAL", "rating": 4.5}
+
+
+class P:
+    def __init__(self, found): self.found = found
+    def text_search(self, q, page_size=5): return self.found
+
+
+def make(found, lid=ids[0]):
+    with mock.patch.object(places, "client", return_value=P(found)):
+        return c.post(f"/admin/messages/{lid}/site", data={"lane": "website"}, follow_redirects=False).headers["location"]
+
+
+for found, why in (([], "one%20clear%20match"), ([fit, {**fit, "place_id": "ChIJother"}], "one%20clear%20match"), ([{**fit, "name": "Jo Nails"}], "one%20clear%20match"),
+                   ([{**fit, "postal": {"city": "Springfield", "state": "IL"}}], "one%20clear%20match"), ([{**fit, "postal": {}}], "one%20clear%20match"), ([{**fit, "website": "https://jo.example"}], "already%20shows"),
+                   ([{**fit, "status": "CLOSED_PERMANENTLY"}], "closed"), ([{**fit, "rating": 2.0}], "rating")):
+    assert why in make(found), why
+assert not db.q1("SELECT business_id FROM social_leads WHERE id=?", (ids[0],))["business_id"]
+lead = db.q1("SELECT * FROM social_leads WHERE id=?", (ids[3],))
+assert not social._same({**dict(lead), "name": "\u7f8e\u5bb9"}, {**fit, "name": "\u5bff\u53f8"}), "names without Latin letters never match"
+with mock.patch.object(places, "client", return_value=mock.Mock(text_search=mock.Mock(side_effect=__import__("requests").Timeout()))):
+    assert "answer" in c.post(f"/admin/messages/{ids[0]}/site", follow_redirects=False).headers["location"]
+for col, val in (("contact_email", "x@shop.example"), ("kind", "redesign"), ("hold_reason", "x"), ("emails_sent", 1)):
+    old = local.build_business({**fit, "place_id": "ChIJold" + col}, "nail salon", "Springfield MO", auto_send=False)
+    db.update("businesses", old, {col: val, **({"hold_reason": None} if col != "hold_reason" else {})})
+    assert "another%20list" in make([{**fit, "place_id": "ChIJold" + col}]), col
+assert "note=" not in make([fit])
+bid = db.q1("SELECT business_id FROM social_leads WHERE id=?", (ids[0],))["business_id"]
+b = db.q1("SELECT * FROM businesses WHERE id=?", (bid,))
+assert b["source"] == "social" and not b["contact_email"] and b["stage"] == "built"
+with mock.patch.object(local.contactfind, "search_ready", return_value=False):
+    db.ex("UPDATE businesses SET contact_checked='web' WHERE id<>?", (bid,))
+    assert local.contact_backfill()["checked"] == 0, "the email side never picks up a site made for a message"
+x = next(x for x in social.queue("website", 50) if x["r"]["id"] == ids[0])
+assert "/b/" + b["token"] in x["text"] and "staff" not in x["text"] and "staff=1" in x["site"] and "Jo's Nails" in x["text"] and "LLC" not in x["text"]
+assert make([], ids[0]).endswith(f"#l{ids[0]}") and db.q1("SELECT COUNT(*) n FROM businesses WHERE id=?", (bid,))["n"] == 1, "pressed twice"
+assert "not%20for" not in make([fit], ids[1]) and "note=" in make([fit], ids[1]), "another business never gets this site"
+social.mark_sent(ids[0], "instagram", x["text"])
+st = next(s for s in social.stats() if s["key"] == "website")
+assert (st["with_site"], st["opened"]) == (1, 0)
+local.record_visit(b)
+assert next(s for s in social.stats() if s["key"] == "website")["opened"] == 1 and "1 of 1" in c.get("/admin/messages?tab=sent").text
+db.ex("UPDATE businesses SET expires_at='2020-01-01T00:00:00+00:00' WHERE id=?", (bid,))  # a no after the site came down counts too
+social.mark(ids[0], "said_no")
+assert db.q1("SELECT stage FROM businesses WHERE id=?", (bid,))["stage"] == "optout" and local._is_dnc_place(b["place_id"])
+with mock.patch.object(config, "SOCIAL_SITES_PER_DAY", 0):
+    assert "limit" in make([fit], ids[2])
+assert c.post("/admin/messages/1/site").status_code in (200, 303) and TestClient(app.app).post("/admin/messages/1/site").status_code == 401
 config.WORDING_GATE, social.wording_lock.hold = True, lambda lane: "1 sentence not checked"
 assert "waiting for their wording check" in c.get("/admin/messages").text and "m.me" not in c.get("/admin/messages").text
 print("ok")

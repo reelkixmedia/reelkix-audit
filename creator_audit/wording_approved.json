@@ -415,6 +415,7 @@
     "social.py": [
      "NO_THANKS",
      "MESSAGES",
+     "SITE_MESSAGE",
      "message",
      "short_name"
     ]
@@ -423,6 +424,7 @@
     "16184a3f185f1480d17e": "Hi! I'm Nikko with Reelkix. I make walk-throughs of vacation rentals from the photos you already have, so guests can tap through the place room by room. Would you like to see a sample made from one of yours?",
     "6748779cf1e312d4112a": "Hi! I'm Nikko with Reelkix. We make short listing tour videos with a cartoon host who walks buyers through the home and ends on your contact card. Is that something you'd use for a listing?",
     "70345f9378d46699cf0c": "Hi! I'm Nikko with Reelkix. We're starting 3D video tours of model homes, made from the floor plan, so buyers can see a home before it's built. Would you be open to sending me one plan so I can try a short sample?",
+    "86013d9dddd80fdaac82": "Hi! I'm Nikko with Reelkix. I couldn't find a website for {name}, so I made you one: {link} Looking is free, and the price is on the page. Want me to put it live for you?",
     "a7600ab6edf749fa698d": "your business",
     "bf77d84bcc57c059b3e6": "Hi! I'm Nikko with Reelkix. We build websites for local businesses. Does {name} have one yet? If not, and you're on Google Maps, I can send you a free preview of yours, so you see it before you decide anything.",
     "d3bb0ef0cde386570853": "If it's not for you, just say so and I won't message again."

@@ -7,6 +7,7 @@
   padding:8px 14px;border:1px solid var(--line);border-radius:4px;color:#C9D4EA}
 .tabs a.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .tabs b{color:inherit;margin-left:6px}
+.lead{scroll-margin-top:16px}.make{margin:0 0 14px}
 .today{font-size:15px;color:var(--text-2);margin:10px 0}
 .meta{font-size:14px;color:var(--muted);margin:0 0 10px}
 .meta a{margin-right:10px;display:inline-block;padding:6px 0}
@@ -32,8 +33,8 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 </nav>
 
 {% if tab == 'sent' %}
-<div class="card scroll"><table><tr><th></th><th>Sent</th><th>Answered</th><th>Said no</th><th>Customers</th></tr>
-{% for s in stats %}<tr><td>{{ s.label }}</td><td>{{ s.sent }}</td><td>{{ s.answered }}</td><td>{{ s.said_no }}</td><td>{{ s.won }}</td></tr>{% endfor %}</table></div>
+<div class="card scroll"><table><tr><th></th><th>Sent</th><th>Opened their site</th><th>Answered</th><th>Said no</th><th>Customers</th></tr>
+{% for s in stats %}<tr><td>{{ s.label }}</td><td>{{ s.sent }}</td><td>{% if s.with_site %}{{ s.opened }} of {{ s.with_site }}{% else %}-{% endif %}</td><td>{{ s.answered }}</td><td>{{ s.said_no }}</td><td>{{ s.won }}</td></tr>{% endfor %}</table></div>
 {% for x in sent %}
 <div class="card"><h3>{{ x.r.name }}</h3>
   <p class="meta">{{ lanes[x.r.lane] }} · {{ platforms.get(x.r.via, '') }} · {{ x.r.sent_at|et }}{% if x.r.status != 'sent' %} · <b>{{ results[x.r.status] }}</b>{% endif %}</p>
@@ -55,6 +56,10 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
   <h3>{{ x.r.name }}</h3>
   <p class="meta">{{ lanes[x.r.lane] }}{% if x.r.city %} · {{ x.r.city }}{% endif %}<br>
     {% for l in x.links %}<a target="_blank" rel="noopener" href="{{ l.page }}">See {{ l.label }}</a>{% endfor %}{% if x.r.website %}<a target="_blank" rel="noopener noreferrer" href="{{ x.r.website }}">Website</a>{% endif %}</p>
+  {% if x.r.lane == 'website' %}{% if x.site %}<p><a class="btn small ghost" target="_blank" rel="noopener" href="{{ x.site }}">See the site you made</a></p>
+  <p class="muted">Check it's the same business as their Facebook page. Opening it from here doesn't count as their visit.</p>
+  {% elif note and at == x.r.id %}<p class="err">{{ note }}</p>
+  {% else %}<form method="post" action="/admin/messages/{{ x.r.id }}/site" class="make"><input type="hidden" name="lane" value="{{ lane }}"><button class="btn small">Make their site first</button> <span class="muted">Then the message links to their finished site.</span></form>{% endif %}{% endif %}
   <form method="post" action="/admin/messages/{{ x.r.id }}/sent">
     <input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="via" value="">
     <textarea name="body" aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
@@ -85,6 +90,8 @@ document.querySelectorAll('.lead').forEach(function(card){
       done.hidden=false;
     });
   });
+  var make=card.querySelector('.make');
+  if(make)make.addEventListener('submit',function(){var b=make.querySelector('button');b.disabled=true;b.textContent='Making it…'});
   card.querySelector('.notsent').addEventListener('click',function(){done.hidden=true});
 });
 </script>

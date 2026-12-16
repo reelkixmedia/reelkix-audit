@@ -98,7 +98,7 @@ def _judge(row, results: list[dict]) -> tuple[str, dict | None]:
     old = db.q1("SELECT * FROM businesses WHERE place_id=?", (d["place_id"],))
     if old and not (old["kind"] == "no_website" and not old["contact_email"] and (old["stage"] == "built" or (
                         old["stage"] == "skipped" and (old["contact_source"] or "").startswith("no public email")))
-                    and not old["emails_sent"] and not old["first_visit_at"]):
+                    and not old["emails_sent"] and not old["first_visit_at"] and old["source"] != "social"):
         return "known", None
     if old:  # scanned before, no website, and no email could be found for them until now
         return "email_found_for_old", d

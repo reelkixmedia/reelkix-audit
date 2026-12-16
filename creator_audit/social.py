@@ -14,7 +14,9 @@ import re
 from datetime import timedelta
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import config, db, emailer, wording_lock
+import requests
+
+from . import config, db, emailer, places, wording_lock
 
 LANES = {"rental": "Vacation rentals", "builder": "Builders", "realtor": "Realtors", "website": "Websites"}
 PLATFORMS = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok"}
@@ -37,6 +39,10 @@ MESSAGES = {
                "and you're on Google Maps, I can send you a free preview of yours, so you see it before you decide anything.",
 }
 
+# 2026-12-16 (Nikko: "we need to figure out how to get clicks"): the owner sees the finished site, not a question about one
+SITE_MESSAGE = ("Hi! I'm Nikko with Reelkix. I couldn't find a website for {name}, so I made you one: {link}\n\n"
+                "Looking is free, and the price is on the page. Want me to put it live for you?")
+
 
 def short_name(name: str) -> str:
     """"Smith Homes, LLC | Tampa" -> "Smith Homes" (he can still change the message before sending)."""
@@ -45,8 +51,9 @@ def short_name(name: str) -> str:
     return n or "your business"
 
 
-def message(lane: str, name: str) -> str:
-    return MESSAGES[lane].replace("{name}", short_name(name)) + " " + NO_THANKS
+def message(lane: str, name: str, link: str = "") -> str:
+    text = SITE_MESSAGE.replace("{link}", link) if link else MESSAGES[lane]
+    return text.replace("{name}", short_name(name)) + " " + NO_THANKS
 
 
 def handle(url: str | None, platform: str) -> str | None:
@@ -143,6 +150,82 @@ def _stop(r) -> None:
                   (stop.lower(), None, STOP_REASON, db.iso()))
 
 
+def _words(name: str | None) -> list[str]:
+    return re.findall(r"[a-z0-9]+", short_name(name or "").lower().replace("&", " and ").replace("'", "").replace("\u2019", ""))
+
+
+def _same(r, d: dict) -> bool:
+    """The same name in the same town. Nikko still looks at the site next to their page before he sends anything."""
+    town, _, state = (x.strip().lower() for x in (r["city"] or "").partition(","))
+    pa, name = d.get("postal") or {}, _words(r["name"])
+    return bool(town and state and name) and name == _words(d.get("name")) and \
+        (town, state) == ((pa.get("city") or "").strip().lower(), (pa.get("state") or "").strip().lower())
+
+
+def make_site(lid: int) -> int:
+    """Their finished site for the message: found on Google by name and town, only when exactly one listing fits, it is
+    open and shows no website. Returns the business id; ValueError = the reason, in words for Nikko."""
+    from . import local
+    r = db.q1("SELECT * FROM social_leads WHERE id=?", (lid,))
+    if not r or r["lane"] != "website" or r["status"] != "new":
+        raise ValueError("A site can't be made for this one.")
+    if site_for(r):
+        return r["business_id"]
+    if blocked(r["email"], r["website"], r["facebook"]):
+        raise ValueError("They asked us to stop. Skip this one.")
+    if r["email"] and db.q1("SELECT 1 FROM emails WHERE lower(to_email)=?", (r["email"],)):
+        raise ValueError("They already had our emails. Skip this one.")
+    start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
+    if db.q1("SELECT COUNT(*) n FROM lookups WHERE ip='social' AND created_at>=?", (start,))["n"] >= config.SOCIAL_SITES_PER_DAY:
+        raise ValueError("That's today's limit for new sites. Try again tomorrow.")
+    pc = places.client()
+    if not pc:
+        raise ValueError("Google isn't connected here.")
+    try:
+        found = pc.text_search(f"{short_name(r['name'])} {r['city']}", page_size=5)
+        db.insert("lookups", {"ip": "social", "query": f"social:{lid}", "result": str(len(found)), "created_at": db.iso()})
+        fits = [d for d in found if _same(r, d)]
+        if len(fits) != 1:
+            raise ValueError("Google doesn't show one clear match, so no site was made. Send the short message or skip.")
+        d = fits[0]
+        if d.get("status") != "OPERATIONAL":
+            raise ValueError("Google says they're closed. Skip this one.")
+        if d.get("website"):
+            raise ValueError("Google already shows a website for them. Skip this one.")
+        if d.get("rating") is not None and d["rating"] < config.LOCAL_MIN_RATING:
+            raise ValueError("Their Google rating is under our limit. Skip this one.")
+        if local._is_dnc_place(d["place_id"]):
+            raise ValueError("They asked us to stop. Skip this one.")
+        b = db.q1("SELECT * FROM businesses WHERE place_id=?", (d["place_id"],))
+        # a business the email side already holds (an address, a redesign, held wording) stays with the email side
+        if b and (b["emails_sent"] or b["paid_at"] or b["first_visit_at"] or b["stage"] == "optout" or b["contact_email"]
+                  or b["kind"] != "no_website" or b["hold_reason"]
+                  or db.q1("SELECT 1 FROM social_leads WHERE business_id=? AND id<>?", (b["id"], lid))):
+            raise ValueError("We already have this business on another list. Skip this one.")
+        if b:
+            db.update("businesses", b["id"], {"stage": "built", "source": "social", "updated_at": db.iso(), "expires_at":
+                                              db.iso(db.now() + timedelta(days=config.MOCK_EXPIRY_DAYS))})
+            bid = b["id"]
+        else:
+            pa = d.get("postal") or {}
+            city = " ".join(x for x in (pa.get("city"), pa.get("state")) if x) or (r["city"] or "").replace(",", "")
+            bid = local.build_business(d, (d.get("type_label") or d.get("type") or "business").lower(), city, auto_send=False)
+            db.update("businesses", bid, {"source": "social"})
+    except (places.PlacesError, requests.RequestException):
+        raise ValueError("Google didn't answer, or this month's free lookups are used up. Try again later.") from None
+    if db.q1("SELECT hold_reason FROM businesses WHERE id=?", (bid,))["hold_reason"]:
+        raise ValueError("The site didn't pass our wording check, so it isn't offered. Send the short message or skip.")
+    db.ex("UPDATE social_leads SET business_id=? WHERE id=?", (bid, lid))
+    return bid
+
+
+def site_for(r):
+    """The business whose finished site this message links to, while the site is up."""
+    from . import local
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],)) if r["business_id"] else None
+    return b if b and not local.is_expired(b) else None
+
+
 def add(rows: list[dict]) -> int:
     n = 0
     for r in rows:
@@ -192,7 +275,10 @@ def queue(lane: str = "", limit: int = 10) -> list[dict]:
             if blocked(r["email"], r["website"], r["facebook"]):
                 db.ex("UPDATE social_leads SET status='blocked' WHERE id=?", (r["id"],))
                 continue
-            rows.append({"r": r, "links": links(r), "text": message(l, r["name"])})
+            b = site_for(r)
+            link = config.link(f"/b/{b['token']}") if b else ""
+            rows.append({"r": r, "links": links(r), "text": message(l, r["name"], link),
+                         "site": config.link(f"/b/{b['token']}?staff=1") if b else ""})
         per.append(rows[:limit])
     mixed = [rows[i] for i in range(limit) for rows in per if i < len(rows)]
     return mixed[:limit]
@@ -222,6 +308,10 @@ def mark(lid: int, status: str) -> None:
         db.ex("UPDATE social_leads SET status=?, answered_at=COALESCE(answered_at, ?) WHERE id=?", (status, db.iso(), lid))
         if status == "said_no":  # no more messages here, and no emails from our engines either
             _stop(r)
+            b = db.q1("SELECT * FROM businesses WHERE id=?", (r["business_id"],)) if r["business_id"] else None
+            if b and not b["paid_at"] and b["stage"] != "optout":
+                from . import local
+                local.optout(b, STOP_REASON)  # their site comes down too
     else:
         raise ValueError("That can't be changed from here.")
 
@@ -232,7 +322,10 @@ def stats() -> list[dict]:
     for r in db.q("SELECT lane, status, COUNT(*) n FROM social_leads GROUP BY lane, status"):
         got[(r["lane"], r["status"])] = r["n"]
     c = lambda l, *s: sum(got.get((l, x), 0) for x in s)  # noqa: E731
-    return [{"key": l, "label": label, "waiting": c(l, "new"), "sent": c(l, "sent", *RESULTS), "answered": c(l, *RESULTS),
+    with_site = db.q1("SELECT COUNT(*) n, SUM(CASE WHEN b.first_visit_at IS NOT NULL THEN 1 ELSE 0 END) opened FROM social_leads s "
+                      "JOIN businesses b ON b.id=s.business_id WHERE s.sent_at IS NOT NULL AND s.body LIKE '%/b/%'")
+    return [{"key": l, "label": label, "with_site": with_site["n"] if l == "website" else 0,
+             "opened": int(with_site["opened"] or 0) if l == "website" else 0, "waiting": c(l, "new"), "sent": c(l, "sent", *RESULTS), "answered": c(l, *RESULTS),
              "said_no": c(l, "said_no"), "won": c(l, "won")} for l, label in LANES.items()]
 
 
