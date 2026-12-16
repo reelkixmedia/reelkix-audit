@@ -2012,6 +2012,15 @@ def test_lead_pool_2026_12_15():
     kept = db.q("SELECT * FROM businesses WHERE contact_source=?", (leadpool.SOURCE,))
     assert len(kept) == 2 and all(b["kind"] == "no_website" and b["stage"] == "approved" and local._tier(b) == 0 for b in kept)
     assert leadpool.add([dict(rows[0], ref="again")]) == 0  # we already hold that address
+    # a no-website business we scanned before and found no address for joins the queue with this one
+    db.ex("UPDATE businesses SET stage='skipped', contact_email=NULL, contact_source='no public email found', approved_at=NULL, "
+          "created_at='2026-11-20T00:00:00+00:00' WHERE id=?", (kept[0]["id"],))
+    assert leadpool.add([dict(rows[0], ref="again")]) == 1
+    with mock.patch.object(places.FakePlaces, "text_search", search):
+        assert leadpool.lookups(5) == {"email_found_for_old": 1}
+    old = db.q1("SELECT * FROM businesses WHERE id=?", (kept[0]["id"],))
+    assert old["stage"] == "approved" and old["contact_source"] == leadpool.SOURCE and old["created_at"] > "2026-12"
+    assert db.q1("SELECT COUNT(*) n FROM businesses WHERE contact_source=?", (leadpool.SOURCE,))["n"] == 2
 
     # the sends: at most today's share, and none once too many bounced
     db.ex("UPDATE businesses SET stage='skipped' WHERE contact_source<>? OR contact_source IS NULL", (leadpool.SOURCE,))

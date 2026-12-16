@@ -15,6 +15,7 @@ Nobody knows yet how many of these addresses are dead, so first emails to them s
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import timedelta
@@ -89,10 +90,33 @@ def _judge(row, results: list[dict]) -> tuple[str, dict | None]:
         return "few_reviews", None
     if d.get("rating") is not None and d["rating"] < config.LOCAL_MIN_RATING:
         return "low_rating", None
-    if db.q1("SELECT 1 FROM businesses WHERE place_id=?", (d["place_id"],)) or local._is_dnc_place(d["place_id"]) \
-            or emailer.is_dnc(row["email"]) or _known(row["email"]):
+    if local._is_dnc_place(d["place_id"]) or emailer.is_dnc(row["email"]) or _known(row["email"]):
         return "known", None
+    old = db.q1("SELECT * FROM businesses WHERE place_id=?", (d["place_id"],))
+    if old and not (old["kind"] == "no_website" and not old["contact_email"] and (old["stage"] == "built" or (
+                        old["stage"] == "skipped" and (old["contact_source"] or "").startswith("no public email")))
+                    and not old["emails_sent"] and not old["first_visit_at"]):
+        return "known", None
+    if old:  # scanned before, no website, and no email could be found for them until now
+        return "email_found_for_old", d
     return "kept", d
+
+
+def refresh(d: dict, found: dict) -> None:
+    """An old no-website preview that never had an address: checked again today from Google, then it joins the queue."""
+    from . import local
+    b = db.q1("SELECT * FROM businesses WHERE place_id=?", (d["place_id"],))
+    now = db.now()
+    score, checks = local.run_checks(d, None)
+    db.update("businesses", b["id"], {
+        "stage": "built", "score": score, "checks_json": json.dumps(checks), "rating_band": local.rating_band(d),
+        "top_rated": int(local.top_rated(d)), "hold_reason": None, "created_at": db.iso(now), "updated_at": db.iso(now),
+        "expires_at": db.iso(now + timedelta(days=config.MOCK_EXPIRY_DAYS))})
+    local._save_found(b["id"], found)
+    b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+    problems = local.copy_problems(b, d)
+    if problems:
+        local.hold(b, problems)
 
 
 def lookups(budget: int) -> dict:
@@ -113,10 +137,13 @@ def lookups(budget: int) -> dict:
         if d:
             pa = d.get("postal") or {}
             city = f"{pa['city']} {pa['state']}" if pa.get("city") and pa.get("state") else row["city"]
-            local.build_business(d, row["category"], city, found={
-                "email": row["email"], "source": SOURCE, "facebook": None, "instagram": None, "method": "web"})
+            found = {"email": row["email"], "source": SOURCE, "facebook": None, "instagram": None, "method": "web"}
+            if what == "kept":
+                local.build_business(d, row["category"], city, found=found)
+            else:
+                refresh(d, found)
         db.insert("local_scan_log", {"category": row["category"], "city": row["city"], "query": "pool", "found": len(results),
-                                     "no_website": int(what in ("kept", "known", "few_reviews", "low_rating")),
+                                     "no_website": int(what in ("kept", "email_found_for_old", "known", "few_reviews", "low_rating")),
                                      "kept": int(bool(d)), "created_at": db.iso()})
         _used(row, what)
         stats[what] = stats.get(what, 0) + 1
