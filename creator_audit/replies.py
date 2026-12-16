@@ -212,7 +212,7 @@ SHARED = "stop list of our other emails"
 
 
 def _read_stop_list(text: str) -> None:
-    for addr in re.findall(r"(?m)^\s*([\w.+'-]+@[\w-]+\.[\w.-]+)\s*$", text):
+    for addr in re.findall(r"(?m)^\s*([\w.+'-]*@[\w-]+\.[\w.-]+)\s*$", text):
         if not addr.lower().endswith(OWN_DOMAINS):
             db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
                   (addr.lower(), None, SHARED, db.iso()))

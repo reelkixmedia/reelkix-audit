@@ -20,16 +20,21 @@ LANES = {"rental": "Vacation rentals", "builder": "Builders", "realtor": "Realto
 PLATFORMS = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok"}
 RESULTS = {"answered": "They answered", "said_no": "Said no", "won": "Became a customer"}
 
+STOP_REASON = "said no to a social message"
+# not anybody's own domain: a stop on these would silence strangers
+SHARED_HOSTS = re.compile(r"(?:^|\.)(?:facebook|instagram|tiktok|linktr|airbnb|vrbo|booking|zillow|realtor|google|gmail|yahoo|"
+                          r"linkedin|youtube|yelp)\.(?:com|ee)$")
+
 NO_THANKS = "If it's not for you, just say so and I won't message again."
 MESSAGES = {
     "rental": "Hi! I'm Nikko with Reelkix. I make walk-throughs of vacation rentals from the photos you already have, so "
               "guests can tap through the place room by room. Would you like to see a sample made from one of yours?",
-    "builder": "Hi! I'm Nikko with Reelkix. We make 3D video tours of model homes from the floor plan, so buyers can see "
-               "a home before it's built. Would you like to see a short sample made from one of your plans?",
+    "builder": "Hi! I'm Nikko with Reelkix. We're starting 3D video tours of model homes, made from the floor plan, so "
+               "buyers can see a home before it's built. Would you be open to sending me one plan so I can try a short sample?",
     "realtor": "Hi! I'm Nikko with Reelkix. We make short listing tour videos with a cartoon host who walks buyers "
-               "through the home and ends on your contact card. Want me to send you an example?",
-    "website": "Hi! I'm Nikko with Reelkix. We build websites for local businesses. Does {name} have one yet? If not, I "
-               "can send you a free preview of yours, so you see it before you decide anything.",
+               "through the home and ends on your contact card. Is that something you'd use for a listing?",
+    "website": "Hi! I'm Nikko with Reelkix. We build websites for local businesses. Does {name} have one yet? If not, "
+               "and you're on Google Maps, I can send you a free preview of yours, so you see it before you decide anything.",
 }
 
 
@@ -65,7 +70,7 @@ def handle(url: str | None, platform: str) -> str | None:
                                                    "login", "home.php", "help", "policies", "privacy", "tr", "watch",
                                                    "marketplace", "facebook", "reel", "hashtag", "wix", "squarespace"):
             return None
-        return parts[0] if re.fullmatch(r"[A-Za-z0-9.\-]{3,80}", parts[0]) else None
+        return parts[0].lower() if re.fullmatch(r"[A-Za-z0-9.\-]{3,80}", parts[0]) else None
     if platform == "instagram":
         bad = ("p", "reel", "reels", "explore", "accounts", "stories", "tv", "instagram", "wix", "squarespace", "about", "share")
         if host != "instagram.com" or len(parts) != 1 or parts[0].lower() in bad:
@@ -93,12 +98,32 @@ def links(r) -> list[dict]:
     return out
 
 
+def _host(website: str | None) -> str:
+    u = (website or "").strip()
+    return (urlparse(u if "://" in u else "https://" + u).hostname or "").lower().removeprefix("www.") if u else ""
+
+
 def blocked(email: str | None, website: str | None, facebook: str | None) -> bool:
-    """They told one of our engines to stop, by email or here."""
-    if emailer.is_dnc(email, f"fb:{facebook}" if facebook else None):
+    """They told one of our engines to stop, by email or here (then their whole website's domain is on the list)."""
+    if emailer.is_dnc(email, f"fb:{facebook.lower()}" if facebook else None):
         return True
-    host = (urlparse(website if "://" in (website or "") else f"https://{website or ''}").hostname or "").removeprefix("www.")
-    return bool(host and db.q1("SELECT 1 FROM dnc WHERE lower(email) LIKE ?", ("%@" + host.lower(),)))
+    host = _host(website)
+    return bool(host and db.q1("SELECT 1 FROM dnc WHERE lower(email) LIKE ?", ("%@" + host,)))
+
+
+def _stop(r) -> None:
+    """A no, for every engine: the page, the address and the company's domain ("@smithhomes.com"; share_stops mails it
+    to the outreach program). An agent's page on a brokerage's site (smithrealty.com/agents/jo) isn't their own domain."""
+    db.ex("INSERT INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+          (None, f"fb:{r['facebook'].lower()}", STOP_REASON, db.iso()))
+    host = _host(r["website"])
+    u = (r["website"] or "").strip()
+    deep = bool(urlparse(u if "://" in u else "https://" + u).path.strip("/"))
+    own = host and "." in host and not (r["lane"] == "realtor" and deep) and not SHARED_HOSTS.search(host)
+    for stop in (r["email"], f"@{host}" if own else None):
+        if stop:
+            db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
+                  (stop.lower(), None, STOP_REASON, db.iso()))
 
 
 def add(rows: list[dict]) -> int:
@@ -107,7 +132,7 @@ def add(rows: list[dict]) -> int:
         fb, email = handle(r.get("facebook"), "facebook"), (r.get("email") or "").strip().lower() or None
         if r["lane"] not in LANES or not fb or not (r.get("name") or "").strip():
             continue
-        if db.q1("SELECT 1 FROM social_leads WHERE facebook=? OR ref=?", (fb, r["ref"])) or blocked(email, r.get("website"), fb):
+        if db.q1("SELECT 1 FROM social_leads WHERE lower(facebook)=? OR ref=?", (fb, r["ref"])) or blocked(email, r.get("website"), fb):
             continue
         if r["lane"] == "website" and email and db.q1("SELECT 1 FROM emails WHERE lower(to_email)=?", (email,)):
             continue  # already has our website emails
@@ -179,9 +204,7 @@ def mark(lid: int, status: str) -> None:
     elif status in RESULTS and r["status"] in ("sent", *RESULTS):
         db.ex("UPDATE social_leads SET status=?, answered_at=COALESCE(answered_at, ?) WHERE id=?", (status, db.iso(), lid))
         if status == "said_no":  # no more messages here, and no emails from our engines either
-            email = r["email"] if r["email"] and not emailer.is_dnc(r["email"]) else None
-            db.ex("INSERT INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
-                  (email, f"fb:{r['facebook']}", "said no to a social message", db.iso()))
+            _stop(r)
     else:
         raise ValueError("That can't be changed from here.")
 

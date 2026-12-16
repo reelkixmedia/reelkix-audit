@@ -99,7 +99,8 @@ def wording_watch() -> dict:
 
 
 def is_dnc(email: str | None, channel_id: str | None = None) -> bool:
-    if email and db.q1("SELECT 1 FROM dnc WHERE lower(email)=lower(?)", (email,)):
+    # "@smithhomes.com" on the list = nobody at that company (they said no to a message sent by hand, social.py)
+    if email and db.q1("SELECT 1 FROM dnc WHERE lower(email) IN (?,?)", (email.lower(), "@" + email.lower().split("@")[-1])):
         return True
     if channel_id and db.q1("SELECT 1 FROM dnc WHERE channel_id=?", (channel_id,)):
         return True

@@ -11,12 +11,12 @@ os.environ.update({"DATA_DIR": tempfile.mkdtemp(prefix="social_test_"), "WORDING
                    "ADMIN_PASSWORD": "pw", "BUSINESS_ADDRESS": "Reelkix, 1 Test St, Tampa, FL", "SOCIAL_DAILY": "2"})
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
-from creator_audit import app, config, db, social  # noqa: E402
+from creator_audit import app, config, db, emailer, social  # noqa: E402
 
 db.init()
 H = social.handle
 assert H("https://www.facebook.com/123456789", "facebook") == "123456789"
-assert H("facebook.com/SmithHomes/", "facebook") == "SmithHomes"
+assert H("facebook.com/SmithHomes/", "facebook") == "smithhomes"
 assert H("https://m.facebook.com/profile.php?id=100012345", "facebook") == "100012345"
 assert H("https://www.facebook.com/pages/Smith-Homes/123456789", "facebook") == "123456789"
 for bad in ("https://www.facebook.com/sharer/sharer.php?u=x", "https://evil.example/facebook.com/abc", "javascript:alert(1)",
@@ -56,6 +56,16 @@ assert "Open chat" in c.get("/admin/messages?tab=sent").text
 assert c.post(f"/admin/messages/{first}/mark", data={"status": "said_no", "tab": "sent"}, follow_redirects=False).status_code == 303
 r = db.q1("SELECT * FROM social_leads WHERE id=?", (first,))
 assert r["status"] == "said_no" and social.blocked(None, None, r["facebook"]) and social.blocked(r["email"], None, None)
+assert social.add([mk(60, "rental", ref="new", email=None, website=f"http://www.{r['website'][8:]}/contact")]) == 0, "their other page"
+assert emailer.is_dnc("someone@" + r["website"][8:]) and not emailer.is_dnc("someone@biz1.example")
+assert "@" + r["website"][8:] in [x["email"] for x in db.q("SELECT email FROM dnc WHERE email IS NOT NULL")], "goes to the other program"
+cased = [mk(61, "rental", website=None, email=None, facebook="https://facebook.com/PageOne"), mk(62, "rental", website=None, email=None, facebook="https://facebook.com/pageone")]
+assert social.add(cased) == 1
+agent = mk(63, "realtor", email=None, website="https://bigbroker.example/agents/jo")
+assert social.add([agent]) == 1
+lid = db.q1("SELECT id FROM social_leads WHERE ref='r63'")["id"]
+social.mark_sent(lid, "instagram", "Hi"), social.mark(lid, "said_no")
+assert not emailer.is_dnc("other@bigbroker.example"), "one agent's no is not the whole brokerage's"
 left = social.queue("builder")[0]["r"]
 db.ex("INSERT INTO dnc (email, reason, created_at) VALUES (?,'unsubscribed',?)", (left["email"], db.iso()))
 assert left["id"] not in [x["r"]["id"] for x in social.queue("builder")], "opted out after they were added"
