@@ -201,6 +201,14 @@ def business_change(token: str, request: Request, message: str = Form(""), email
     return RedirectResponse(f"/b/{token}?sent=1{'&staff=1' if staff == '1' else ''}#change", status_code=303)
 
 
+@app.post("/b/{token}/price-seen")
+def business_price_seen(token: str):
+    """Their preview page says the price was on their screen: tells a click that never got that far from a "no"."""
+    db.ex("UPDATE businesses SET price_seen_at=COALESCE(price_seen_at, ?) WHERE token=? AND first_visit_at IS NOT NULL",
+          (db.iso(), token))
+    return JSONResponse({"ok": True})
+
+
 @app.get("/b/{token}/consult")
 def business_consult(token: str):
     b = local.get(token)
@@ -229,8 +237,12 @@ def mock_site(token: str, staff: str = "", embed: str = ""):
     assist = (assistant.knowledge(c, mode="staff" if staff == "1" else "preview", post=f"/m/{token}/assistant")
               if config.ASSISTANT_ENABLED else None)
     # embed=1: shown in the phone on their preview page, so no "Make it yours" link back to that same page
-    html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None if embed == "1" else f"/b/{token}",
-                                                 assist=assist)
+    # (2026-12-16) nor the chat's pop-up line, which covered their name and headline in that small phone, nor the
+    # "concept" line, which the page around it says already
+    if assist and embed == "1":
+        assist = dict(assist, tease="")
+    html = env.get_template("site2.html").render(c=c, mock=True, embed=embed == "1", assist=assist,
+                                                 preview_link=None if embed == "1" else f"/b/{token}#offer")
     return _noindex(HTMLResponse(html))
 
 

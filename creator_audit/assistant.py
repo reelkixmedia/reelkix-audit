@@ -310,8 +310,8 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     if config.ASSISTANT_ENABLED:
         add("assistant", ["assistant", "chat", "bot", "chatbot", "ai", "ask us"],
             "Every site comes with the 24/7 website assistant: it answers customers' questions about your hours, "
-            "services and location, and emails you their name, number and message right away. You can try it on "
-            "the preview above (tap \"Ask us\").")
+            "services and location, and emails you their name, number and message right away. To try it, "
+            "open the preview full screen and tap the chat button.")
     add("who", ["who are you", "reelkix", "legit", "scam", "real", "trust", "company", "why me", "how did you find"],
         "Reelkix builds websites for local businesses. Your business details here come from Google Maps. This preview "
         "is free and hidden from search engines, and nothing is charged unless you choose to buy.")

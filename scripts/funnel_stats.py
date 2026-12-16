@@ -270,3 +270,17 @@ show("Bounces by reason wording and engine", "SELECT CASE WHEN lower(reason) LIK
      "lower(contact_email) FROM prospects WHERE emails_sent>0 AND contact_email IS NOT NULL) THEN 'creator' ELSE 'other' END "
      "engine, COUNT(*) n FROM dnc WHERE lower(reason) LIKE '%bounce%' OR lower(reason) LIKE '%suppressed%' GROUP BY 1,2 "
      "ORDER BY 1,2")
+
+# 2026-12-16 (Nikko: what happens after the click, and do people who don't click get another try)
+show("From click to sale, first emails since 2026-12-16 (later steps can also come from a second email)",
+     "SELECT COUNT(*) emailed, SUM(link_opened_at IS NOT NULL) clicked, SUM(first_visit_at IS NOT NULL) saw_their_site, "
+     "SUM(price_seen_at IS NOT NULL) saw_the_price, SUM(checkout_at IS NOT NULL) opened_checkout, "
+     "SUM(paid_at IS NOT NULL) paid FROM businesses WHERE id IN (SELECT business_id FROM emails WHERE kind='outreach' "
+     "AND status='sent' AND business_id IS NOT NULL GROUP BY business_id HAVING MIN(created_at)>='2026-12-16')")
+show("Website emails by day: first emails and second tries", "SELECT substr(created_at,1,10) d, SUM(kind='outreach') first_emails, "
+     "SUM(kind='outreach_followup') second_tries FROM emails WHERE business_id IS NOT NULL AND status='sent' "
+     "AND created_at>='2026-12-14' GROUP BY 1 ORDER BY d")
+risky = [b for b in first if local.risky_address(b)]
+print(f"\n== First emails held back because the address type bounces too often: {len(risky)} of {len(first)}")
+show("Second round", "SELECT COALESCE(email_round,1) round, stage, COUNT(*) n FROM businesses WHERE emails_sent>0 OR "
+     "email_round IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2")

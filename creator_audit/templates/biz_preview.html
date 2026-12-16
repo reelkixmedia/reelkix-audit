@@ -55,8 +55,24 @@ details p,details ul{margin:8px 0 2px}
 .fine{color:var(--muted);font-size:13.5px;padding:6px 28px 40px}
 .fine a{color:var(--muted)}
 .del{display:inline-block;margin-top:8px;border:1px solid #d9cbbd;border-radius:8px;padding:7px 12px;text-decoration:none;color:var(--ink)!important;background:#fff}
-@media (max-width:900px){.phero{grid-template-columns:1fr;padding:20px 16px 10px;gap:24px}.psec{padding:6px 16px 20px}.fine{padding:6px 16px 36px}
-.phone{height:620px}.steps{grid-template-columns:1fr}.pside h1{font-size:28px}}
+.who{display:flex;gap:12px;align-items:flex-start;font-size:15px;color:var(--ink-2);margin:2px 0 18px}
+.who .av{flex:none;width:44px;height:44px;border-radius:50%;background:var(--deep);color:#fff;display:grid;place-items:center;font-weight:700;font-size:17px}
+.who p{margin:0}.who b{color:var(--ink)}
+.see,.tap{display:none}
+.stick{display:none}
+/* phones (2026-12-16): the site is a picture you tap to open full screen. A page that scrolls inside this page caught
+   people's thumbs and kept the price far below; the price now comes within two screens. */
+@media (max-width:900px){.phero{grid-template-columns:1fr;padding:18px 16px 10px;gap:20px}.psec{padding:6px 16px 20px}.fine{padding:6px 16px 36px}
+.phone{width:280px;height:430px;border-width:9px;border-radius:34px;position:relative}
+.phone iframe{width:390px;height:612px;transform:scale(.672);transform-origin:0 0;pointer-events:none}
+.phone .tap{display:block;position:absolute;inset:0;z-index:2}
+.hint{display:none}.see{display:block;width:280px;max-width:100%;margin:14px auto 0;text-align:center;border:1.5px solid var(--deep);color:var(--deep);font-weight:700;border-radius:12px;padding:13px 16px;text-decoration:none;background:#fff}
+.steps{grid-template-columns:1fr}.pside h1{font-size:28px}
+.pbar span+span{display:none}
+.stick{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));gap:14px;align-items:center;justify-content:space-between;box-shadow:0 -8px 24px rgba(40,30,20,.1)}
+.stick.on{display:flex}.stick b{font-size:20px;line-height:1.1}.stick small{display:block;color:var(--muted);font-size:13px}
+.stick .btn{width:auto;margin:0;padding:14px 18px;font-size:16px;white-space:nowrap}
+body{padding-bottom:76px}}
 </style>
 </head>
 <body>
@@ -64,7 +80,8 @@ details p,details ul{margin:8px 0 2px}
 <main class="wrap">
 <div class="phero">
   <div>
-    <div class="phone"><iframe src="/m/{{ b.token }}?embed=1{{ '&staff=1' if staff else '' }}" title="The new website for {{ d.name }}"></iframe></div>
+    <div class="phone"><iframe src="/m/{{ b.token }}?embed=1{{ '&staff=1' if staff else '' }}" title="The new website for {{ d.name }}"></iframe><a class="tap" href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" aria-label="Open the new website full screen"></a></div>
+    <a class="see" href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}">Open it full screen</a>
     <div class="hint">Scroll the phone. <a href="/m/{{ b.token }}{{ '?staff=1' if staff else '' }}" target="_blank">Open it full screen</a></div>
   </div>
   <div class="pside">
@@ -72,9 +89,9 @@ details p,details ul{margin:8px 0 2px}
     <h1>{{ d.name }}, ready to go live.</h1>
     <ul>{% for x in bullets %}<li>{{ x }}</li>{% endfor %}</ul>
     {% if gate == 'consult' %}
-    <a class="btn" href="/b/{{ b.token }}/consult">Book a free 15-minute call</a>
+    <a class="btn" id="offer" href="/b/{{ b.token }}/consult">Book a free 15-minute call</a>
     {% else %}
-    <div class="price">
+    <div class="price" id="offer" style="scroll-margin-top:14px">
       {% if offer and offer.holiday %}<span class="hol">Holiday price · through {{ offer_short }}</span><br>
       {% elif offer and offer_until %}<span class="hol">Your price · until {{ offer_until }}</span><br>{% endif %}
       <span class="big">{{ price|money }}</span>{% if offer %}<s>{{ full_price|money }}</s>{% endif %}
@@ -87,6 +104,7 @@ details p,details ul{margin:8px 0 2px}
     {% if pro_price %}<form method="post" action="/checkout" style="margin:-4px 0 12px;font-size:14.5px;color:var(--muted)"><input type="hidden" name="tier" value="website_pro"><input type="hidden" name="ref" value="{{ b.token }}">
     <button class="linkbtn">Do it for me · {{ pro_price|money }}</button></form>{% endif %}
     {% endif %}
+    <div class="who" id="who"><span class="av" aria-hidden="true">N</span><p><b>Is this real? Who made it?</b><br>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }}{{ '' if b.source == 'self_serve' else ' before reaching out' }}, so you can see it before paying anything. You pay on Stripe's secure checkout page, opened from this page, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></div>
     <form class="chg" id="change" method="post" action="/b/{{ b.token }}/change">
       <b>Want a change first? It's free.</b> Tell me 1 or 2 things and I'll update this preview before you decide.
       <textarea name="message" maxlength="1500" required placeholder="{{ change_hint }}" aria-label="Your changes"></textarea>
@@ -115,7 +133,6 @@ details p,details ul{margin:8px 0 2px}
 
 <section class="psec">
   <h2>Questions</h2>
-  <details open><summary>Is this real? Who made it?</summary><p>I'm Nikko at {{ cfg.BRAND }}. I build websites for local businesses and made this one for {{ d.name }}{{ '' if b.source == 'self_serve' else ' before reaching out' }}, so you can see it before paying anything. You pay on Stripe's secure checkout page, opened from this page, and I never ask for your passwords. {{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }}.</p></details>
   <details><summary>Is there really no monthly fee?</summary><p>No monthly fee. You pay once and I keep your site online for a full year{% if cfg.DOMAIN_INCLUDED %}, on your own web address that's yours to keep{% endif %}. Before the year is up I'll email you about the next one; nothing is charged without your OK.</p></details>
   <details><summary>I'm not good with computers. Is this hard?</summary><p>No. I do the technical part: the web address, putting it online and keeping it there. You check your details on a short form.{% if cfg.DOMAIN_INCLUDED %} If you keep the web address you have, there's also a small change to make at the company where you bought it, and I send you the exact steps.{% endif %} Stuck anywhere? Reply to my email.</p></details>
   {% if site %}<details><summary>I already have a website. What happens to it?</summary><p>The new site goes on your current address only when you say so. Until then nothing changes.</p></details>{% endif %}
@@ -138,6 +155,13 @@ details p,details ul{margin:8px 0 2px}
 <p class="fine">A concept preview by {{ cfg.BRAND }}, not affiliated with or endorsed by {{ d.name }}. Hidden from search engines{% if take_down_day %}, and taken down {{ take_down_day }}{% endif %}.<br>
 <a class="del" href="/optout/{{ b.token }}">Not interested? Delete this preview</a></p>
 </main>
+{% if gate != 'consult' %}<div class="stick" id="stick"><span><b>{{ price|money }}</b><small>One time, no monthly fee</small></span><a class="btn" href="#offer">Get my website</a></div>
+<script>
+(function(){var buy=document.getElementById('buy'),st=document.getElementById('stick');if(!buy||!window.IntersectionObserver)return;
+{# the bar shows only while the real button is off the screen #}
+var seen={{ 'true' if staff else 'false' }},io=new IntersectionObserver(function(es){var on=es[es.length-1].isIntersecting;st.classList.toggle('on',!on);
+if(on&&!seen){seen=true;fetch('/b/{{ b.token }}/price-seen',{method:'POST',keepalive:true}).catch(function(){})}},{threshold:.5});io.observe(buy);})();
+</script>{% endif %}
 <script>
 (function(){var f=document.getElementById('change');if(!f||!window.fetch)return;
 f.addEventListener('submit',function(e){e.preventDefault();var b=f.querySelector('.send'),ok=f.querySelector('[data-done]'),er=f.querySelector('[data-err]');

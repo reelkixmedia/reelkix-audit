@@ -62,7 +62,7 @@ font:600 16px/1 var(--body);letter-spacing:-.005em;text-decoration:none;border:0
 .grain{position:absolute;inset:0;background-image:var(--grain);opacity:.07;mix-blend-mode:overlay;pointer-events:none;z-index:2}
 /* concept banner (previews only) */
 .concept{position:relative;z-index:45;background:#07080b;color:#d9dbe1;font-size:13.5px;padding:10px 20px;text-align:center;letter-spacing:.01em}
-.concept a{color:#fff;font-weight:700}
+.concept a{color:#fff;font-weight:700;white-space:nowrap}
 /* header: clear over the hero photo, glass once scrolled */
 .top{position:sticky;top:0;z-index:40;transition:background .35s,box-shadow .35s,color .35s;color:#fff}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:20px;height:78px}
@@ -260,7 +260,7 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 {% set phone_svg %}<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>{% endset %}
 {% set nw = c.name.replace('&', ' ').replace('-', ' ').split() %}{% set nw = nw|reject('in', ['The', 'the', 'A', 'and', 'of'])|list or nw %}
 {% set initials = (nw[0][0] ~ (nw[1][0] if nw|length > 1 else ''))|upper %}
-{% if mock %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Hidden from search engines.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
+{% if mock and not embed %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Hidden from search engines.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
 
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="#">{% if c.logo %}<img src="{{ c.logo }}" alt="{{ c.name }}" onerror="this.insertAdjacentHTML('afterend','<span class=&quot;mono&quot; aria-hidden=&quot;true&quot;>{{ initials }}</span>');this.remove()">{% else %}<span class="mono" aria-hidden="true">{{ initials }}</span>{% endif %}<span>{{ c.name }}</span></a>
@@ -269,7 +269,7 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 </div></header>
 
 <main>
-<section class="hero{% if not c.hero_photo %} noimg{% endif %}{% if mock %} under-concept{% endif %}" id="hero">
+<section class="hero{% if not c.hero_photo %} noimg{% endif %}{% if mock and not embed %} under-concept{% endif %}" id="hero">
   <div class="hero-bg" aria-hidden="true"><span class="mesh m1"></span><span class="mesh m2"></span><span class="lines"></span>{{ icon(c.icon, "ico ghost") }}</div>
   {% if c.hero_photo %}<div class="hero-photo"><img src="{{ c.hero_photo }}" alt="{{ pic_alt }}" fetchpriority="high" onerror="document.getElementById('hero').classList.add('noimg');this.parentNode.remove()">{{ credit(0) }}</div>{% endif %}
   <div class="hero-shade"></div><div class="grain"></div>

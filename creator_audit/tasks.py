@@ -163,6 +163,7 @@ TASKS = [
     ("local_scan", timedelta(days=1), config.LOCAL_SCAN_HOUR, None, local.daily_scan),
     ("local_recheck_held", timedelta(hours=6), None, None, local.recheck_held),  # auto-fixes may clear wording holds
     ("contact_backfill", timedelta(hours=2), None, None, local.contact_backfill),  # old previews with no email
+    ("local_bring_back", timedelta(days=1), 3, None, local.bring_back),  # never opened it: one more try after a long rest
     ("local_expire", timedelta(days=1), 3, None, local.expire_and_purge),
     ("video_deadlines", timedelta(hours=1), None, None, video.check_deadlines),
     ("problem_jobs", timedelta(days=1), 9, None, pipeline.problem_jobs),  # paid audits without a report; old uploads

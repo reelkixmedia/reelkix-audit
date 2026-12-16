@@ -22,7 +22,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, contactfind, copywriter, db, emailer, leadpool, places, sitecheck
+from . import config, contactfind, copywriter, db, emailer, leadpool, mailcheck, places, sitecheck
 
 log = logging.getLogger("local")
 
@@ -908,6 +908,8 @@ def email_offer(b) -> dict | None:
         return None
     ends = db.parse_iso(_col(b, "offer_ends_at"))
     if ends is None:
+        if _col(b, "price_cents"):  # first emailed after the holiday: quoted the full price of its half of the price test
+            return None
         return {"cents": config.EMAIL_OFFER_CENTS, "ends": None, "holiday": False}
     if ends <= db.now():
         return None
@@ -921,7 +923,7 @@ def _offer_for_email(b, first: bool) -> dict | None:
     if not config.EMAIL_OFFER_CENTS:
         return None
     stored = db.parse_iso(_col(b, "offer_ends_at"))
-    if not first and _col(b, "emails_sent") and stored is None:  # emailed before the offer existed: $249, no end
+    if not first and _col(b, "emails_sent") and stored is None and not _col(b, "price_cents"):  # emailed before the offer existed: $249, no end
         return {"cents": config.EMAIL_OFFER_CENTS, "ends": None, "holiday": False}
     if holiday_on():
         hol = holiday_ends()
@@ -1124,6 +1126,8 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
     link = preview_link(b)
     name = d["name"]
     theme = theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
+    if step == 0 and _col(b, "email_round") == 2:
+        return _comeback_pitch(b, d, link)
     if step == 0 and short_first(b):
         return _short_pitch(b, d, ctx, link)
     subject = subject or subject_for(name, variant)
@@ -1171,7 +1175,8 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
               ("p", f"Should I keep {_possessive(name)} new site up for you, or take it down? I'll take it down "
                     f"{_take_down(b)} unless you'd like it."),
               ("link", "", link, ""),
-              ("p", f"{keep}If not, no reply needed. This is my last email about it."), ("sig", [SIGN])]
+              ("p", keep + ("If not, no reply needed. I may check back in a few months." if comeback_on() else
+                            "If not, no reply needed. This is my last email about it.")), ("sig", [SIGN])]
     return f"Re: {subject}", blocks
 
 
@@ -1432,7 +1437,7 @@ def pitch_caps() -> tuple[int, int]:
 def _thread(b) -> tuple[str | None, str | None]:
     """(subject, Message-ID) of the first email this business got, so follow-ups are real replies in that thread."""
     r = db.q1("SELECT subject, message_id FROM emails WHERE business_id=? AND status='sent' AND kind='outreach' "
-              "ORDER BY id LIMIT 1", (b["id"],))
+              "ORDER BY id DESC LIMIT 1", (b["id"],))  # the newest: a second round is its own thread
     if not r:
         return None, None
     subj = re.sub(r"^(re:\s*)+", "", r["subject"] or "", flags=re.I) or None
@@ -1543,6 +1548,97 @@ def _tier(b) -> int:
 LISTING_FRESH_DAYS = 14  # how long "your listing has no website" is taken from our scan without looking again
 
 
+def risky_address(b) -> bool:
+    """A company address (not Gmail and the like) that we only saw next to their phone number on some other site: these
+    bounce far more than the rest (config.HOLD_RISKY_ADDRESSES)."""
+    return bool(config.HOLD_RISKY_ADDRESSES and (_col(b, "contact_source") or "").startswith("listed with their phone")
+                and (b["contact_email"] or "").lower().rsplit("@", 1)[-1] not in mailcheck.WEBMAIL)
+
+
+def mix(first: list, follow: list, n: int = 5, m: int = 3) -> list:
+    """First emails and follow-ups taking turns, n to m (2026-12-16). With hundreds of first emails waiting, follow-ups
+    that only came after all of them never went out."""
+    a, b, out = list(first), list(follow), []
+    while a and b:
+        out += a[:n] + b[:m]
+        a, b = a[n:], b[m:]
+    return out + a + b
+
+
+def _comeback_start() -> str:
+    """The moment the new last-email line takes over: the start of the day after LOCAL_COMEBACK_FROM, so emails that
+    went out earlier on that day (with "this is my last email") are never counted as sent under the new line."""
+    return db.iso(db.parse_iso(config.LOCAL_COMEBACK_FROM[:10] + "T00:00:00+00:00") + timedelta(days=1))
+
+
+def comeback_on() -> bool:
+    return bool(config.LOCAL_COMEBACK_FROM) and db.iso() >= _comeback_start()
+
+
+def first_order(rows) -> list:
+    """First emails in send order: new businesses by need (queue_order), with one that comes back for a second round
+    after every 8 (all the way at the end they would never be reached: new ones keep coming)."""
+    rows = [b for b in rows if not risky_address(b)]
+    return mix(queue_order(b for b in rows if _col(b, "email_round") != 2), [b for b in rows if _col(b, "email_round") == 2], 8, 1)
+
+
+def bring_back(limit: int = 10) -> dict:
+    """Businesses that got our emails and never opened their preview go back in the queue once, after a long rest
+    (LOCAL_COMEBACK_DAYS). Never: anyone who answered, opted out, opened it, bought, bounced, or was told "this is my
+    last email" (two emails before 2026-12-06, three emails before LOCAL_COMEBACK_FROM)."""
+    if not comeback_on():
+        return {"back": 0}
+    cutoff = db.iso(db.now() - timedelta(days=config.LOCAL_COMEBACK_DAYS))
+    back = 0
+    waiting = db.q1("SELECT COUNT(*) n FROM businesses WHERE stage='approved' AND email_round=2 AND emails_sent=0")["n"]
+    limit = min(limit, 20 - waiting)  # only as many as go out well before their preview expires
+    if limit <= 0:
+        return {"back": 0}
+    for b in db.q("SELECT * FROM businesses WHERE stage='expired' AND emails_sent>0 AND COALESCE(email_round,1)=1 "
+                  "AND contact_email IS NOT NULL AND paid_at IS NULL AND first_visit_at IS NULL AND replied_at IS NULL "
+                  "AND hold_reason IS NULL AND last_emailed_at<=? AND id NOT IN (SELECT business_id FROM change_requests) "
+                  "ORDER BY RANDOM() LIMIT 40", (cutoff,)):  # a few a day, so unreadable websites never block the rest
+        if back >= limit:
+            break
+        started = db.q1("SELECT MIN(created_at) t FROM emails WHERE business_id=? AND status='sent'", (b["id"],))["t"] or ""
+        promised = (b["emails_sent"] >= 2 and started < config.LOCAL_SEQUENCE_V2_FROM) or \
+                   (b["emails_sent"] > config.LOCAL_MAX_FOLLOWUPS and (b["last_emailed_at"] or "") < _comeback_start())
+        if promised or emailer.is_dnc(b["contact_email"], "place:" + b["place_id"]):
+            db.update("businesses", b["id"], {"email_round": 0})  # done for good
+            continue
+        if risky_address(b):  # its first email would wait: leave it resting
+            continue
+        site_json = b["site_json"]
+        if site_json:  # what we say about their website must be true today
+            old = json.loads(site_json)
+            site = sitecheck.safe_analyze(old.get("final_url") or old.get("url") or "", b["city"] or "")
+            if not site:
+                continue  # can't read it now: looked at again tomorrow
+            site_json = json.dumps(site)
+        now = db.iso()
+        db.update("businesses", b["id"], {
+            "stage": "approved", "approved_at": now, "emails_sent": 0, "email_round": 2, "site_json": site_json,
+            "expires_at": db.iso(db.now() + timedelta(days=config.MOCK_EXPIRY_DAYS)), "shot_key": None, "shots_at": None,
+            # the price its emails stated stays: $299 after the offer's end day (no end day was ever stated: $249)
+            "price_cents": b["price_cents"] or (config.PRICE_WEBSITE if b["offer_ends_at"] else None),
+            "offer_ends_at": None, "copy_reviewed": 0, "updated_at": now})
+        back += 1
+    return {"back": back}
+
+
+def _comeback_pitch(b, d: dict, link: str) -> tuple[str, list[tuple]]:
+    """The one email that opens a second round. True as sent: the old preview was taken down, and this one is built
+    from their details as they are now."""
+    wrote = db.parse_iso(b["last_emailed_at"])
+    when = f"{wrote:%B}" if wrote else "a while back"
+    return f"{_possessive(d['name'])} website, updated", [
+        ("p", f"Hi {d['name']} team,"),
+        ("p", f"I wrote {'in ' if wrote else ''}{when} about a website I made for you, then took it down. I've updated it "
+              "and put it back up:"),
+        ("link", "", link, ""),
+        ("p", "Want me to put it live for you? If not, just reply \"no\" and I won't write again."), ("sig", [SIGN])]
+
+
 def send_emails(weekdays_only: bool = False) -> dict:
     from .outreach import _sent_today
     res = {"sent": 0, "followups": 0, "blocked": 0, "held": 0}
@@ -1552,6 +1648,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at")
     follow = db.q("SELECT * FROM businesses WHERE stage='contacted' AND emails_sent BETWEEN 1 AND ? AND last_emailed_at<=? "
                   "AND first_visit_at IS NULL AND hold_reason IS NULL AND replied_at IS NULL "
+                  "AND NOT (COALESCE(email_round,1)=2 AND emails_sent>=2) "  # a second round is two emails, not three
                   "AND id NOT IN (SELECT business_id FROM change_requests) "
                   # businesses first emailed before 2026-12-06 were promised one follow-up at most: keep that promise
                   "AND (emails_sent < 2 OR id IN (SELECT business_id FROM emails WHERE business_id IS NOT NULL "
@@ -1566,16 +1663,21 @@ def send_emails(weekdays_only: bool = False) -> dict:
                     (config.LOCAL_MAX_FOLLOWUPS, db.iso(db.now() - timedelta(hours=config.VISITOR_FOLLOWUP_HOURS)))) \
         if config.LOCAL_VISITOR_FOLLOWUP else []
     res["visitor"] = 0
-    # Preview visitors' one note first (they opened their preview). 2026-12-14 (Nikko): 99 follow-ups brought no
-    # visits, so first emails now go before follow-ups, and follow-ups are capped at LOCAL_FOLLOWUP_DAILY a day.
-    first = queue_order(first)  # most in need first, rating bands in turn (from NEED_FIRST_FROM; top-rated first before)
+    # Preview visitors' one note first (they opened their preview). 2026-12-14: first emails went before follow-ups, so
+    # with a full queue nobody got a second email. 2026-12-16 (Nikko: give people who didn't click another try): they
+    # take turns, at most LOCAL_FOLLOWUP_DAILY follow-ups a day, owners most in need first, longest wait first.
+    risky = [b for b in first if risky_address(b)]
+    if risky:
+        res["risky_address"] = len(risky)
+    first = first_order(first)  # most in need first, rating bands in turn
+    follow = sorted(follow, key=lambda b: (_tier(b), b["last_emailed_at"]))
     start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
     fu = db.q("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind='outreach_followup' "
               "AND status IN ('sent','pending') AND created_at>=?", (start,))
     follow_left = config.LOCAL_FOLLOWUP_DAILY - (fu[0]["n"] if fu else 0)
     # small start for addresses from open data; 0 when too many bounced
     pool_left = leadpool.left_today() if any(_col(b, "contact_source") == leadpool.SOURCE for b in first) else 0
-    queue = [(b, "visitor") for b in visitors] + [(b, "first") for b in first] + [(b, "follow") for b in follow]
+    queue = [(b, "visitor") for b in visitors] + mix([(b, "first") for b in first], [(b, "follow") for b in follow])
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:
@@ -1594,6 +1696,13 @@ def send_emails(weekdays_only: bool = False) -> dict:
             if kind == "first":
                 db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
             res["dead_domain"] = res.get("dead_domain", 0) + 1
+            continue
+        if kind == "first" and _col(b, "email_round") != 2 and db.q1(
+                "SELECT 1 FROM emails WHERE lower(to_email)=lower(?) AND kind IN ('outreach','outreach_followup') AND "
+                "status='sent' AND business_id IS NOT NULL AND business_id<>?", (b["contact_email"], b["id"])):
+            # this address already had our emails, about an earlier preview (deleted since) or their other location
+            db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
+            res["emailed_before"] = res.get("emailed_before", 0) + 1
             continue
         if done and config.PITCH_PAUSE_S[1] > 0:  # spaced out: bursts of cold email hurt delivery
             time.sleep(random.uniform(*config.PITCH_PAUSE_S))
@@ -1641,7 +1750,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
         from_addr, smtp = sender
         offer = _offer_for_email(b, kind == "first")  # the holiday price and its real end day, as this email states it
         quote = None
-        if kind == "first" and not _col(b, "price_cents") and price_test_on():  # price test: its half, kept from now on
+        if kind == "first" and not _col(b, "price_cents") and price_test_on() and _col(b, "email_round") != 2:  # price test: its half, kept from now on
             quote = website_price(b, assign=True)
             b = dict(b, price_cents=quote)
         thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)
@@ -1745,7 +1854,11 @@ def expire_and_purge() -> dict:
     db.ex("UPDATE lead_pool SET phone=NULL WHERE phone IS NOT NULL AND status<>'new' AND business_id NOT IN "
           "(SELECT id FROM businesses WHERE stage NOT IN ('expired','optout'))")
     cutoff = db.iso(db.now() - timedelta(days=30))
-    cur = db.conn().execute("DELETE FROM businesses WHERE stage='expired' AND updated_at<?", (cutoff,))
+    # An emailed business that could come back (bring_back) is kept until then, then deleted like the rest. Without the
+    # row a later scan would "find" it again and send it a first email as if we had never written (2026-12-16).
+    rested = db.iso(db.now() - timedelta(days=config.LOCAL_COMEBACK_DAYS + 30))
+    cur = db.conn().execute("DELETE FROM businesses WHERE stage='expired' AND updated_at<? "
+                            "AND (emails_sent=0 OR last_emailed_at IS NULL OR last_emailed_at<?)", (cutoff, rested))
     # preview searches keep the visitor's IP address for the daily limit only (2026-12-15: they were kept for good)
     if config.OLD_DATA_CLEANUP:
         db.conn().execute("DELETE FROM lookups WHERE created_at<?", (cutoff,))

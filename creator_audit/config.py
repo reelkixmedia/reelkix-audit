@@ -181,7 +181,7 @@ OUTREACH_WEBSITE_RESERVE = _i("OUTREACH_WEBSITE_RESERVE", 25)
 # creator emails (first + follow-ups) at most this many a day; website follow-ups go after first emails, at most
 # LOCAL_FOLLOWUP_DAILY a day (preview visitors' one note still goes first).
 OUTREACH_CREATOR_DAILY = _i("OUTREACH_CREATOR_DAILY", 10)
-LOCAL_FOLLOWUP_DAILY = _i("LOCAL_FOLLOWUP_DAILY", 5)
+LOCAL_FOLLOWUP_DAILY = _i("LOCAL_FOLLOWUP_DAILY", 15)  # 5 -> 15 on 2026-12-16, taking turns with first emails (local.mix)
 OUTREACH_WEBSITE_HOLD_UNTIL = _i("OUTREACH_WEBSITE_HOLD_UNTIL", 14)
 # Local-business pitches: random pause between sends and a cap per pass (set in cron.yml; 0 = off, so admin clicks don't hang)
 PITCH_PAUSE_S = (_i("PITCH_PAUSE_MIN_S", 0), _i("PITCH_PAUSE_MAX_S", 0))
@@ -303,6 +303,15 @@ PITCH_AB = _b("PITCH_AB", True)
 # price, one link, a yes/no question. Judged by preview visits per business emailed.
 PITCH_SHORT_TEST = _b("PITCH_SHORT_TEST", True)
 PITCH_SHORT_FROM = _s("PITCH_SHORT_FROM", "2026-12-15")
+# 2026-12-16 (Nikko: people who don't click go to the back of the list and get another try): the day his new last-email
+# line and comeback email were approved ("" = not yet). From then on a business that never opened its preview comes back
+# once, LOCAL_COMEBACK_DAYS after our last email, a few a day. Anyone told "this is my last email" never does.
+# Takes effect at the start of the NEXT day (UTC), so set it to the day it is published, or later, never earlier.
+LOCAL_COMEBACK_FROM = _s("LOCAL_COMEBACK_FROM", "")
+LOCAL_COMEBACK_DAYS = _i("LOCAL_COMEBACK_DAYS", 90)
+# 2026-12-16: company addresses found next to a phone number on other sites bounced 5 times out of 14 (the rest: about
+# 1 in 17), and bounces push every later email toward spam. They wait until there is a way to check them.
+HOLD_RISKY_ADDRESSES = _b("HOLD_RISKY_ADDRESSES", True)
 # 2026-12-15 (Nikko: "Yes, add it"): cold emails skip addresses whose domain can't receive mail (mailcheck.py)
 EMAIL_DOMAIN_CHECK = _b("EMAIL_DOMAIN_CHECK", True)
 MOCK_EXPIRY_DAYS = _i("MOCK_EXPIRY_DAYS", 30)

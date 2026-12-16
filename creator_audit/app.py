@@ -130,6 +130,7 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         off = offer["cents"] if offer else 0
         total = money(_tier_price(tier, b) + _addon_cents(addon) - off)
         what = f"{b['category']} in {b['city']}"
+        db.ex("UPDATE businesses SET checkout_at=COALESCE(checkout_at, ?) WHERE id=?", (db.iso(), b["id"]))
         emailer.alert(f"Checkout opened: {what}", f"A business opened the {total} "
                       f"checkout ({tier}{' + domain' if addon else ''}{', email offer' if off else ''}). "
                       f"Admin: {config.admin_link('/admin/local#activity')}",

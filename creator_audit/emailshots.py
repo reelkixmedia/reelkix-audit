@@ -109,7 +109,7 @@ def served(wait_s: int = 0) -> bool:
 # ------------------------------------------------------------------ which businesses need pictures
 def due(limit: int | None = None) -> list:
     """Businesses this pass will email (email 1 or 2) that have no pictures yet (never tried), in send order:
-    first emails (no-site and broken sites first), then follow-ups, as local.send_emails sends them. Only where it's send time now, so the
+    first emails (no-site and broken sites first) and follow-ups in turn, as local.send_emails sends them. Only where it's send time now, so the
     Google details fetched here are the ones the send step reuses (same process, cached for an hour)."""
     from . import local
     limit = limit or config.PITCH_MAX_PER_PASS or 10
@@ -120,7 +120,8 @@ def due(limit: int | None = None) -> list:
     first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
                  "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL "
                  "AND (shots_at IS NULL OR shot_key IS NOT NULL) ORDER BY approved_at")
-    now_ok = [b for b in local.queue_order(first) + list(follow)
+    now_ok = [b for b in local.mix(local.first_order(first),
+                                   sorted(follow, key=lambda b: (local._tier(b), b["last_emailed_at"])))
               if _needs(b) and local.in_local_send_hours(b["city"]) and local.local_weekday(b["city"]) < 5]
     return now_ok[:limit]
 

@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="local_test_")
-os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "OLD_DATA_CLEANUP": "true", "EMAIL_DOMAIN_CHECK": "false", "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "WORDING_GATE": "false", "OLD_DATA_CLEANUP": "true", "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "PREMIUM_ENABLED": "true", "GOOGLE_PLACES_API_KEY": "fake", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw",
                    "BASE_URL": "http://testserver", "SELF_SERVE_PER_IP_PER_DAY": "3",
                    "LOCAL_CATEGORIES": "nail salon,auto repair", "LOCAL_CITIES": "Tampa FL", "ADMIN_EMAIL": "o@example.com",
@@ -288,7 +288,7 @@ def test_redesign_flow():
     rows = [{"id": i, "city": "Tampa FL", "stage": "approved", "emails_sent": 0, "copy_reviewed": 1, "first_visit_at": None, "contact_email": f"p{i}@x.test",
              "place_id": f"pace{i}", "category": "x"} for i in range(5)]
     naps = []
-    with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}), mock.patch.object(local, "details_left", return_value=10_000),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
+    with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): None if "FROM emails" in sql else dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}), mock.patch.object(local, "details_left", return_value=10_000),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
         paced = local.send_emails()
     assert paced["sent"] == 3 and [c.args[1] for c in snd.call_args_list] == ["p0@x.test", "p2@x.test", "p3@x.test"], (paced, snd.call_args_list)
     assert len(naps) == 3 and all(45 <= x <= 120 for x in naps), naps  # one pause was spent on the opt-out
@@ -756,7 +756,7 @@ def test_price_with_web_address_2026_12_08():
     for p in patches:
         p.start()
     try:
-        bs = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired','skipped') "
+        bs = db.q("SELECT * FROM businesses WHERE paid_at IS NULL AND stage NOT IN ('optout','expired') "
                   "ORDER BY id DESC LIMIT 3")
         assert len(bs) == 3
         new, old, walkin = bs
@@ -1323,6 +1323,22 @@ def test_pitch_rewrite_2026_12_11():
     for no in ("Love it! Can you use our blue logo?", "I have to pass this along to my husband first", "How much? We were not "
                "interested before", "I will pass it on to the owner", "Call me tomorrow", "We'll pass your note to the manager"):
         assert not replies.said_no(no), no
+    for yes in ("No", "no.", "Nope!", "No\n\nSent from my iPhone", "No\n-Maria", "no\n\nThanks,\nBest regards"):
+        assert replies.said_no(yes) and replies.bare_no(yes), yes
+    for no in ("No\nChange the color to blue", "No website yet, how much is it?", "No problem, call me", "", "No\n\nHow much?", "No\nThanks, but how much is it?",
+               "No\nThank you for asking, please call me at 5", "No\nBest to call me first"):
+        assert not replies.bare_no(no), no
+    bare = {}
+    for tag, seen in (("quiet", None), ("looked", db.iso())):
+        bare[tag] = db.insert("businesses", {"place_id": f"bare-{tag}", "token": f"bare-no-{tag}-0123456789", "category": "bakery",
+                                             "city": "Austin, TX", "stage": "visited" if seen else "contacted", "emails_sent": 1,
+                                             "contact_email": f"{tag}@bare.test", "first_visit_at": seen,
+                                             "created_at": db.iso(), "updated_at": db.iso()})
+    assert replies.handle(reply("quiet@bare.test", "No.")) == "optout"
+    assert replies.handle(reply("looked@bare.test", "No.")) == "change"  # goes to Nikko, the preview stays
+    for i in bare.values():
+        db.ex("DELETE FROM change_requests WHERE business_id=?", (i,))
+        db.ex("DELETE FROM businesses WHERE id=?", (i,))
     tok = "polite-no-test-token-0123456789"
     pid = db.insert("businesses", {"place_id": tok, "token": tok, "category": "bakery", "city": "Austin, TX", "stage": "contacted",
                                    "contact_email": "info@bakery.test", "emails_sent": 2, "created_at": db.iso(), "updated_at": db.iso()})
@@ -1691,6 +1707,12 @@ def test_price_test_2027_01():
         assert r.status_code == 303, r.text
         o = db.q1("SELECT * FROM orders WHERE business_id=? ORDER BY id DESC LIMIT 1", (b["id"],))
         assert o["price_cents"] == 39900
+        # first emailed after the holiday: no $50 off that its emails never mentioned; before: what was said stands
+        with mock.patch.object(config, "EMAIL_OFFER_CENTS", 5000), mock.patch.object(config, "HOLIDAY_ENDS", "2000-01-01T00:00:00+00:00"):
+            late = dict(bb, price_cents=39900, offer_ends_at=None, paid_at=None)
+            assert local.email_offer(late) is None and local._offer_for_email(late, False) is None
+            old = dict(late, price_cents=None)
+            assert local.email_offer(old)["cents"] == 5000 and local._offer_for_email(old, False)["ends"] is None
     print("price test 2027-01 OK")
 
 
@@ -2113,6 +2135,100 @@ def test_instant_copy_2026_12_15():
     assert db.q1("SELECT phone FROM lead_pool WHERE ref='inst'")["phone"] is None
 
 
+def test_second_tries_2026_12_16():
+    """Nikko 2026-12-16: people who don't click get another try. Follow-ups take turns with first emails; addresses that
+    bounce a lot wait; after a long rest a business comes back once, unless we promised "my last email"."""
+    import datetime as dt
+    from unittest import mock
+    from creator_audit import emailer
+    assert local.mix(list("abcdefg"), [1, 2, 3, 4]) == ["a", "b", "c", "d", "e", 1, 2, 3, "f", "g", 4]
+    assert local.mix([], [1]) == [1] and local.mix(["a"], []) == ["a"]
+    listed = {"contact_source": "listed with their phone number on https://x.test/a", "contact_email": "info@shop.test"}
+    assert not local.risky_address(listed)  # the older tests run with it off
+    with mock.patch.object(config, "HOLD_RISKY_ADDRESSES", True):
+        assert local.risky_address(listed) and not local.risky_address(dict(listed, contact_email="Shop@GMAIL.com"))
+        assert not local.risky_address(dict(listed, contact_source="published on their website (https://shop.test)"))
+
+    def ago(days):
+        return db.iso(db.now() - dt.timedelta(days=days))
+    ids = []
+
+    def biz(tag, sent, last, first=None, **kw):
+        tok = f"second-try-{tag}-0123456789"
+        row = {"place_id": tok, "token": tok, "category": "nail salon", "city": "Tampa FL", "stage": "expired",
+               "contact_email": f"{tag}@second.test", "emails_sent": sent, "last_emailed_at": ago(last), "approved_at": ago(200),
+               "created_at": ago(200), "updated_at": ago(last - 30), "expires_at": ago(last - 30)} | kw
+        ids.append(db.insert("businesses", row))
+        for i in range(max(sent, 1) if sent else 0):
+            db.insert("emails", {"token": f"{tok}{i}", "kind": "outreach_followup" if i else "outreach", "to_email": row["contact_email"],
+                                 "subject": "s", "status": "sent", "created_at": first or ago(last + 4 * (sent - 1 - i)),
+                                 "business_id": ids[-1]})
+        return ids[-1]
+    stage = lambda i: (db.q1("SELECT stage FROM businesses WHERE id=?", (i,)) or {"stage": None})["stage"]
+    from_day = ago(400)
+    with mock.patch.object(config, "LOCAL_SEQUENCE_V2_FROM", ago(300)), mock.patch.object(config, "LOCAL_COMEBACK_DAYS", 90):
+        quiet = biz("quiet", 2, 95, offer_ends_at=ago(80))
+        opened = biz("opened", 1, 95, first_visit_at=ago(95))
+        answered = biz("answered", 1, 95, replied_at=ago(94))
+        soon = biz("soon", 2, 60)
+        promised = biz("promised", 2, 95, first=ago(310))  # told "this is the last email"
+        assert local.bring_back() == {"back": 0}  # off until the wording is approved
+        with mock.patch.object(config, "LOCAL_COMEBACK_FROM", db.iso()[:10]):
+            assert not local.comeback_on()  # from tomorrow: this morning's "last email" was a promise
+        local.expire_and_purge()
+        assert stage(quiet) == "expired" and stage(soon) == "expired"  # kept, so a scan can't start over with them
+        with mock.patch.object(config, "LOCAL_COMEBACK_FROM", from_day):
+            assert local.bring_back()["back"] == 1
+            assert [stage(i) for i in (quiet, opened, answered, soon, promised)] == ["approved"] + ["expired"] * 4
+            b = db.q1("SELECT * FROM businesses WHERE id=?", (quiet,))
+            assert b["emails_sent"] == 0 and b["email_round"] == 2 and not local.is_expired(b)
+            # the quoted price stays, outside the price test
+            assert b["price_cents"] == config.PRICE_WEBSITE
+            new = [dict(b, id=-i, email_round=None) for i in range(1, 11)]
+            assert [r["id"] for r in local.first_order([b] + new)].index(b["id"]) == 8
+            d = local.live_details(b)
+            subj, html, text = local._business_email(b, d, local.preview_context(b, d), 0)
+            assert subj.endswith("website, updated") and "I've updated it and put it back up" in text and "$" not in text
+            last = local._business_email(b, d, local.preview_context(b, d), 2)[2]
+            assert "check back in a few months" in last and "last email" not in last
+            assert local.bring_back()["back"] == 0
+        assert "This is my last email about it." in local._business_email(b, d, local.preview_context(b, d), 2)[2]
+
+        # an address that had our emails never gets a "first" email again under a new row; a real second round does
+        again = biz("again", 0, 0, stage="approved", contact_email="quiet@second.test", expires_at=ago(-30), updated_at=ago(0))
+        sent = []
+        with mock.patch.object(local, "in_local_send_hours", return_value=True), \
+                mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10 ** 6), mock.patch.object(config, "PITCH_MAX_PER_PASS", 0), \
+                mock.patch.object(config, "LOCAL_VISITOR_FOLLOWUP", False), mock.patch.object(config, "LOCAL_FOLLOWUP_DAILY", 0), \
+                mock.patch.object(config, "LOCAL_COMEBACK_FROM", from_day), \
+                mock.patch.object(local, "_email_details", return_value=(dict(d, website=None), True)), \
+                mock.patch.object(local, "queue_order", side_effect=lambda rows: [r for r in rows if r["id"] in (again, quiet)]), \
+                mock.patch.object(emailer, "block_dead_domain", return_value=False), \
+                mock.patch.object(emailer, "send", side_effect=lambda *a, **k: sent.append(a) or db.insert("emails", {
+                    "token": f"st{len(sent)}", "kind": a[0], "to_email": a[1], "subject": a[2], "status": "sent",
+                    "created_at": db.iso()})):
+            res = local.send_emails()
+        assert res["emailed_before"] == 1 and stage(again) == "skipped", res
+        assert [s[2].endswith("website, updated") for s in sent] == [True], (sent, res)
+    # after the click: the price counts as seen only for someone who opened the page; the checkout is remembered
+    c = TestClient(app)
+    db.update("businesses", quiet, {"stage": "contacted", "first_visit_at": None, "price_seen_at": None})
+    tok = local.get("second-try-quiet-0123456789")["token"]
+    col = lambda k: db.q1(f"SELECT {k} v FROM businesses WHERE id=?", (quiet,))["v"]
+    assert c.post(f"/b/{tok}/price-seen").json() == {"ok": True} and not col("price_seen_at")
+    page = c.get(f"/b/{tok}").text
+    assert 'id="offer"' in page and 'id="stick"' in page and page.index('id="buy"') < page.index('id="who"') < page.index('id="change"')
+    c.post(f"/b/{tok}/price-seen")
+    assert col("price_seen_at") and not col("checkout_at")
+    small, whole = c.get(f"/m/{tok}?embed=1").text, c.get(f"/m/{tok}").text
+    assert 'class="concept"' not in small and f'/b/{tok}#offer' in whole and 'class="concept"' in whole
+    c.post("/checkout", data={"tier": "website", "ref": tok}, follow_redirects=False)
+    assert col("checkout_at")
+    for i in ids:
+        db.ex("DELETE FROM emails WHERE business_id=?", (i,))
+        db.ex("DELETE FROM businesses WHERE id=?", (i,))
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -2148,4 +2264,6 @@ if __name__ == "__main__":
     print("pictures without full calls 2026-12-15 OK")
     test_instant_copy_2026_12_15()
     print("instant copy 2026-12-15 OK")
+    test_second_tries_2026_12_16()
+    print("second tries 2026-12-16 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)

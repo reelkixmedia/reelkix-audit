@@ -14,7 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 
 TMP = tempfile.mkdtemp(prefix="creator_words_")
-os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
+os.environ.update({"DATA_DIR": TMP, "EMAIL_DOMAIN_CHECK": "false", "HOLD_RISKY_ADDRESSES": "false", "YOUTUBE_API_KEY": "fake", "ANTHROPIC_API_KEY": "",
                    "STRIPE_SECRET_KEY": "", "SMTP_HOST": "", "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver",
                    "WORDING_GATE": "false", "PREMIUM_ENABLED": "true", "CORRECTED_WORDING": "true"})
 os.environ.pop("DATABASE_URL", None)

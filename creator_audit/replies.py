@@ -42,9 +42,22 @@ AUTO_SUBJECT = re.compile(r"\b(out of (the )?office|automatic reply|auto(matic)?
                           r"vacation|on leave|delivery status|undeliver|returned mail|mail delivery)\b", re.I)
 
 
+BARE_NO = re.compile(r"^\W*(no|nope|nah)\W*$", re.I)
+_SIGNED = re.compile(r"^(sent from|get outlook|--)|^(thanks|thank you|thx|((best|kind|warm) )?regards|best|sincerely)[\s,.!]*$", re.I)
+_A_NAME = re.compile(r"^[-\u2013\u2014 ]*[A-Z][\w.'-]*$")
+
+
+def bare_no(text: str) -> bool:
+    """The whole reply is "No." (and at most a signature): "just reply no and I won't write again"."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    if not lines or "?" in text or not BARE_NO.match(lines[0]):
+        return False
+    return all(_SIGNED.match(x) for x in lines[1:]) or (len(lines) == 2 and bool(_A_NAME.match(lines[1])))
+
+
 def said_no(text: str) -> bool:
     text = text.replace("\u2019", "'")
-    return bool(NO_THANKS.search(text) or ("?" not in text and DECLINE.search(text)))
+    return bool(NO_THANKS.search(text) or bare_no(text) or ("?" not in text and DECLINE.search(text)))
 
 
 def _quoted_token(msg) -> str | None:
@@ -101,7 +114,7 @@ def _text(msg) -> str:
     out = []
     for line in raw.replace("\r", "").split("\n"):
         s = line.strip()
-        if s.startswith(">") or re.match(r"^(On .{5,120} wrote:|-{2,} ?Original Message|From: .+@)", s):
+        if s.startswith(">") or re.match(r"^(On .{5,120} wrote:|-{2,} ?Original Message|_{5,}$|From: .+@)", s):
             break
         out.append(line.rstrip())
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()[:1500]
@@ -237,7 +250,9 @@ def handle(msg) -> str:
         adspec.add_request(b, "reply", text or "(empty reply)", from_email=sender,
                            msg_id=str(msg.get("Message-ID", ""))[:300] or None)
         return "change"
-    if said_no(text):
+    # "No" to "Anything you'd change on it?" (the note after a visit, or a finished change) may mean they like it as it is
+    unclear = bare_no(text) and (b["first_visit_at"] or db.q1("SELECT 1 FROM change_requests WHERE business_id=?", (b["id"],)))
+    if said_no(text) and not unclear:
         local.optout(b, "replied no thanks")
         if sender and not emailer.is_dnc(sender):  # a colleague answered from another address: that one too
             db.ex("INSERT OR IGNORE INTO dnc (email, channel_id, reason, created_at) VALUES (?,?,?,?)",
