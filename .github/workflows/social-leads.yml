@@ -1,0 +1,33 @@
+name: social-leads
+# Businesses with a public Facebook page, for the messages Nikko sends by hand (creator_audit/social.py). Counts only in the log.
+on:
+  schedule:
+    - cron: "10 6 4 * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "fill | categories (counts only)"
+        default: "fill"
+      per_lane:
+        description: "How many new businesses per kind"
+        default: "150"
+concurrency:
+  group: social-leads
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt "duckdb>=1.4"
+      - if: github.event.inputs.mode == 'categories'
+        run: python scripts/social_categories.py
+      - if: github.event.inputs.mode != 'categories'
+        run: PYTHONPATH=. python scripts/fill_social_leads.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PER_LANE: ${{ github.event.inputs.per_lane || '150' }}
