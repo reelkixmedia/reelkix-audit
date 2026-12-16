@@ -30,7 +30,7 @@ con = duckdb.connect("pool.db")
 try:
     con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'")
     con.execute(f"""CREATE TABLE p AS SELECT id, names.primary nm, lower(trim(emails[1])) email, websites[1] site,
-        list_filter(socials, x -> x ILIKE '%facebook.com/%')[1] fb, addresses[1].locality town,
+        [x for x in socials if x ILIKE '%facebook.com/%'][1] fb, addresses[1].locality town,
         right(addresses[1].region, 2) st, taxonomy.primary tx
         FROM read_parquet('{path}') WHERE bbox.xmin BETWEEN -170 AND -66 AND bbox.ymin BETWEEN 18 AND 72
         AND addresses[1].country = 'US' AND operating_status = 'open' AND confidence >= 0.9 AND brand.names.primary IS NULL
