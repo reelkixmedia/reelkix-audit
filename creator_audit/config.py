@@ -232,6 +232,14 @@ else:
     LOCAL_CITIES = [x.strip() for x in _cities.split(",") if x.strip()]
 # 25 searches x ~19 businesses = ~475 looked at a day (was 15). Text Search is the Enterprise SKU: ~1,000 free a month.
 LOCAL_SEARCHES_PER_DAY = _i("LOCAL_SEARCHES_PER_DAY", 25)  # scan budget; self-serve lookups share the monthly cap below
+# 2026-12-15: owners with no website from open data (leadpool.py). Up to POOL_SEARCHES of the searches above go to them
+# (a category search finds ~0.2 reachable owners with no website). Small start: their addresses may be old.
+POOL_SEARCHES = _i("POOL_SEARCHES", 20)
+POOL_PILOT_DAILY = _i("POOL_PILOT_DAILY", 10)
+POOL_PILOT_SIZE = _i("POOL_PILOT_SIZE", 60)
+POOL_DAILY = _i("POOL_DAILY", 25)
+POOL_MAX_BOUNCE = _f("POOL_MAX_BOUNCE", 0.05)
+POOL_KEEP_DAYS = _i("POOL_KEEP_DAYS", 60)
 # Hard monthly caps per Places SKU (Google's free allowance is ~1,000/month each for Text Search and Place
 # Details Enterprise). Calls past the cap are refused, so the bill stays $0.
 PLACES_MONTHLY_CAP_SEARCH = _i("PLACES_MONTHLY_CAP_SEARCH", 900)

@@ -22,7 +22,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, contactfind, copywriter, db, emailer, places, sitecheck
+from . import config, contactfind, copywriter, db, emailer, leadpool, places, sitecheck
 
 log = logging.getLogger("local")
 
@@ -423,7 +423,14 @@ def daily_scan(max_searches: int | None = None) -> dict:
     stats = {"searches": 0, "found": 0, "no_website": 0, "kept": 0, "sites_read": 0, "redesigns": 0, "emails_found": 0}
     if budget <= 0 or not pairs:
         return stats
-    start = db.q1("SELECT COUNT(*) n FROM local_scan_log")["n"]
+    # 2026-12-15: owners with no website from open data first (leadpool.py); the category searches get the rest
+    pooled = db.q1("SELECT COUNT(*) n FROM local_scan_log WHERE query='pool' AND created_at>=?",
+                   (db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0)),))["n"]
+    pool = leadpool.lookups(min(budget, config.POOL_SEARCHES - pooled))
+    if pool:
+        stats["pool"] = pool
+        budget -= sum(pool.values())
+    start = db.q1("SELECT COUNT(*) n FROM local_scan_log WHERE query IS NULL OR query<>'pool'")["n"]
     t_start = time.monotonic()
     for i in range(budget):
         category, city = pairs[(start + i) % len(pairs)]
@@ -1540,12 +1547,17 @@ def send_emails(weekdays_only: bool = False) -> dict:
     fu = db.q("SELECT COUNT(*) n FROM emails WHERE business_id IS NOT NULL AND kind='outreach_followup' "
               "AND status IN ('sent','pending') AND created_at>=?", (start,))
     follow_left = config.LOCAL_FOLLOWUP_DAILY - (fu[0]["n"] if fu else 0)
+    # small start for addresses from open data; 0 when too many bounced
+    pool_left = leadpool.left_today() if any(_col(b, "contact_source") == leadpool.SOURCE for b in first) else 0
     queue = [(b, "visitor") for b in visitors] + [(b, "first") for b in first] + [(b, "follow") for b in follow]
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:
             break
         if is_follow and follow_left - res["followups"] <= 0:
+            continue
+        pooled = kind == "first" and _col(b, "contact_source") == leadpool.SOURCE
+        if pooled and pool_left <= 0:
             continue
         done = res["sent"] + res["followups"] + res["visitor"]
         if config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS:
@@ -1639,6 +1651,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
             # the last email names the take-down day: keep that day (an email no longer pushes it back)
             _mark_contacted(b, "email", extend=not (is_follow and b["emails_sent"] >= config.LOCAL_MAX_FOLLOWUPS))
             res["followups" if is_follow else "sent"] += 1
+            pool_left -= pooled
         room -= 1
     return res
 

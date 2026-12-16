@@ -1,0 +1,27 @@
+name: lead-pool
+# Once a month: a fresh sample of owners with no website from open data (creator_audit/leadpool.py). Counts only in the log.
+on:
+  schedule:
+    - cron: "40 5 3 * *"
+  workflow_dispatch:
+    inputs:
+      per_trade:
+        description: "How many per trade"
+        default: "40"
+concurrency:
+  group: lead-pool
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt "duckdb>=1.4"
+      - run: PYTHONPATH=. python scripts/fill_lead_pool.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PER_TRADE: ${{ github.event.inputs.per_trade }}

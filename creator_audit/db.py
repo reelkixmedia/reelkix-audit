@@ -291,6 +291,20 @@ CREATE TABLE IF NOT EXISTS no_contact (
     checked_at TEXT NOT NULL
 );
 
+-- Owners with no website from open data, waiting for a look on Google (leadpool.py); details wiped once used
+CREATE TABLE IF NOT EXISTS lead_pool (
+    id INTEGER PRIMARY KEY,
+    ref TEXT UNIQUE NOT NULL,              -- the open data's own id, kept so nobody is looked up twice
+    name TEXT,
+    phone TEXT,
+    email TEXT,
+    category TEXT,
+    city TEXT,
+    status TEXT NOT NULL DEFAULT 'new',    -- new | kept | has_website | social_page_only | not_on_google | closed | ...
+    created_at TEXT NOT NULL,
+    used_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS deletion_requests (
     id INTEGER PRIMARY KEY,
     email TEXT,

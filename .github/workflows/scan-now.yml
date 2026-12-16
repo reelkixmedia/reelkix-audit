@@ -8,6 +8,9 @@ on:
         description: "How many Google searches to run (each checks ~20 businesses)"
         required: true
         default: "5"
+      daily_max:
+        description: "Searches allowed today in all (normally 25; raise it for a trial after today's scan)"
+        default: "25"
 concurrency:
   group: audit-cron
   cancel-in-progress: false
@@ -33,6 +36,9 @@ jobs:
           GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}  # free web search used to find a business's public email
           LOCAL_CITIES: US
+          LOCAL_SEARCHES_PER_DAY: ${{ github.event.inputs.daily_max }}
+          LOCAL_MIN_REVIEWS: "3"   # same as cron.yml
+          LOCAL_MIN_RATING: "2.5"
       - name: Latest redesign previews (public repo, so no names, sites, preview links or emails in this log; open them from /admin/local)
         run: >
           python -c "from creator_audit import db; db.init();

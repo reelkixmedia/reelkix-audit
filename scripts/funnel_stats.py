@@ -106,6 +106,9 @@ for k, t in sorted(tiers.items()):
     print(f"  tier={k} (0 no website, 1 broken, 2 modern) | n={t['n']} | scanned_over_{local.LISTING_FRESH_DAYS}_days_ago="
           f"{t['old']} | webmail={t['webmail']}")
 print(f"  full Google calls left this month: {local.details_left()} (emails use them above {config.DETAILS_VISIT_RESERVE})")
+show("Owners with no website from open data, by what the Google look found", "SELECT status, COUNT(*) n FROM lead_pool "
+     "GROUP BY 1 ORDER BY n DESC")
+print(f"  emailed, bounced: {local.leadpool.health()} | first emails a day to them now: {local.leadpool.daily_cap()}")
 show("No-website businesses found, by stage and age", "SELECT stage, contact_email IS NOT NULL has_email, "
      "created_at<? scanned_long_ago, COUNT(*) n FROM businesses WHERE kind='no_website' GROUP BY 1,2,3 ORDER BY n DESC", (old,))
 show("Scans by day, last 10 days", "SELECT substr(created_at,1,10) d, COUNT(*) searches, SUM(found) found, "

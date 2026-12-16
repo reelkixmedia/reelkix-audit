@@ -1985,6 +1985,47 @@ def test_true_texts_2026_12_15():
     print("true texts 2026-12-15 OK")
 
 
+def test_lead_pool_2026_12_15():
+    """Owners with no website from open data: kept only when Google shows the same phone and no website; small start."""
+    from unittest import mock
+    from creator_audit import leadpool, places
+    db.init()
+    db.ex("DELETE FROM lead_pool")
+    base = {"trade": "handyman", "city": "Tampa FL"}
+    rows = [dict(base, ref=f"pool{i}", name=f"Pool Crew {i}", phone=f"+1813666010{i}", email=f"poolcrew{i}@gmail.com")
+            for i in range(6)]
+    assert leadpool.add(rows + [dict(rows[0], ref="x", email="crew@theirsite.com"), dict(rows[0], ref="y", phone="1")]) == 6
+    assert leadpool.add(rows) == 0
+
+    def listing(i, **kw):
+        d = places.FakePlaces()._make(f"ChIJpool{i}", "nail salon", "Tampa FL")
+        return dict(d, name=f"Pool Crew {i}", phone=f"(813) 666-010{i}", website=None, rating=4.5, reviews=12) | kw
+
+    def search(self, query, page_size=20):
+        i = int(query.split()[2])
+        return [listing(0), listing(1, website="https://poolcrew.com"), listing(2, website="https://www.facebook.com/crew"),
+                listing(3, phone="(813) 555-0000"), listing(4, status="CLOSED_PERMANENTLY"), listing(5)][i:i + 1]
+    with mock.patch.object(places.FakePlaces, "text_search", search), mock.patch.object(config, "POOL_SEARCHES", 20):
+        got = leadpool.lookups(20)
+    assert got == {"kept": 2, "has_website": 1, "social_page_only": 1, "not_on_google": 1, "closed": 1}, got
+    assert db.q1("SELECT COUNT(*) n FROM lead_pool WHERE email IS NOT NULL OR phone IS NOT NULL OR name IS NOT NULL")["n"] == 0
+    kept = db.q("SELECT * FROM businesses WHERE contact_source=?", (leadpool.SOURCE,))
+    assert len(kept) == 2 and all(b["kind"] == "no_website" and b["stage"] == "approved" and local._tier(b) == 0 for b in kept)
+    assert leadpool.add([dict(rows[0], ref="again")]) == 0  # we already hold that address
+
+    # the sends: at most today's share, and none once too many bounced
+    db.ex("UPDATE businesses SET stage='skipped' WHERE contact_source<>? OR contact_source IS NULL", (leadpool.SOURCE,))
+    with mock.patch.object(config, "POOL_PILOT_DAILY", 1), mock.patch.object(config, "PITCH_PAUSE_S", (0, 0)), \
+            mock.patch.object(config, "LOCAL_SEND_HOURS", (0, 24)), mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 9999), \
+            mock.patch.object(places.FakePlaces, "details", lambda self, pid, live=False: listing(int(pid[-1]), place_id=pid)):
+        assert local.send_emails()["sent"] == 1 and local.send_emails()["sent"] == 0
+    assert leadpool.health() == (1, 0) and leadpool.daily_cap() == config.POOL_PILOT_DAILY
+    with mock.patch.object(leadpool, "health", lambda: (30, 3)):
+        assert leadpool.daily_cap() == 0 and leadpool.lookups(5) == {}
+    with mock.patch.object(leadpool, "health", lambda: (60, 3)):
+        assert leadpool.daily_cap() == config.POOL_DAILY
+
+
 if __name__ == "__main__":
     test_wording_check()
     test_public_logs_hide_prospects()
@@ -2014,4 +2055,6 @@ if __name__ == "__main__":
     test_dead_domains_2026_12_15()
     print("dead domains 2026-12-15 OK")
     test_true_texts_2026_12_15()
+    test_lead_pool_2026_12_15()
+    print("lead pool 2026-12-15 OK")
     print("LOCAL PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
