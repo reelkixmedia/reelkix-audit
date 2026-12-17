@@ -321,6 +321,7 @@ HOLD_RISKY_ADDRESSES = _b("HOLD_RISKY_ADDRESSES", True)
 # that very high frequencies are not, so it starts low: this many a day on each of Facebook, Instagram and TikTok.
 SOCIAL_DAILY = _i("SOCIAL_DAILY", 10)
 SOCIAL_SITES_PER_DAY = _i("SOCIAL_SITES_PER_DAY", 10)  # finished sites made from /admin/messages (one Google search each)
+SOCIAL_SITES_READY = _i("SOCIAL_SITES_READY", 10)  # website owners kept waiting with their site finished (social.prepare)
 SOCIAL_KEEP_DAYS = _i("SOCIAL_KEEP_DAYS", 90)
 # 2026-12-15 (Nikko: "Yes, add it"): cold emails skip addresses whose domain can't receive mail (mailcheck.py)
 EMAIL_DOMAIN_CHECK = _b("EMAIL_DOMAIN_CHECK", True)

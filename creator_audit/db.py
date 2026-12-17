@@ -657,6 +657,7 @@ MIGRATIONS = [
     "ALTER TABLE lead_pool ADD COLUMN business_id INTEGER",  # kept rows hold on to the phone for this preview's Call button
     # 2026-12-11 spec product ads
     "ALTER TABLE emails ADD COLUMN ad_brand_id INTEGER",
+    "ALTER TABLE social_leads ADD COLUMN site_checked TEXT",  # looked up on Google: no site could be made
     "ALTER TABLE social_leads ADD COLUMN business_id INTEGER",  # the finished site a hand-sent message links to (2026-12-16)
     "ALTER TABLE shot_files ADD COLUMN ad_brand_id INTEGER",  # the ad's video, poster and email GIF
 ]

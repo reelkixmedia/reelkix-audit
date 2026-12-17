@@ -44,14 +44,19 @@ assert c.get("/admin/messages").status_code == 401
 assert c.post("/admin/messages/1/sent", data={"via": "facebook"}).status_code == 401
 c.auth = ("admin", "pw")
 h = c.get("/admin/messages").text
-assert "Biz 0 &lt;b&gt;" in h and "<b>\"" not in h and "https://m.me/1000000" in h and "https://ig.me/m/biz0" in h and "tiktok.com/@biz0" in h
+assert "Biz 0 &lt;b&gt;" in h and "<b>\"" not in h and "https://m.me/1000000" in h and "https://ig.me/m/biz0" in h
+plan = social.plan("", {"facebook": 0, "instagram": 0, "tiktok": 0})
+assert len({x["r"]["id"] for x in plan}) == len(plan) and h.count('class="card lead"') == len(plan), "each business once, one app picked"
+assert all(x["app"]["key"] in ("facebook", "instagram") for x in plan) and plan[0]["app"]["key"] == "facebook"
+assert [x["r"]["instagram"] for x in social.plan("", {"facebook": 2, "instagram": 0, "tiktok": 0})] == ["biz0"], "Facebook used up: only who has Instagram"
+assert social.plan("", {"facebook": 2, "instagram": 2, "tiktok": 0}) == []
 assert c.get("/admin/messages?lane=zzz").status_code == 200
 first = social.queue("rental")[0]["r"]["id"]
 assert c.post(f"/admin/messages/{first}/sent", data={"via": "email", "body": "x"}).status_code == 400
 for lid in [x["r"]["id"] for x in social.queue("rental")][:2]:
     assert c.post(f"/admin/messages/{lid}/sent", data={"via": "facebook", "body": "Hi", "lane": "rental"}, follow_redirects=False).status_code == 303
 assert social.sent_today() == {"facebook": 2, "instagram": 0, "tiktok": 0}
-assert "Facebook: done for today" in c.get("/admin/messages").text, "the daily limit closes the button"
+assert "https://m.me/" not in c.get("/admin/messages").text.replace("data-chat=\"https://m.me/1000000\" data-fills=\"1\">Use", ""), "the daily limit closes Facebook"
 assert "Open chat" in c.get("/admin/messages?tab=sent").text
 assert c.post(f"/admin/messages/{first}/mark", data={"status": "said_no", "tab": "sent"}, follow_redirects=False).status_code == 303
 r = db.q1("SELECT * FROM social_leads WHERE id=?", (first,))
@@ -147,6 +152,23 @@ social.mark(ids[0], "said_no")
 assert db.q1("SELECT stage FROM businesses WHERE id=?", (bid,))["stage"] == "optout" and local._is_dnc_place(b["place_id"])
 with mock.patch.object(config, "SOCIAL_SITES_PER_DAY", 0):
     assert "limit" in make([fit], ids[2])
+# ahead of time, every hour: sites made, unclear ones keep the short message, ones with a website are dropped
+db.ex("UPDATE social_leads SET status='skipped' WHERE lane='website'")
+assert social.add([mk(110 + i, "website", name=f"Prep {i}", website=None, city="Springfield, MO") for i in range(5)]) == 5
+
+
+class Prep:
+    def text_search(self, q, page_size=5):
+        i = int(q.split()[1])
+        return [] if i == 1 else [{**fit, "name": f"Prep {i}", "place_id": f"ChIJprep{i}", "website": "https://x.example" if i == 2 else None}]
+
+
+with mock.patch.object(places, "client", return_value=Prep()), mock.patch.object(config, "SOCIAL_SITES_READY", 2):
+    assert social.prepare() == {"made": 2, "no_match": 1, "skipped": 1} and social.prepare() == {"made": 0, "no_match": 0, "skipped": 0}
+with mock.patch.object(places, "client", return_value=None):
+    assert social.prepare() == {"made": 0, "no_match": 0, "skipped": 0}, "no Google: nothing is lost"
+w = social.queue("website", 10, "facebook")
+assert [x["r"]["name"] for x in w] == ["Prep 0", "Prep 3", "Prep 1", "Prep 4"] and "/b/" in w[0]["text"] and "/b/" not in w[2]["text"], "ready sites first"
 assert c.post("/admin/messages/1/site").status_code in (200, 303) and TestClient(app.app).post("/admin/messages/1/site").status_code == 401
 config.WORDING_GATE, social.wording_lock.hold = True, lambda lane: "1 sentence not checked"
 assert "waiting for their wording check" in c.get("/admin/messages").text and "m.me" not in c.get("/admin/messages").text

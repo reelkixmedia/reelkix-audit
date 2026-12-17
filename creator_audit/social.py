@@ -162,6 +162,37 @@ def _same(r, d: dict) -> bool:
         (town, state) == ((pa.get("city") or "").strip().lower(), (pa.get("state") or "").strip().lower())
 
 
+class Later(ValueError):
+    """Nothing wrong with this business: try again another time."""
+
+
+class Skip(ValueError):
+    """This business shouldn't get a website message at all."""
+
+
+def prepare() -> dict:
+    """Hourly (tasks.py): keep SOCIAL_SITES_READY website owners waiting with their finished site, so he never waits for
+    one on his phone. Uses Google only as fast as he sends."""
+    stats = {"made": 0, "no_match": 0, "skipped": 0}
+    ready = db.q1("SELECT COUNT(*) n FROM social_leads s JOIN businesses b ON b.id=s.business_id WHERE s.status='new' AND "
+                  "s.lane='website' AND b.stage NOT IN ('expired','optout') AND b.expires_at>?", (db.iso(),))["n"]
+    for r in db.q("SELECT id FROM social_leads WHERE status='new' AND lane='website' AND business_id IS NULL AND site_checked IS NULL "
+                  "ORDER BY id LIMIT ?", (config.SOCIAL_SITES_PER_DAY,)):
+        if ready + stats["made"] >= config.SOCIAL_SITES_READY:
+            break
+        try:
+            make_site(r["id"])
+            stats["made"] += 1
+        except Later:
+            break
+        except Skip:
+            db.ex("UPDATE social_leads SET status='skipped', site_checked=? WHERE id=?", (db.iso(), r["id"]))
+            stats["skipped"] += 1
+        except ValueError:
+            stats["no_match"] += 1
+    return stats
+
+
 def make_site(lid: int) -> int:
     """Their finished site for the message: found on Google by name and town, only when exactly one listing fits, it is
     open and shows no website. Returns the business id; ValueError = the reason, in words for Nikko."""
@@ -172,36 +203,37 @@ def make_site(lid: int) -> int:
     if site_for(r):
         return r["business_id"]
     if blocked(r["email"], r["website"], r["facebook"]):
-        raise ValueError("They asked us to stop. Skip this one.")
+        raise Skip("They asked us to stop. Skip this one.")
     if r["email"] and db.q1("SELECT 1 FROM emails WHERE lower(to_email)=?", (r["email"],)):
-        raise ValueError("They already had our emails. Skip this one.")
+        raise Skip("They already had our emails. Skip this one.")
     start = db.iso(db.now().replace(hour=0, minute=0, second=0, microsecond=0))
     if db.q1("SELECT COUNT(*) n FROM lookups WHERE ip='social' AND created_at>=?", (start,))["n"] >= config.SOCIAL_SITES_PER_DAY:
-        raise ValueError("That's today's limit for new sites. Try again tomorrow.")
+        raise Later("That's today's limit for new sites. Try again tomorrow.")
     pc = places.client()
     if not pc:
-        raise ValueError("Google isn't connected here.")
+        raise Later("Google isn't connected here.")
     try:
         found = pc.text_search(f"{short_name(r['name'])} {r['city']}", page_size=5)
         db.insert("lookups", {"ip": "social", "query": f"social:{lid}", "result": str(len(found)), "created_at": db.iso()})
         fits = [d for d in found if _same(r, d)]
+        db.ex("UPDATE social_leads SET site_checked=? WHERE id=?", (db.iso(), lid))
         if len(fits) != 1:
             raise ValueError("Google doesn't show one clear match, so no site was made. Send the short message or skip.")
         d = fits[0]
         if d.get("status") != "OPERATIONAL":
-            raise ValueError("Google says they're closed. Skip this one.")
+            raise Skip("Google says they're closed. Skip this one.")
         if d.get("website"):
-            raise ValueError("Google already shows a website for them. Skip this one.")
+            raise Skip("Google already shows a website for them. Skip this one.")
         if d.get("rating") is not None and d["rating"] < config.LOCAL_MIN_RATING:
-            raise ValueError("Their Google rating is under our limit. Skip this one.")
+            raise Skip("Their Google rating is under our limit. Skip this one.")
         if local._is_dnc_place(d["place_id"]):
-            raise ValueError("They asked us to stop. Skip this one.")
+            raise Skip("They asked us to stop. Skip this one.")
         b = db.q1("SELECT * FROM businesses WHERE place_id=?", (d["place_id"],))
         # a business the email side already holds (an address, a redesign, held wording) stays with the email side
         if b and (b["emails_sent"] or b["paid_at"] or b["first_visit_at"] or b["stage"] == "optout" or b["contact_email"]
                   or b["kind"] != "no_website" or b["hold_reason"]
                   or db.q1("SELECT 1 FROM social_leads WHERE business_id=? AND id<>?", (b["id"], lid))):
-            raise ValueError("We already have this business on another list. Skip this one.")
+            raise Skip("We already have this business on another list. Skip this one.")
         if b:
             db.update("businesses", b["id"], {"stage": "built", "source": "social", "updated_at": db.iso(), "expires_at":
                                               db.iso(db.now() + timedelta(days=config.MOCK_EXPIRY_DAYS))})
@@ -212,7 +244,7 @@ def make_site(lid: int) -> int:
             bid = local.build_business(d, (d.get("type_label") or d.get("type") or "business").lower(), city, auto_send=False)
             db.update("businesses", bid, {"source": "social"})
     except (places.PlacesError, requests.RequestException):
-        raise ValueError("Google didn't answer, or this month's free lookups are used up. Try again later.") from None
+        raise Later("Google didn't answer, or this month's free lookups are used up. Try again later.") from None
     if db.q1("SELECT hold_reason FROM businesses WHERE id=?", (bid,))["hold_reason"]:
         raise ValueError("The site didn't pass our wording check, so it isn't offered. Send the short message or skip.")
     db.ex("UPDATE social_leads SET business_id=? WHERE id=?", (bid, lid))
@@ -263,15 +295,35 @@ def sent_today() -> dict:
     return {k: got.get(k, 0) for k in PLATFORMS}
 
 
-def queue(lane: str = "", limit: int = 10) -> list[dict]:
+def plan(lane: str, today: dict) -> list[dict]:
+    """Today's list for his phone (2026-12-16: "has to work on my phone ... click multiple times through multiple platforms
+    to one business is not going to work"): each business once, with ONE app already picked. Facebook first, because it fills
+    in the message; once today's Facebook messages are used up, the ones with Instagram. TikTok is never picked: it has no
+    link to a chat. A few spares, for the ones he skips."""
+    out, seen = [], set()
+    for app in ("facebook", "instagram"):
+        left = config.SOCIAL_DAILY - today[app]
+        for x in queue(lane, left + 4, app) if left > 0 else []:
+            if x["r"]["id"] not in seen:
+                seen.add(x["r"]["id"])
+                out.append({**x, "app": next(l for l in x["links"] if l["key"] == app)})
+    return out
+
+
+def queue(lane: str = "", limit: int = 10, app: str = "") -> list[dict]:
     """The next ones to write to. "" = the kinds take turns. Opt-outs are checked again here, not only when added."""
     lanes = [lane] if lane in LANES else list(LANES)
+    # Facebook: the ones without Instagram first, so the others are left for Instagram
+    only, first = (("AND instagram IS NOT NULL ", "id") if app == "instagram" else
+                   ("", "CASE WHEN instagram IS NULL THEN 0 ELSE 1 END" if app else "CASE WHEN instagram IS NOT NULL OR tiktok IS NOT NULL THEN 0 ELSE 1 END"))
     per = []
     for l in lanes:
         rows = []
-        # the ones with Instagram or TikTok too come first: more than one way to reach them
-        for r in db.q("SELECT * FROM social_leads WHERE status='new' AND lane=? ORDER BY CASE WHEN instagram IS NOT NULL OR "
-                      "tiktok IS NOT NULL THEN 0 ELSE 1 END, id LIMIT ?", (l, limit * 2)):
+        # website owners whose site is ready come first, then the ones Google has no clear match for (short message)
+        for r in db.q(f"SELECT * FROM social_leads WHERE status='new' AND lane=? {only}ORDER BY CASE WHEN business_id IS NOT NULL "
+                      f"THEN 0 WHEN site_checked IS NOT NULL THEN 1 ELSE 2 END, {first}, id LIMIT ?", (l, limit * 2)):
+            if len(rows) >= (limit if len(lanes) == 1 else limit // 2 + 1):
+                break
             if blocked(r["email"], r["website"], r["facebook"]):
                 db.ex("UPDATE social_leads SET status='blocked' WHERE id=?", (r["id"],))
                 continue

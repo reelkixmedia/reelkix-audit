@@ -10,7 +10,7 @@ from datetime import timedelta
 from markupsafe import escape
 
 from . import (adspec, assistant, clips, config, db, domains, emailer, emailshots, local, outreach, pipeline, replies,
-               resend_events, video, youtube, sitepub)
+               resend_events, video, youtube, sitepub, social)
 
 log = logging.getLogger("scheduler")
 
@@ -172,6 +172,7 @@ TASKS = [
     ("domains_pending", timedelta(minutes=15), None, None, domains.finish_pending),  # bought .coms still registering
     ("site_year_alerts", timedelta(days=1), 9, None, sitepub.year_alerts),  # a paid year ends in 30 days
     ("site_pro_due", timedelta(days=1), 9, None, sitepub.pro_due_alerts),  # done-for-you: due next business day
+    ("social_sites", timedelta(hours=1), None, None, social.prepare),  # finished sites for the messages he sends by hand
     ("clip_send", timedelta(minutes=15), None, None, clips.send_due),  # approved clip pitches + their follow-ups
     ("wording_watch", timedelta(hours=6), None, None, emailer.wording_watch),  # texts nobody fact-checked yet -> alert
     ("duplicate_watch", timedelta(hours=1), None, None, emailer.duplicate_watch),  # same email twice -> alert

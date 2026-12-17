@@ -15,14 +15,23 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
 .row form{margin:0}
 .row .btn{letter-spacing:.06em}
-.done{border:1px solid var(--accent-line);border-radius:6px;padding:14px;margin-top:14px;background:var(--panel-2)}
-.done p{margin:0 0 4px;color:var(--white)}
-#list{scroll-margin-top:70px}
-/* on a phone the question waits at the bottom of the screen, so coming back from the app takes one tap */
-@media (max-width:600px){.row .btn.open{width:100%}.card{padding:18px 16px}
-.done{position:fixed;left:0;right:0;bottom:0;z-index:60;margin:0;border-radius:12px 12px 0 0;border-width:1px 0 0;box-shadow:0 -12px 30px rgba(0,0,0,.55);
-  padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
-.done .btn{flex:1;min-height:52px}}
+.lead[hidden]{display:none}
+.lead h3{font-size:22px;margin:0 0 4px}
+.lead textarea{min-height:120px}
+.more{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:12px;font-size:15px}
+.more a,.more button{padding:8px 0;min-height:44px;background:none;border:0;color:var(--amber);text-decoration:underline;font:inherit;cursor:pointer;display:inline-flex;align-items:center}
+.make{margin:0 0 12px}
+#last{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:6px;padding:8px 14px;margin:12px 0;font-size:15px}
+#last .btn{flex:none;white-space:nowrap}
+#last[hidden]{display:none}
+#bar{display:flex;gap:10px;margin:16px 0}
+#bar[hidden],#bar [hidden]{display:none}
+#bar .btn{min-height:56px}
+#bar .go{flex:1;font-size:16px}
+/* a phone: the one button always sits under the thumb */
+@media (max-width:700px){h1,.how{display:none}.tabs{flex-wrap:nowrap;overflow-x:auto;margin-top:0}.tabs a{flex:none}.card{padding:16px}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:60;margin:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));background:var(--ground);border-top:1px solid var(--line)}
+main{padding-bottom:110px}}
 </style>{% endblock %}
 {% block body %}
 <h1>Messages</h1>
@@ -46,72 +55,110 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 {% else %}<p>No messages sent yet.</p>{% endfor %}
 
 {% else %}
-<p class="today">Sent today: {% for k, label in platforms.items() %}{{ label }} <b>{{ today[k] }}</b> of {{ cfg.SOCIAL_DAILY }}{{ ' · ' if not loop.last }}{% endfor %}</p>
 {% if held %}<div class="err">The messages are waiting for their wording check, so none are shown yet.</div>
 {% else %}
-<p class="muted howside" hidden>The chat opens next to this page and stays there. Press send in it, then press "Sent, next one" here: the next chat opens by itself.</p>
-<p class="muted hownew">Press a button. The chat opens in a new tab with the message copied. Paste it if the box is empty, press send there, then come back and press "Yes, next one".</p>
-<div id="list"></div>
+<p class="today"><b id="n">{{ today.values()|sum }}</b> sent today</p>
+<div id="last" hidden><span>Counted as sent: <b></b></span><button type="button" class="btn small ghost">Not sent</button></div>
 {% for x in items %}
-<div class="card lead" id="l{{ x.r.id }}">
+<div class="card lead" id="l{{ x.r.id }}" data-id="{{ x.r.id }}" data-app="{{ x.app.key }}" data-label="{{ x.app.label }}" data-chat="{{ x.app.chat }}" data-fills="{{ '1' if x.app.fills }}" {% if not loop.first %}hidden{% endif %}>
   <h3>{{ x.r.name }}</h3>
-  <p class="meta">{{ lanes[x.r.lane] }}{% if x.r.city %} · {{ x.r.city }}{% endif %}<br>
-    {% for l in x.links %}<a target="_blank" rel="noopener" href="{{ l.page }}">See {{ l.label }}</a>{% endfor %}{% if x.r.website %}<a target="_blank" rel="noopener noreferrer" href="{{ x.r.website }}">Website</a>{% endif %}</p>
-  {% if x.r.lane == 'website' %}{% if x.site %}<p><a class="btn small ghost" target="_blank" rel="noopener" href="{{ x.site }}">See the site you made</a></p>
-  <p class="muted">Check it's the same business as their Facebook page. Opening it from here doesn't count as their visit.</p>
-  {% elif note and at == x.r.id %}<p class="err">{{ note }}</p>
-  {% else %}<form method="post" action="/admin/messages/{{ x.r.id }}/site" class="make"><input type="hidden" name="lane" value="{{ lane }}"><button class="btn small">Make their site first</button> <span class="muted">Then the message links to their finished site.</span></form>{% endif %}{% endif %}
-  <form method="post" action="/admin/messages/{{ x.r.id }}/sent">
-    <input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="via" value="">
-    <textarea name="body" aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
-    <div class="row">{% for l in x.links %}{% if today[l.key] < cfg.SOCIAL_DAILY %}<a class="btn open" target="_blank" rel="noopener" data-via="{{ l.key }}" data-chat="{{ l.chat }}" {% if l.fills %}data-fills="1" {% endif %}href="{{ l.chat }}">Open {{ l.label }}</a>{% else %}<span class="muted">{{ l.label }}: done for today</span>{% endif %}{% endfor %}</div>
-    <div class="done" hidden aria-live="polite"><p>Did you send it on <span class="on"></span>?</p><p class="muted copied"></p>
-      <div class="row"><button class="btn small yes">Yes, next one</button><button type="button" class="btn small ghost notsent">Not yet</button></div></div>
-  </form>
-  <div class="row"><form method="post" action="/admin/messages/{{ x.r.id }}/mark"><input type="hidden" name="lane" value="{{ lane }}"><input type="hidden" name="status" value="skipped"><button class="btn small ghost skip">Skip</button></form></div>
+  <p class="meta">{{ lanes[x.r.lane] }}{% if x.r.city %} · {{ x.r.city }}{% endif %}</p>
+  {% if note and at == x.r.id %}<p class="err">{{ note }}</p>
+  {% elif x.r.lane == 'website' and not x.site and not x.r.site_checked %}<form method="post" action="/admin/messages/{{ x.r.id }}/site" class="make"><input type="hidden" name="lane" value="{{ lane }}"><button class="btn small ghost">Make their site first</button></form>{% endif %}
+  <textarea aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
+  <div class="more"><a target="_blank" rel="noopener" href="{{ x.app.page }}">Their {{ x.app.label }}</a>{% if x.site %}<a target="_blank" rel="noopener" href="{{ x.site }}">The site you made</a>{% elif x.r.website %}<a target="_blank" rel="noopener noreferrer" href="{{ x.r.website }}">Their website</a>{% endif %}
+  {% for l in x.links if l.key != x.app.key and l.key != 'tiktok' %}<button type="button" class="other" data-app="{{ l.key }}" data-label="{{ l.label }}" data-chat="{{ l.chat }}" data-fills="{{ '1' if l.fills }}">Use {{ l.label }} instead</button>{% endfor %}</div>
 </div>
-{% else %}<p>Nothing waiting here right now.</p>{% endfor %}
+{% endfor %}
+<div class="card" id="end" hidden><h3>All done here</h3><p class="today">{{ cfg.SOCIAL_DAILY }} a day on each app is the limit, so your accounts stay safe. More tomorrow.</p></div>
+<div id="bar" hidden><a class="btn go" rel="noopener" href="#"></a><button type="button" class="btn yes" hidden>Sent, next one</button><button type="button" class="btn ghost skip">Skip</button></div>
 {% endif %}{% endif %}
 <script>
-// the Chrome helper (chrome_side_window/) is installed: one chat window next to this page, reused for every business
-var side=document.documentElement.dataset.side==='1';
-if(side){document.querySelectorAll('.howside').forEach(function(p){p.hidden=false});document.querySelectorAll('.hownew').forEach(function(p){p.hidden=true})}
-document.querySelectorAll('.lead').forEach(function(card){
-  var box=card.querySelector('textarea'),done=card.querySelector('.done'),note=card.querySelector('.copied');
-  function copy(){
-    function old(){box.focus();box.select();try{return document.execCommand('copy')}catch(e){return false}}
-    function say(ok){note.textContent=ok?'The message is copied. Paste it if the box is empty.':'Copying was blocked. Select the message above and copy it.'}
-    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(box.value).then(function(){say(true)},function(){say(old())});
-    else say(old());
-  }
-  card.querySelectorAll('a.open').forEach(function(a){
-    a.addEventListener('click',function(e){
-      if(a.dataset.fills)a.href=a.dataset.chat+'?text='+encodeURIComponent(box.value);
-      copy();
-      if(side){e.preventDefault();document.dispatchEvent(new CustomEvent('reelkix-open',{detail:a.href}))}
-      card.querySelector('input[name=via]').value=a.dataset.via;
-      card.querySelector('.on').textContent=a.textContent.replace('Open ','');
-      document.querySelectorAll('.done').forEach(function(d){d.hidden=true});
-      done.hidden=false;
-    });
-  });
-  if(side){
-    card.querySelector('.yes').textContent='Sent, next one';
-    card.querySelector('.yes').addEventListener('click',function(){sessionStorage.setItem('next',card.querySelector('input[name=via]').value)});
-    card.querySelector('.skip').addEventListener('click',function(){if(!done.hidden)sessionStorage.setItem('next',card.querySelector('input[name=via]').value)});
-  }
-  var make=card.querySelector('.make');
-  if(make)make.addEventListener('submit',function(){var b=make.querySelector('button');b.disabled=true;b.textContent='Making it…'});
-  card.querySelector('.notsent').addEventListener('click',function(){done.hidden=true});
-});
-// after "Sent, next one": the next business's chat opens in the same window, in the same app when they have it
-var via=sessionStorage.getItem('next');sessionStorage.removeItem('next');
-if(side&&via){
-  var first=document.querySelector('.lead');  // a website owner without a finished site yet waits for "Make their site first"
-  if(first&&!first.querySelector('.make')){
-    var go=first.querySelector('a.open[data-via="'+via+'"]')||first.querySelector('a.open');
-    if(go)go.click();
-  }
+(function(){
+var bar=document.getElementById('bar');if(!bar)return;
+var MAX={{ cfg.SOCIAL_DAILY }},today={{ today|tojson }},go=bar.querySelector('.go'),yes=bar.querySelector('.yes'),skip=bar.querySelector('.skip'),
+  last=document.getElementById('last'),leads=[].slice.call(document.querySelectorAll('.lead')),cur=null,did=false,busy=Promise.resolve();
+// the Chrome helper (chrome_side_window/): on a computer the chat stays open next to this page
+var side=document.documentElement.dataset.side==='1',phone=matchMedia('(pointer:coarse)').matches;
+function read(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}}
+function write(k,v){try{v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+// what he did is kept on the phone until our server has it, so a sleeping server or a lost connection loses nothing
+function post(job){did=true;write('out',read('out',[]).concat([job]));flush()}
+function flush(){busy=busy.then(step)}
+function step(){
+  var q=read('out',[]);if(!q.length)return;
+  var j=q[0],f=new FormData();for(var k in j.data)f.append(k,j.data[k]);
+  return fetch('/admin/messages/'+j.id+'/'+j.act,{method:'POST',body:f,redirect:'manual',credentials:'same-origin'}).then(function(r){
+    if(r.type!=='opaqueredirect'&&r.status!==400&&r.status!==422)throw 0;
+    write('out',read('out',[]).slice(1));return step();
+  }).catch(function(){setTimeout(flush,15000)});
 }
+function show(el){
+  leads.forEach(function(l){l.hidden=l!==el});cur=el;
+  document.getElementById('end').hidden=!!el;bar.hidden=!el;yes.hidden=true;go.hidden=false;
+  if(!el)return;
+  go.textContent=(el.dataset.fills?'Open ':'Copy and open ')+el.dataset.label;
+  if(phone)go.removeAttribute('target');else go.target='_blank';  // a phone opens the app, and this page waits behind it
+}
+function next(){
+  for(var i=0;i<leads.length;i++){var l=leads[i];if(!l.dataset.gone&&(today[l.dataset.app]||0)<MAX)return show(l)}
+  show(null);
+  if(did&&((today.facebook||0)<MAX||(today.instagram||0)<MAX))busy.then(function(){location.reload()});  // today's limit isn't reached: fetch more
+}
+function copy(text){  // done before the app opens: once the page loses the focus, copying is refused
+  var b=document.createElement('textarea'),ok=false;b.value=text;b.readOnly=true;b.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(b);b.select();b.setSelectionRange(0,text.length);
+  try{ok=document.execCommand('copy')}catch(e){}
+  b.remove();
+  if(!ok&&navigator.clipboard)navigator.clipboard.writeText(text).catch(function(){});
+}
+function card(id){return leads.filter(function(l){return l.dataset.id===String(id)})[0]}
+function counted(p){
+  write('open',null);write('last',p);
+  post({id:p.id,act:'sent',data:{via:p.via,body:p.body}});
+  today[p.via]=(today[p.via]||0)+1;document.getElementById('n').textContent=+document.getElementById('n').textContent+1;
+  var c=card(p.id);if(c)c.dataset.gone='1';
+  strip(p);next();
+}
+function strip(p){last.querySelector('b').textContent=p.name;last.hidden=false}
+go.addEventListener('click',function(e){
+  var body=cur.querySelector('textarea').value;
+  go.href=cur.dataset.chat+(cur.dataset.fills?'?text='+encodeURIComponent(body):'');
+  copy(body);
+  write('open',{id:cur.dataset.id,via:cur.dataset.app,body:body,name:cur.querySelector('h3').textContent,t:Date.now()});
+  if(side){e.preventDefault();document.dispatchEvent(new CustomEvent('reelkix-open',{detail:go.href}));go.hidden=true;yes.hidden=false}
+});
+yes.addEventListener('click',function(){var p=read('open',null);if(p){counted(p);if(cur&&!cur.querySelector('.make'))go.click()}});
+skip.addEventListener('click',function(){
+  var was=!yes.hidden;write('open',null);post({id:cur.dataset.id,act:'mark',data:{status:'skipped'}});cur.dataset.gone='1';next();
+  if(side&&was&&cur&&!cur.querySelector('.make'))go.click();
+});
+last.querySelector('button').addEventListener('click',function(){
+  var p=read('last',null);last.hidden=true;if(!p)return;
+  post({id:p.id,act:'mark',data:{status:'new'}});write('last',null);
+  today[p.via]=Math.max(0,(today[p.via]||0)-1);document.getElementById('n').textContent=Math.max(0,+document.getElementById('n').textContent-1);
+  var c=card(p.id);if(c){delete c.dataset.gone;show(c)}
+});
+leads.forEach(function(l){
+  l.querySelectorAll('.other').forEach(function(o){o.addEventListener('click',function(){
+    ['app','label','chat','fills'].forEach(function(k){var v=l.dataset[k];l.dataset[k]=o.dataset[k];o.dataset[k]=v});
+    o.textContent='Use '+o.dataset.label+' instead';show(l);
+  })});
+  var m=l.querySelector('.make');if(m)m.addEventListener('submit',function(){var b=m.querySelector('button');b.disabled=true;b.textContent='Making it…'});
+});
+// back from the app after a few seconds: the message counts as sent and the next business is ready. "Not sent" takes it back.
+function back(){
+  if(side||document.hidden)return;
+  var p=read('open',null);if(!p)return;
+  if(Date.now()-p.t<4000)write('open',null);else counted(p);
+}
+document.addEventListener('visibilitychange',back);window.addEventListener('pageshow',function(e){if(e.persisted)back()});window.addEventListener('online',flush);
+read('out',[]).forEach(function(j){var c=card(j.id);if(c&&(j.act==='sent'||j.data.status==='skipped'))c.dataset.gone='1';if(j.act==='sent')today[j.data.via]=(today[j.data.via]||0)+1});
+flush();
+var at=location.hash.slice(0,2)==='#l'&&card(location.hash.slice(2));
+if(at&&!at.dataset.gone)show(at);else next();
+var was=read('last',null);if(was&&Date.now()-was.t<600000)strip(was);  // still undoable after the page reloaded
+back();
+})();
 </script>
 {% endblock %}

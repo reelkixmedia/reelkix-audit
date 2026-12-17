@@ -17,9 +17,10 @@ def _lane(lane: str) -> str:
 @app.get("/admin/messages", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_messages(lane: str = "", tab: str = "write", note: str = "", at: int = 0):
     held = social.held()
+    today = social.sent_today()
     return page("admin_messages.html", tab="sent" if tab == "sent" else "write", lane=_lane(lane), held=held,
-                items=[] if held or tab == "sent" else social.queue(_lane(lane)),
-                sent=social.sent_list() if tab == "sent" else [], stats=social.stats(), today=social.sent_today(),
+                items=[] if held or tab == "sent" else social.plan(_lane(lane), today),
+                sent=social.sent_list() if tab == "sent" else [], stats=social.stats(), today=today,
                 platforms=social.PLATFORMS, lanes=social.LANES, results=social.RESULTS, cfg=config, note=note[:200], at=at)
 
 
