@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Reelkix side window",
+  "version": "1.0",
+  "description": "Keeps one chat window next to the Reelkix Messages page. It only opens the chat: you press send yourself.",
+  "minimum_chrome_version": "110",
+  "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://reelkix-audit.onrender.com/admin/messages*"], "js": ["page.js"], "run_at": "document_start" }
+  ]
+}
