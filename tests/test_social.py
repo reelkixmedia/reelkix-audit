@@ -107,7 +107,7 @@ def make(found, lid=ids[0]):
 
 
 for found, why in (([], "one%20clear%20match"), ([fit, {**fit, "place_id": "ChIJother"}], "one%20clear%20match"), ([{**fit, "name": "Jo Nails"}], "one%20clear%20match"),
-                   ([{**fit, "postal": {"city": "Springfield", "state": "IL"}}], "one%20clear%20match"), ([{**fit, "postal": {}}], "one%20clear%20match"), ([{**fit, "website": "https://jo.example"}], "already%20shows"),
+                   ([{**fit, "postal": {"city": "Springfield", "state": "IL"}}], "one%20clear%20match"), ([{**fit, "postal": {}, "address": ""}], "one%20clear%20match"), ([{**fit, "website": "https://jo.example"}], "already%20shows"),
                    ([{**fit, "status": "CLOSED_PERMANENTLY"}], "closed"), ([{**fit, "rating": 2.0}], "rating")):
     assert why in make(found), why
 assert not db.q1("SELECT business_id FROM social_leads WHERE id=?", (ids[0],))["business_id"]
@@ -172,4 +172,13 @@ assert [x["r"]["name"] for x in w] == ["Prep 0", "Prep 3", "Prep 1", "Prep 4"] a
 assert c.post("/admin/messages/1/site").status_code in (200, 303) and TestClient(app.app).post("/admin/messages/1/site").status_code == 401
 config.WORDING_GATE, social.wording_lock.hold = True, lambda lane: "1 sentence not checked"
 assert "waiting for their wording check" in c.get("/admin/messages").text and "m.me" not in c.get("/admin/messages").text
+# 2026-12-16: Google writes the state in full ("Missouri"), so no business ever matched
+g = places._norm({"id": "x", "displayName": {"text": "Jo's Nails"}, "formattedAddress": "Springfield, MO 65807, USA",
+                  "postalAddress": {"locality": "Springfield", "administrativeArea": "Missouri"}})
+jo = {"city": "Springfield, MO", "name": "Jo's Nails"}
+assert g["postal"]["state"] == "MO" and social._same(jo, g) and social._same(jo, {**g, "postal": {}}), "a hidden street too"
+assert not social._same(jo, {**g, "postal": {}, "address": "West Springfield, MO, USA"})
+assert not social._same(jo, {**g, "postal": {"city": "Springfield", "state": "IL"}})
+assert local._utc_offset("Seattle Washington") == local._utc_offset("Seattle WA") != local._utc_offset("Tampa FL")
+assert local._utc_offset("Charleston West Virginia") == local._utc_offset("Charleston WV")
 print("ok")

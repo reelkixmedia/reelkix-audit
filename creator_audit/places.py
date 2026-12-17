@@ -105,6 +105,13 @@ def _reviews(p: dict) -> list[dict]:
     return out
 
 
+def state_code(state: str | None) -> str:
+    """"Missouri" or "MO" -> "MO". Google's administrativeArea holds the full name (seen 2026-12-16)."""
+    from .seenplan import STATE_NAMES
+    s = (state or "").strip()
+    return next((k for k, v in STATE_NAMES.items() if s.lower() in (v.lower(), k.lower())), "DC" if s.lower() == "district of columbia" else s)
+
+
 def _norm(p: dict) -> dict:
     hours = (p.get("regularOpeningHours") or {}).get("weekdayDescriptions")
     pa = p.get("postalAddress") or {}
@@ -113,7 +120,7 @@ def _norm(p: dict) -> dict:
         "name": clean_name((p.get("displayName") or {}).get("text", "")),
         "address": p.get("formattedAddress", ""),
         "postal": {"lines": pa.get("addressLines", []), "city": pa.get("locality", ""),
-                   "state": pa.get("administrativeArea", ""), "zip": pa.get("postalCode", ""),
+                   "state": state_code(pa.get("administrativeArea")), "zip": pa.get("postalCode", ""),
                    "country": pa.get("regionCode", "US")},
         "phone": p.get("nationalPhoneNumber"),
         "website": p.get("websiteUri"),

@@ -158,8 +158,12 @@ def _same(r, d: dict) -> bool:
     """The same name in the same town. Nikko still looks at the site next to their page before he sends anything."""
     town, _, state = (x.strip().lower() for x in (r["city"] or "").partition(","))
     pa, name = d.get("postal") or {}, _words(r["name"])
-    return bool(town and state and name) and name == _words(d.get("name")) and \
-        (town, state) == ((pa.get("city") or "").strip().lower(), (pa.get("state") or "").strip().lower())
+    if not (town and state and name) or name != _words(d.get("name")):
+        return False
+    there = (pa.get("city") or "").strip().lower(), places.state_code(pa.get("state")).lower()
+    # owners who hide their street have no town in the fields, only in the address line ("Springfield, MO 65807, USA")
+    return there == (town, state) if all(there) else bool(
+        re.search(rf"(?:^|, ){re.escape(town)}, {re.escape(state)}\b", (d.get("address") or "").lower()))
 
 
 class Later(ValueError):

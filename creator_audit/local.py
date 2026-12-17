@@ -1817,8 +1817,12 @@ def send_emails(weekdays_only: bool = False) -> dict:
 
 def _utc_offset(city: str | None) -> int:
     """Hours from UTC where the business is (standard-time offset from its state; US Eastern if unknown)."""
+    from .seenplan import STATE_NAMES
     from .us_cities import STATE_UTC
     state = (city or "").strip().split(" ")[-1].upper()
+    if state not in STATE_UTC:  # stored as "Springfield Missouri" until 2026-12-16
+        low = " " + (city or "").strip().lower()
+        state = next((k for k, v in sorted(STATE_NAMES.items(), key=lambda x: -len(x[1])) if low.endswith(" " + v.lower())), state)
     off = STATE_UTC.get(state, -5)
     if 3 <= db.now().month <= 10:  # rough daylight saving (Mar-Oct); AZ and HI don't change
         off += 0 if state in ("AZ", "HI") else 1
