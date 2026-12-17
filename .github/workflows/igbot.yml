@@ -1,4 +1,5 @@
 name: igbot
+# Also reads the Instagram replies of the businesses Nikko wrote to and sends his answers (inbox.py).
 # Comment-to-DM bot: keyword comments on our Instagram/Facebook posts get one DM with the free mockup link.
 # Public log: counts only. Does nothing until the META_PAGE_TOKEN + FB_PAGE_ID secrets exist; dry run until IGBOT_ENABLED=true.
 on:
@@ -25,4 +26,5 @@ jobs:
           META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}  # phone push for each Instagram reply (inbox.py)
           IGBOT_ENABLED: ${{ vars.IGBOT_ENABLED || 'false' }}

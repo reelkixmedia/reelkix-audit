@@ -103,7 +103,9 @@ def main(argv: list[str]) -> None:
         print(render_pending(argv[1], int(argv[2]) if len(argv) > 2 else None))
     elif cmd == "igbot":
         from .igbot import run as igbot_run
+        from .inbox import run as inbox_run
         print(igbot_run())
+        print("replies:", inbox_run())  # Instagram answers from the businesses Nikko wrote to
     elif cmd == "check":
         from .golive import run
         sys.exit(run())

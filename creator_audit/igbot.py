@@ -240,6 +240,7 @@ def _handle_new(c: dict, stats: dict) -> None:
 
 def _new_dm_requests() -> list[dict]:
     """People who messaged us first asking for one (no comment): newest message per conversation, last 23 h."""
+    from .inbox import is_lead
     out = []
     ours = {str(config.FB_PAGE_ID), str(config.IG_USER_ID)}
     since = db.now() - ANSWER_WINDOW
@@ -253,6 +254,8 @@ def _new_dm_requests() -> list[dict]:
                 frm = msg.get("from") or {}
                 if str(frm.get("id")) in ours:
                     break  # we spoke last: nothing new from them
+                if platform == "ig" and is_lead(frm.get("username") or ""):
+                    break  # a business Nikko wrote to: he answers them himself (inbox.py)
                 t = _ts(msg.get("created_time"))
                 if t and t >= since:
                     out.append({"id": f"dm:{msg.get('id')}", "platform": platform, "sender": str(frm.get("id")),

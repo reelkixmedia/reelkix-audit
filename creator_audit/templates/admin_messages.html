@@ -21,6 +21,15 @@ textarea{min-height:170px;field-sizing:content;font:16px/1.5 var(--f-body)}
 .more{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:12px;font-size:15px}
 .more a,.more button{padding:8px 0;min-height:44px;background:none;border:0;color:var(--amber);text-decoration:underline;font:inherit;cursor:pointer;display:inline-flex;align-items:center}
 .make{margin:0 0 12px}
+.lead:not([data-app=instagram]) .ig{display:none}
+.conv{scroll-margin-top:16px}
+.chat{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.chat p{margin:0;padding:10px 14px;border-radius:14px;max-width:85%;white-space:pre-wrap;line-height:1.45}
+.chat .them{background:var(--soft);align-self:flex-start}
+.chat .me{background:var(--accent-line);align-self:flex-end}
+.chat .wait{opacity:.7}.chat .bad{outline:1px solid var(--bad)}
+.chat small{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.more form{margin:0}
 #last{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:6px;padding:8px 14px;margin:12px 0;font-size:15px}
 #last .btn{flex:none;white-space:nowrap}
 #last[hidden]{display:none}
@@ -38,10 +47,27 @@ main{padding-bottom:110px}}
 <nav class="tabs" aria-label="Kind of business">
   <a href="/admin/messages" class="{{ 'on' if tab=='write' and not lane else '' }}">All</a>
   {% for s in stats %}<a href="/admin/messages?lane={{ s.key }}" class="{{ 'on' if tab=='write' and lane==s.key else '' }}">{{ s.label }}<b>{{ s.waiting }}</b></a>{% endfor %}
+  <a href="/admin/messages?tab=replies" class="{{ 'on' if tab=='replies' else '' }}">Replies<b>{{ waiting or '' }}</b></a>
   <a href="/admin/messages?tab=sent" class="{{ 'on' if tab=='sent' else '' }}">Sent<b>{{ stats|sum(attribute='sent') }}</b></a>
 </nav>
 
-{% if tab == 'sent' %}
+{% if tab == 'replies' %}
+{% if not connected %}<div class="card"><h3>Instagram isn't connected yet</h3><p class="today">Once it is, answers to the messages you send from the Reelkix Instagram show up here, your phone gets a notification for each one, and you answer from this page. Facebook answers stay in Messenger: Facebook doesn't let any tool read a personal account's messages.</p></div>{% endif %}
+{% for t in convs %}
+<div class="card conv" id="t{{ t.thread }}">
+  <h3>{{ t.lead.name }}</h3>
+  <p class="meta">{{ lanes[t.lead.lane] }} · Instagram{% if t.lead.status in results %} · <b>{{ results[t.lead.status] }}</b>{% endif %}</p>
+  <div class="chat">{% for m in t.msgs %}<p class="{{ 'me' if m.mine else 'them' }}{{ ' wait' if m.status == 'queued' }}{{ ' bad' if m.status == 'failed' }}">{{ m.body }}<small>{{ m.at|et }}{% if m.status == 'queued' %} · goes out within 10 minutes{% elif m.status == 'failed' %} · not sent{% endif %}</small></p>{% endfor %}</div>
+  {% if note and at == t.thread %}<p class="{{ 'today' if note.startswith('Saved') else 'err' }}">{{ note }}</p>{% endif %}
+  {% if t.open %}<form method="post" action="/admin/messages/replies/{{ t.thread }}"><textarea name="body" aria-label="Your answer to {{ t.lead.name }}" required></textarea>
+  <div class="row"><button class="btn">Send</button></div></form>
+  {% else %}<p class="today">It's been more than a day since their last message, so Instagram only lets you answer in the app.</p>{% endif %}
+  <div class="more"><a target="_blank" rel="noopener" href="https://ig.me/m/{{ t.lead.instagram }}">Open in Instagram</a>
+  {% for key, label in results.items() if key != t.lead.status and key != 'answered' %}<form method="post" action="/admin/messages/{{ t.lead.id }}/mark"><input type="hidden" name="tab" value="replies"><input type="hidden" name="status" value="{{ key }}"><button>{{ label }}</button></form>{% endfor %}</div>
+</div>
+{% else %}{% if connected %}<p>No answers on Instagram yet. Your phone gets a notification when one comes in.</p>{% endif %}{% endfor %}
+
+{% elif tab == 'sent' %}
 <div class="card scroll"><table><tr><th></th><th>Sent</th><th>Opened their site</th><th>Answered</th><th>Said no</th><th>Customers</th></tr>
 {% for s in stats %}<tr><td>{{ s.label }}</td><td>{{ s.sent }}</td><td>{% if s.with_site %}{{ s.opened }} of {{ s.with_site }}{% else %}-{% endif %}</td><td>{{ s.answered }}</td><td>{{ s.said_no }}</td><td>{{ s.won }}</td></tr>{% endfor %}</table></div>
 {% for x in sent %}
@@ -63,8 +89,9 @@ main{padding-bottom:110px}}
 <div class="card lead" id="l{{ x.r.id }}" data-id="{{ x.r.id }}" data-app="{{ x.app.key }}" data-label="{{ x.app.label }}" data-chat="{{ x.app.chat }}" data-fills="{{ '1' if x.app.fills }}" {% if not loop.first %}hidden{% endif %}>
   <h3>{{ x.r.name }}</h3>
   <p class="meta">{{ lanes[x.r.lane] }}{% if x.r.city %} · {{ x.r.city }}{% endif %}</p>
-  {% if note and at == x.r.id %}<p class="err">{{ note }}</p>
+  {% if note and at == x.r.id|string %}<p class="err">{{ note }}</p>
   {% elif x.r.lane == 'website' and not x.site and not x.r.site_checked %}<form method="post" action="/admin/messages/{{ x.r.id }}/site" class="make"><input type="hidden" name="lane" value="{{ lane }}"><button class="btn small ghost">Make their site first</button></form>{% endif %}
+  <p class="meta ig">Send it from the Reelkix Instagram, so their answer shows up under Replies here.</p>
   <textarea aria-label="Message to {{ x.r.name }}">{{ x.text }}</textarea>
   <div class="more"><a target="_blank" rel="noopener" href="{{ x.app.page }}">Their {{ x.app.label }}</a>{% if x.site %}<a target="_blank" rel="noopener" href="{{ x.site }}">The site you made</a>{% elif x.r.website %}<a target="_blank" rel="noopener noreferrer" href="{{ x.r.website }}">Their website</a>{% endif %}
   {% for l in x.links if l.key != x.app.key and l.key != 'tiktok' %}<button type="button" class="other" data-app="{{ l.key }}" data-label="{{ l.label }}" data-chat="{{ l.chat }}" data-fills="{{ '1' if l.fills }}">Use {{ l.label }} instead</button>{% endfor %}</div>
