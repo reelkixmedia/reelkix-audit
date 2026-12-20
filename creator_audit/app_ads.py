@@ -3,13 +3,14 @@ price is set, delete link) and the admin page /admin/ads."""
 from __future__ import annotations
 
 import json
+import time
 from datetime import timedelta
 
-from fastapi import Depends, Form, HTTPException, Request
+from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import adspec, config, db, outreach
-from .app import admin, app, money, msg, page
+from .app import _worker, admin, app, money, msg, page
 
 
 def _noindex(resp):
@@ -31,7 +32,7 @@ def _ctx(b, staff: bool, sent: bool = False, paid: bool = False) -> dict:
     return {"b": b, "p": p, "store": store, "staff": staff, "sent": sent, "paid": bool(b["paid_at"]),
             "thanks": paid and bool(b["paid_at"]),
             "video": adspec.video_url(b, "mp4"), "poster": adspec.video_url(b, "jpg"), "extras": extras,
-            "price": money(config.ADS_PRICE_CENTS) if config.ADS_PRICE_CENTS else "",
+            "price": money(config.ADS_PRICE_CENTS) if config.ADS_PRICE_CENTS and not adspec.open_change(b) else "",
             "product_price": adspec.price_text(p),
             "take_down": adspec.take_down_day(b), "seconds": config.ADS_SECONDS,
             "color": store.get("color") or "#1e5ac8"}
@@ -79,15 +80,23 @@ def ad_delete(token: str, staff: str = Form("")):
         raise HTTPException(404)
     if staff != "1" and not b["paid_at"]:  # a buyer's files stay
         adspec.optout(b)
-    return msg("Deleted", "Your preview is taken down and we won't email you about it again.")
+    return msg("Deleted", "Your preview is deleted and you won't get more emails from us.")
 
 
 @app.post("/ad/{token}/buy")
 def ad_buy(token: str):
     """Stripe checkout for the ad. Closed until ADS_PRICE_CENTS is set (priced after the sample ads)."""
     b = adspec.get(token)
-    if not b or adspec.is_expired(b) or not b["video_key"] or not config.ADS_PRICE_CENTS or b["paid_at"]:
+    if not b or adspec.is_expired(b) or not b["video_key"] or not config.ADS_PRICE_CENTS or b["paid_at"] \
+            or adspec.open_change(b):
         raise HTTPException(400, "Unknown product")
+    # checkout can't outlive the preview: files of a preview past its take-down day are already offline
+    # (Stripe: a session lasts 30 minutes to 24 hours)
+    exp = db.parse_iso(b["expires_at"])
+    left = (exp - db.now()).total_seconds() if exp else 86_400
+    if left < 1_900:
+        raise HTTPException(400, "Unknown product")
+    ends = int(time.time() + min(left - 60, 86_000))
     if config.DEV_CHECKOUT:
         _paid(b, "dev_" + db.token(12), None)
         return RedirectResponse(f"/ad/{token}?paid=1", status_code=303)
@@ -105,6 +114,7 @@ def ad_buy(token: str):
         success_url=f"{config.BASE_URL}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}",
         cancel_url=config.link(f"/ad/{token}"),
         metadata={"app": config.STRIPE_APP_TAG, "tier": "product_ad", "ref": token},
+        expires_at=ends,
         managed_payments={"enabled": False},
     )
     return RedirectResponse(session.url, status_code=303)
@@ -131,6 +141,19 @@ def stripe_paid(ref: str, session_id: str, email: str | None) -> str | None:
         return None
     _paid(b, session_id, email)
     return config.link(f"/ad/{ref}?paid=1")
+
+
+# ------------------------------------------------------------------ the PC: finished, fact-checked ads (2026-12-20)
+@app.post("/api/ads/{bid}/finished", dependencies=[Depends(_worker)])
+async def ad_finished(bid: int, ad: UploadFile = File(...), poster: UploadFile = File(...),
+                      preview: UploadFile = File(...), music: str = Form(""), price_cents: int = Form(0),
+                      variant: str = Form(""), price_from: str = Form("")):
+    files = {"ad.mp4": await ad.read(), "poster.jpg": await poster.read(), "preview.gif": await preview.read()}
+    why = adspec.upload_finished(bid, files, music, price_cents, variant, price_from == "1")
+    if why:
+        return JSONResponse({"ok": False, "error": why}, status_code=400)
+    b = db.q1("SELECT contact_email, stage FROM ad_brands WHERE id=?", (bid,))
+    return {"ok": True, "has_email": bool(b["contact_email"]), "stage": b["stage"]}
 
 
 # ------------------------------------------------------------------ admin

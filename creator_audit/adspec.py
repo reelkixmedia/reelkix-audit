@@ -15,9 +15,13 @@ built and approved in another chat). So this module does everything except draw 
            their own description, their price (and their own sale price), their domain. Nothing invented.
 4. render  The slot for the video maker (ADS_RENDER_CMD, not set yet). Job folder in, ad.mp4 out; the engine makes
            the poster and the email GIF and hosts all three on reelkix.com/i/ (the email-pictures Pages project).
+           Nikko 2026-12-20: ads made by hand on the PC (and fact-checked there) come in through /api/ads/<id>/finished
+           (upload_finished) and are hosted by the next pass (publish_uploads). Vertical reels only for now.
 5. show    /ad/<token>: the ad in a phone, a change box, the buy button (once ADS_PRICE_CENTS is set) and a delete link.
-6. email   Like the website pitches (person sender, the ad inside the email, reply to ask for changes). Off until
-           ADS_SEND: the wording waits for Nikko's word-for-word OK (product_ad_mockup_v1/Product_Ad_Emails_and_Page_DRAFT_v1.html).
+6. email   Like the website pitches (person sender, the ad inside the email, reply to ask for changes). Wording
+           approved by Nikko 2026-12-20 (product_ad_mockup_v1/Product_Ad_Emails_and_Page_DRAFT_v2.html): $99, the
+           preview comes down 14 days after email 1. Before email 1 the store's price is read again; a changed price
+           holds the email and tells Nikko.
 
 The repo is public: logs and task results carry counts only, never a store, product or address.
 
@@ -26,7 +30,7 @@ Render contract (what the video maker gets and must leave behind):
     <job>/images/N.jpg     their product photos, in the plan's order
     <job>/logo.<ext>       their logo, when their site has one
     <job>/out/ad.mp4       REQUIRED: 1080x1920, ADS_SECONDS long (give or take 1 s), H.264, under 25 MB
-    <job>/out/ad_square.mp4, ad_wide.mp4    REQUIRED: 1080x1080 and 1920x1080, same length (delivered after purchase)
+    <job>/out/ad_square.mp4, ad_wide.mp4    optional: 1080x1080 and 1920x1080 (Nikko 2026-12-20: vertical only for now)
     <job>/out/music.txt    REQUIRED: the track and the licence that allows paid ads (kept with the plan)
     <job>/out/poster.jpg, preview.gif       optional (made from ad.mp4 with ffmpeg when missing)
 Exit code 0 = done. Anything else, or no out/ad.mp4, = failed (tried again on a later pass, 3 tries at most).
@@ -983,7 +987,8 @@ def probe(path: Path) -> dict:
             "h": v.get("height") or 0, "audio": any(s.get("codec_type") == "audio" for s in info.get("streams", []))}
 
 
-SIZES = {"ad": (1080, 1920), "ad_square": (1080, 1080), "ad_wide": (1920, 1080)}  # what a buyer gets
+SIZES = {"ad": (1080, 1920), "ad_square": (1080, 1080), "ad_wide": (1920, 1080)}  # what a buyer can get
+REQUIRED = ("ad",)  # Nikko 2026-12-20: "just do the vertical reels for now"; square and wide go along when made
 
 
 def check_video(path: Path, size: tuple[int, int] = SIZES["ad"]) -> str | None:
@@ -1004,8 +1009,10 @@ def check_video(path: Path, size: tuple[int, int] = SIZES["ad"]) -> str | None:
 
 
 def check_ad(out: Path) -> str | None:
-    """All three sizes, and music we may use in a paid ad: the page sells exactly that."""
+    """The vertical ad (plus any extra size that was made), and music we may use in a paid ad."""
     for name, size in SIZES.items():
+        if name not in REQUIRED and not (out / f"{name}.mp4").exists():
+            continue
         why = check_video(out / f"{name}.mp4", size)
         if why:
             return why
@@ -1094,7 +1101,8 @@ def _run_cmd(cmd: str, job: Path) -> tuple[int, str]:
 def publish(b, out: Path) -> dict[str, bytes]:
     """Host the finished ad on reelkix.com/i/ (video, poster, email GIF, extra sizes) and mark it rendered."""
     from . import emailshots
-    key = emailshots.key_for(b["token"], "ad1")
+    # a changed ad (after email 1) gets new file names: the old ones may sit in a browser cache for a year
+    key = emailshots.key_for(b["token"], "ad1" if not b["emails_sent"] else "ad1-" + db.iso())
     files = {f"/i/{key}.mp4": (out / "ad.mp4").read_bytes()}
     for src, ext in (("poster.jpg", "jpg"), ("preview.gif", "gif")):
         if (out / src).exists():
@@ -1112,7 +1120,7 @@ def publish(b, out: Path) -> dict[str, bytes]:
               (path, emailshots.file_hash(body, path.rsplit(".", 1)[-1]), b["id"], db.iso()))
     db.update("ad_brands", b["id"], {"video_key": key, "rendered_at": db.iso(), "render_error": None,
                                      "plan_json": json.dumps(plan),
-                                     "stage": "rendered", "updated_at": db.iso()})
+                                     "stage": b["stage"] if b["emails_sent"] else "rendered", "updated_at": db.iso()})
     return files
 
 
@@ -1134,7 +1142,7 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
         waiting = Path(config.DATA_DIR) / "ads_to_check" / f"ad_{b['id']}.mp4"
         keep = {f"{n}.mp4": waiting.with_name(f"{n}_{b['id']}.mp4") for n in SIZES}
         keep["music.txt"] = waiting.with_name(f"music_{b['id']}.txt")
-        videos = [keep[f"{n}.mp4"] for n in SIZES]
+        videos = [keep[f"{n}.mp4"] for n in SIZES if n in REQUIRED or keep[f"{n}.mp4"].exists()]
         if upload and waiting.exists() and any(not_released(v) for v in videos if v.exists()):
             stats["held"] = stats.get("held", 0) + 1
             continue
@@ -1153,10 +1161,12 @@ def render_pending(cmd: str | None = None, limit: int | None = None, upload: boo
                 else:
                     code, tail = _run_cmd(cmd, job)
                 why = f"video maker exit {code}: {tail}" if code else check_ad(out)
-                if upload and not why and any(not_released(out / f"{n}.mp4") for n in SIZES):
+                made = [n for n in SIZES if (out / f"{n}.mp4").exists()]
+                if upload and not why and any(not_released(out / f"{n}.mp4") for n in made):
                     waiting.parent.mkdir(parents=True, exist_ok=True)
                     for name, dst in keep.items():
-                        shutil.copy(out / name, dst)
+                        if (out / name).exists():
+                            shutil.copy(out / name, dst)
                     db.update("ad_brands", b["id"], {"render_error": "waits for its fact check", "updated_at": db.iso()})
                     stats["held"] = stats.get("held", 0) + 1
                     continue
@@ -1223,6 +1233,116 @@ def export_details(dest: str, ids: list[int]) -> int:
         n += any(out.get(k) for k in urls)
         (Path(dest) / f"ad_{i}_details.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     return n
+
+
+# ------------------------------------------------------------------ ads made by hand on the PC (2026-12-20)
+RELEASED_FILE = Path(__file__).with_name("ads_released.json")  # sha256 of every hand-made ad the PC's fact check released
+UPLOAD_FILES = {"ad.mp4": 25_000_000, "poster.jpg": 2_000_000, "preview.gif": 1_000_000}
+
+
+def _released_hashes() -> set[str]:
+    """Fails closed: no list = nothing may come in."""
+    try:
+        return set(json.loads(RELEASED_FILE.read_text("utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def upload_finished(bid: int, files: dict[str, bytes], music: str, price_cents: int, variant: str = "",
+                    price_from: bool = False) -> str | None:
+    """A finished, fact-checked ad from the PC: kept in the database until the next pass hosts it. Returns why it was
+    refused, or None. price_cents (+ the option's name, or "from" = their lowest price) is the price the ad shows: it is
+    read again on their store before email 1."""
+    b = db.q1("SELECT * FROM ad_brands WHERE id=?", (bid,))
+    if not b:
+        return "no such ad"
+    if b["stage"] in ("optout", "expired", "paid", "skipped"):
+        return f"this ad can't be changed now (stage {b['stage']})"
+    if b["emails_sent"] and not open_change(b):  # after email 1 only the change a store asked for may replace it
+        return f"this ad can't be changed now ({b['emails_sent']} email(s) sent, no change asked for)"
+    for name, limit in UPLOAD_FILES.items():
+        if not files.get(name) or len(files[name]) < 1_000:
+            return f"{name} is missing"
+        if len(files[name]) > limit:
+            return f"{name} is too big"
+    if hashlib.sha256(files["ad.mp4"]).hexdigest() not in _released_hashes():
+        return "not fact-checked: ad.mp4 is not on the released list (ads_released.json)"
+    if not music.strip():
+        return "no music note (the track and the licence that allows paid ads)"
+    if price_cents <= 0:
+        return "no price"
+    for name, data in files.items():
+        db.put_blob(f"ad/{bid}/{name}", data)
+    plan = json.loads(b["plan_json"] or "{}")
+    plan["music"] = {**(plan.get("music") or {}), "used": music.strip()[:300]}
+    plan["price_check"] = {"cents": int(price_cents), "variant": variant.strip()[:120], "from": bool(price_from)}
+    db.update("ad_brands", bid, {"plan_json": json.dumps(plan), "render_error": "uploaded: hosted on the next pass",
+                                 "updated_at": db.iso()})
+    return None
+
+
+def open_change(b) -> bool:
+    """The store asked for a change that isn't made yet: the buy button waits (they'd get the old ad)."""
+    return bool(db.q1("SELECT 1 AS x FROM ad_requests WHERE brand_id=? AND status='new'", (b["id"],)))
+
+
+def publish_uploads() -> dict:
+    """Host the uploaded ads on reelkix.com/i/ (needs the Cloudflare secrets: the scheduler has them)."""
+    rows = db.q("SELECT a.* FROM ad_brands a WHERE EXISTS (SELECT 1 FROM blobs WHERE key='ad/' || a.id || '/ad.mp4')")
+    if not rows:
+        return {"waiting": 0}
+    if not (config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID):
+        return {"skipped": "Cloudflare secrets missing", "waiting": len(rows)}
+    done = 0
+    for b in rows:
+        with tempfile.TemporaryDirectory(prefix="adup_") as tmp:
+            out = Path(tmp)
+            for name in UPLOAD_FILES:
+                data = db.get_blob(f"ad/{b['id']}/{name}")
+                if data:
+                    (out / name).write_bytes(data)
+            (out / "music.txt").write_text((json.loads(b["plan_json"] or "{}").get("music") or {}).get("used", ""),
+                                           encoding="utf-8")
+            try:
+                publish(b, out)
+            except Exception as e:  # noqa: BLE001  (tried again on the next pass)
+                log.warning("ad upload hosting failed: %s", type(e).__name__)
+                continue
+        for name in UPLOAD_FILES:
+            db.del_blob(f"ad/{b['id']}/{name}")
+        if b["emails_sent"]:  # a change they asked for: it's made, and they get at least 7 more days to look
+            db.ex("UPDATE ad_requests SET status='done', done_at=? WHERE brand_id=? AND status='new'", (db.iso(), b["id"]))
+            exp = db.parse_iso(b["expires_at"])
+            if exp and exp < db.now() + timedelta(days=7):
+                db.update("ad_brands", b["id"], {"expires_at": db.iso(db.now() + timedelta(days=7))})
+        done += 1
+    return {"hosted": done, "waiting": len(rows) - done}
+
+
+def price_still(b, rd: "_Reader | None" = None) -> str | None:
+    """Why the price the ad shows is no longer on their store (read now), or None. No check saved = ok (older ads)."""
+    chk = (json.loads(b["plan_json"] or "{}")).get("price_check")
+    if not chk:
+        return None
+    p = json.loads(b["product_json"])
+    rd = rd or _Reader()
+    try:
+        if b["platform"] == "woocommerce":
+            return None  # the hand-made ads so far are all Shopify; WooCommerce prices are read in find()
+        data, _, _ = rd.json(p["url"] + ".js")
+    except (Skip, RateLimited):
+        return "their product page couldn't be read just now"
+    variants = [v for v in (data or {}).get("variants") or [] if v.get("available")]
+    if not variants:
+        return "the product is sold out or gone"
+    if chk.get("from"):
+        low = min(int(v.get("price") or 0) for v in variants)
+        return None if low == chk["cents"] else f"their lowest price is now {money(low / 100)}"
+    want = [v for v in variants if not chk.get("variant") or chk["variant"].lower() in (v.get("title") or "").lower()]
+    if not want:
+        return "the option shown in the ad is sold out or gone"
+    return None if any(int(v.get("price") or 0) == chk["cents"] for v in want) else \
+        f"the price shown ({money(chk['cents'] / 100)}) is no longer on their store"
 
 
 # ------------------------------------------------------------------ the preview page
@@ -1316,9 +1436,8 @@ def expire() -> dict:
     return {"expired": len(rows), "files_down": take_files_down(), "reminded": remind_requests()}
 
 
-# ------------------------------------------------------------------ emails (off until ADS_SEND)
-# DRAFT wording (2026-12-11), not approved (product_ad_mockup_v1/Product_Ad_Emails_and_Page_DRAFT_v1.html). ADS_SEND stays off until
-# Nikko approves it word for word and the videos are approved.
+# ------------------------------------------------------------------ emails (only while ADS_SEND is on)
+# Wording approved by Nikko 2026-12-20, word for word (product_ad_mockup_v1/Product_Ad_Emails_and_Page_DRAFT_v2.html).
 def ad_email(b, step: int) -> tuple[str, list]:
     """(subject, blocks) for email 1 (step 0), 2 (step 1) or 3 (step 2), in the website pitches' block format."""
     from . import local
@@ -1335,18 +1454,20 @@ def ad_email(b, step: int) -> tuple[str, list]:
         blocks += [("img", gif, f"Ad for {p['short_title']}")] if gif else []
         blocks += [("link", "The full ad:", link, ""),
                    ("p", "It's sized for Reels, TikTok and Shorts. If you'd like 1 or 2 changes first (another "
-                         "photo, different words, other music), just reply and tell me."), sig]
+                         "photo, different words, other music), just reply and tell me."),
+                  ("p", "Would you rather use your own video? Film your product, send it in, and I'll edit it into an "
+                        "ad for you, at the same price."), sig]
     elif step == 1:
         price = money(config.ADS_PRICE_CENTS / 100) if config.ADS_PRICE_CENTS else ""
         blocks = [("p", "Hi again,"),
                   ("p", f"Quick follow-up on the ad I made for your {p['short_title']}."
-                        f"{' Here it is again:' if gif else ''}")]
+                        f"{' Here it is moving:' if gif else ''}")]
         blocks += [("img", gif, f"Ad for {p['short_title']}")] if gif else []
         blocks += [("link", "The full ad:", link, "")]
         if price:
-            blocks += [("p", f"It's yours for {price}, one time: the {config.ADS_SECONDS}-second ad in vertical, square and wide, "
+            blocks += [("p", f"It's yours for {price}, one time: the {config.ADS_SECONDS}-second ad, "
                              "ready to post or run as an ad.")]
-        blocks += [("p", "Reply with 1 or 2 changes you'd like and I'll make them first."), sig]
+        blocks += [("p", "Reply with any change you'd like and I'll make it first."), sig]
     else:
         blocks = [("p", "Hi,"),
                   ("p", f"Last note from me about your {p['short_title']} ad. I'll take the preview down on "
@@ -1374,6 +1495,9 @@ def send_due() -> dict:
                   "AND id NOT IN (SELECT brand_id FROM ad_requests)", (config.ADS_MAX_FOLLOWUPS, cutoff))
     first = db.q("SELECT * FROM ad_brands WHERE stage='rendered' AND emails_sent=0 AND video_key IS NOT NULL "
                  "AND contact_email IS NOT NULL ORDER BY rendered_at")
+    today = db.now()
+    holidays = (today.month == 12 and today.day >= 25) or (today.month == 1 and today.day == 1)
+    rd = _Reader()
     for b, kind in [(b, "follow") for b in follow] + [(b, "first") for b in first]:
         done = res["sent"] + res["followups"]
         if room <= 0 or (config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS):
@@ -1383,12 +1507,25 @@ def send_due() -> dict:
         if emailer.is_dnc(b["contact_email"], "ad:" + b["domain"]) or is_expired(b):
             res["blocked"] += 1
             continue
+        step = b["emails_sent"] if kind == "follow" else 0
+        if step == 2 and holidays:  # Nikko 2026-12-20: no "last note" between Christmas and New Year's Day
+            res["held_holiday"] = res.get("held_holiday", 0) + 1
+            continue
+        if kind == "first":  # the price in the ad must still be the price on their store
+            why = price_still(b, rd)
+            if why:
+                if b["render_error"] != "price check: " + why:
+                    db.update("ad_brands", b["id"], {"render_error": "price check: " + why, "updated_at": db.iso()})
+                    emailer.alert("Spec ad held: price check", f"{b['name']}: {why}. The first email waits.\n\n"
+                                  f"Admin: {config.admin_link('/admin/ads')}", push="A spec ad email waits: price check",
+                                  click=config.admin_link("/admin/ads"), priority="high", tags="warning")
+                res["held_price"] = res.get("held_price", 0) + 1
+                continue
         sender = local.pitch_sender()
         if sender is None:
             res["zoho_cap"] = 1
             break
         from_addr, smtp = sender
-        step = b["emails_sent"] if kind == "follow" else 0
         subject, blocks = ad_email(b, step)
         thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)
         if thread_subject:

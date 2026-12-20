@@ -470,8 +470,10 @@ CORRECTED_WORDING = _b("CORRECTED_WORDING", True)
 # older than 30 days. Deletes for good, so it waits for Nikko's yes. A new opt-out on the preview page empties its copy.
 OLD_DATA_CLEANUP = _b("OLD_DATA_CLEANUP", False)
 ADS_RENDER_PER_PASS = _i("ADS_RENDER_PER_PASS", 3)
-ADS_SEND = _b("ADS_SEND", False)  # stays off until Nikko approves the videos and the email wording
-ADS_PRICE_CENTS = _i("ADS_PRICE_CENTS", 0)  # not set yet (priced after the sample ads): no buy button until it is
-ADS_TAKE_DOWN_DAYS = _i("ADS_TAKE_DOWN_DAYS", 21)
+# Nikko 2026-12-20: wording approved, $99, preview down 14 days after email 1, "make the backend changes so we can send".
+# Only ads with a hosted video are emailed, and only fact-checked videos get hosted (ads_released.json / VIDEO_RELEASED_LIST).
+ADS_SEND = _b("ADS_SEND", True)
+ADS_PRICE_CENTS = _i("ADS_PRICE_CENTS", 9900)
+ADS_TAKE_DOWN_DAYS = _i("ADS_TAKE_DOWN_DAYS", 14)
 ADS_FOLLOWUP_DAYS = _i("ADS_FOLLOWUP_DAYS", 3)
 ADS_MAX_FOLLOWUPS = _i("ADS_MAX_FOLLOWUPS", 2)

@@ -9,3 +9,4 @@ fpdf2>=2.7.8
 requests>=2.31
 psycopg[binary]>=3.1  # Postgres (Neon) in production
 httpx>=0.27  # tests only (FastAPI TestClient)
+blake3==1.0.12  # hosting ads made on the PC (adspec.publish_uploads)

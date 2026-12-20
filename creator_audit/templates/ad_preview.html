@@ -6,8 +6,8 @@
 <meta name="robots" content="noindex,nofollow">
 <title>{{ b.name }} · your ad (private preview)</title>
 <link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/favicon.svg" type="image/svg+xml">
-{#- 2026-12-11 spec product ads (adspec.py). DRAFT wording, not approved yet (Product_Ad_Emails_and_Page_DRAFT_v1.html):
-    nobody gets this link until Nikko approves it (ADS_SEND off). Same layout as the approved website preview:
+{#- 2026-12-11 spec product ads (adspec.py). Wording approved by Nikko 2026-12-20 (Product_Ad_Emails_and_Page_DRAFT_v2.html).
+    Same layout as the approved website preview:
     their thing first, one buy button, a change box before buying, a delete link. -#}
 <style>
 :root{--ink:#1f2328;--muted:#59636e;--line:#e8ddd2;--accent:#c2541b;--good:#1a7f37;--brand:{{ color }}}
@@ -70,6 +70,7 @@ details p{margin:8px 0 2px}
     <div class="price files">
       <a href="{{ video }}" download>Vertical ({{ seconds }} s) · Reels, TikTok, Shorts</a>
       {% for f in extras %}<a href="{{ f.url }}" download>{{ f.label }}</a>{% endfor %}
+      {% if poster %}<a href="{{ poster }}" download>Cover picture (for the post)</a>{% endif %}
       <span class="small">Post them anywhere or run them as ads. Questions? Reply to my email.</span>
     </div>
     {% else %}
@@ -78,7 +79,6 @@ details p{margin:8px 0 2px}
     <ul>
       <li>Your product, your photos, your words</li>
       <li>Sized for Reels, TikTok and Shorts</li>
-      <li>Also in square and wide, for feeds and your site</li>
     </ul>
     {% if price and video %}
     <div class="price"><span class="big">{{ price }}</span>
@@ -101,9 +101,10 @@ details p{margin:8px 0 2px}
 </div>
 <div class="psec">
   <h2>Questions</h2>
-  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Only the background, light, movement and music are ours.</p></details>
+  <details><summary>Is this real?</summary><p>Yes. I made this ad from the photos, words and price on {{ b.domain }}. Nothing else was added about your product.</p></details>
   <details><summary>Can I use it anywhere?</summary><p>Once it's yours: Instagram, TikTok, YouTube, Facebook, your site, or as a paid ad.</p></details>
-  {% if not paid %}<details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>{% endif %}
+  {% if not paid %}<details><summary>What if I want something different?</summary><p>Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.</p></details>
+  <details><summary>Can you use my own video instead?</summary><p>Yes. Film your product, then reply to my email with the video (or a link to it), and I'll edit it into an ad for you, at the same price.</p></details>{% endif %}
 </div>
 <div class="fine">
   This ad is a sample made from {{ b.domain }}'s public product page. Not affiliated with {{ b.name }}. Hidden from search{% if not paid %}; taken down {{ take_down }}{% endif %}.<br>
@@ -111,6 +112,8 @@ details p{margin:8px 0 2px}
 </div>
 </div>
 <script>
+(function(){var v=document.querySelector('.phone video');if(!v)return;  // "Sound on: tap the video"
+v.addEventListener('click',function(){if(v.muted){v.muted=false;v.play()}});})();
 (function(){var f=document.getElementById('change');if(!f||!window.fetch)return;
 f.addEventListener('submit',function(e){e.preventDefault();var d=new FormData(f);
 fetch(f.action,{method:'POST',body:d,headers:{'Accept':'application/json'}}).then(function(r){return r.json()}).then(function(j){

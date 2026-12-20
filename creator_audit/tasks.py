@@ -180,6 +180,7 @@ TASKS = [
     # spec product ads (2026-12-11): find + plan every pass; videos once ADS_RENDER_CMD is set; emails once ADS_SEND
     ("ads_find", timedelta(minutes=50), None, None, adspec.find),
     ("ads_render", timedelta(minutes=15), None, None, adspec.render_pending),
+    ("ads_publish", timedelta(minutes=15), None, None, adspec.publish_uploads),  # ads made by hand on the PC
     ("ads_send", timedelta(minutes=15), None, None, adspec.send_due),
     ("ads_expire", timedelta(minutes=50), None, None, adspec.expire),
 ]

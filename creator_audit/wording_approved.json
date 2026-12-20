@@ -389,13 +389,66 @@
    "approved": {}
   },
   "ads": {
-   "mode": "report",
+   "mode": "hold",
    "sources": {
-    "adspec.py": "*",
-    "app_ads.py": "*",
+    "adspec.py": [
+     "ad_email",
+     "take_down_day"
+    ],
+    "app_ads.py": [
+     "ad_preview",
+     "ad_change",
+     "ad_delete",
+     "ad_buy"
+    ],
     "templates/ad_preview.html": "*"
    },
-   "approved": {}
+   "approved": {
+    "01609e9756642f3cba70": "Your product, your photos, your words",
+    "059ab77d6f9a48af896f": "I made a {}-second ad for your {}, from the photos and words already on your store.{}",
+    "0b3bcb1e7de652772af8": "{} One time. You get the video files to post or run as ads. No monthly fee.",
+    "0df6a2d7f9baeb3df98f": "Last note from me about your {} ad. I'll take the preview down on {}. If you'd like it, it's here until then:",
+    "207ca15e26ecc2cc8994": "Checkout is not open yet",
+    "2401799758838abbae2b": "What if I want something different? Use the box above or reply to my email with 1 or 2 changes, and I'll make them before you decide.",
+    "265a1af119e70eba170c": "{} product ad",
+    "2d5af59b1354c0b8babd": "The full ad:",
+    "363882d34944a3df9c0c": "your product",
+    "3c475c4a7254f4265012": "Made for {}",
+    "3d6096f039edf0a9bfe7": "Email {} and we'll help.",
+    "45ec5e11362572c86ede": "Your ad is being made. Check back soon.",
+    "46c22083e796d369f7b2": "{}-second ad for {}",
+    "526a160e28b2bfb6ff35": "Sized for Reels, TikTok and Shorts",
+    "65a960d8485458561434": "Unknown product",
+    "70471776fb6584b1af25": "Would you rather use your own video? Film your product, send it in, and I'll edit it into an ad for you, at the same price.",
+    "75b56c04af7aa6e85e7f": "Hi again,",
+    "7c45bfcf1bedfa87c3ab": "Here it is moving:",
+    "8510ff8144ea34f71a6d": "Quick follow-up on the ad I made for your {}.{}",
+    "86ec2bd53c4ecde43f61": "Thank you! Here are your files.",
+    "8785cc00f05a3599e474": "It's sized for Reels, TikTok and Shorts. If you'd like 1 or 2 changes first (another photo, different words, other music), just reply and tell me.",
+    "8def56cccabe0830ffc4": "Get my ad · {}",
+    "96c09f2b9c0deb45f06c": "That didn't send. Reply to my email instead.",
+    "96fa0842fedf23498711": "Your preview is deleted and you won't get more emails from us.",
+    "a2f87ab3b93b5306ba1b": "{} · your ad (private preview) {#- 2026-12-11 spec product ads (adspec.py). Wording approved by Nikko 2026-12-20 (Product_Ad_Emails_and_Page_DRAFT_v2.html). Same layout as the approved website preview: their thing first, one buy button, a change box before buying, a delete link. -#} Private preview of an ad for {} , made from your {} listing Not public · only you have this link",
+    "a30863fe1da56df3aade": "Email {} if you'd still like the ad.",
+    "a8dece7daa430f4578f4": "Is this real? Yes. I made this ad from the photos, words and price on {}. Nothing else was added about your product.",
+    "b9c9c49b74617745018b": "Hi {} team,",
+    "ba42f1b316c0395e31ac": "This preview has been taken down",
+    "c4111961b63bfdcc18ee": "Sound on: tap the video. {} seconds, made for Reels, TikTok and Shorts.",
+    "c603ce6922e38d72ad2a": "It's yours",
+    "cb32096c1306dc976aac": "Ad for {}",
+    "ceede40deaacfc97743a": "This preview link isn't valid.",
+    "cef7827a8f95216d3bf8": "Want 1 or 2 changes first? It's free. Send Got it. I'll make the change and email you when it's ready.",
+    "d061f1193cecee524070": "Vertical ({} s) · Reels, TikTok, Shorts {} Cover picture (for the post) Post them anywhere or run them as ads. Questions? Reply to my email.",
+    "d62067c93872d3560839": "Can I use it anywhere? Once it's yours: Instagram, TikTok, YouTube, Facebook, your site, or as a paid ad.",
+    "db07c3b0dfefa73aa7dd": "{} new ad",
+    "e2589c21b6b02f0a5868": "It's yours for {}, one time: the {}-second ad, ready to post or run as an ad.",
+    "e3ebaa16dd9d9b9fc107": "Not found",
+    "e4a1089be8ecfdd1c77d": "Reply with any change you'd like and I'll make it first.",
+    "e62a322990afc46b5bf7": "Got it. I'll make the change and email you when it's ready.",
+    "e75d964f5048b6577dba": "This ad is a sample made from {}'s public product page. Not affiliated with {}. Hidden from search ; taken down {} . Not interested? Delete this preview",
+    "e78673bddf282f2a4b52": "Your {}, in a {}-second ad.",
+    "f19b485d9e25538c8f9b": "Can you use my own video instead? Yes. Film your product, then reply to my email with the video (or a link to it), and I'll edit it into an ad for you, at the same price."
+   }
   },
   "igbot": {
    "mode": "report",

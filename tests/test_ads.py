@@ -412,7 +412,9 @@ def test_render_slot():
     make("ad.mp4", 720, 1280, 15)
     assert "1080x1920 expected" in adspec.check_ad(out)
     make("ad.mp4", 1080, 1920, 15)
-    assert adspec.check_video(out / "ad.mp4") is None and "ad_square.mp4" in adspec.check_ad(out)
+    assert adspec.check_video(out / "ad.mp4") is None and "music.txt" in adspec.check_ad(out), "vertical only (12-20)"
+    make("ad_square.mp4", 1080, 1080, 12)
+    assert "15 s expected" in adspec.check_ad(out), "an extra size that was made is checked too"
     make("ad_square.mp4", 1080, 1080, 15)
     make("ad_wide.mp4", 1920, 1080, 15)
     assert "music.txt" in adspec.check_ad(out)
@@ -448,8 +450,11 @@ def test_ad_page_and_checkout():
     # price set -> dev checkout -> paid -> files on the page, order recorded, success page finds its way back
     config.ADS_PRICE_CENTS = 9900
     try:
+        assert "Get my ad" not in c.get(f"/ad/{b['token']}?staff=1").text, "a change is open: they'd buy the old ad"
+        db.ex("UPDATE ad_requests SET status='done' WHERE brand_id=?", (b["id"],))
         r = c.get(f"/ad/{b['token']}?staff=1")
-        assert "Get my ad · $99" in r.text
+        assert "Get my ad · $99" in r.text and "square and wide" not in r.text, "vertical only (12-20)"
+        assert "Can you use my own video instead?" in r.text and "Nothing else was added about your product." in r.text
         r = c.post(f"/ad/{b['token']}/buy", follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].endswith("?paid=1")
         assert db.q1("SELECT stage FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "paid"
@@ -465,10 +470,11 @@ def test_ad_page_and_checkout():
     d = _planned("Delete Co", "delete.example")
     r = c.post(f"/ad/{d['token']}/delete")
     assert r.status_code == 200 and db.q1("SELECT stage FROM ad_brands WHERE id=?", (d["id"],))["stage"] == "optout"
-    assert "taken down" in r.text and "more emails from us" not in r.text
+    assert "Your preview is deleted and you won't get more emails from us." in r.text
     c.post(f"/ad/{b['token']}/delete")
     assert db.q1("SELECT stage FROM ad_brands WHERE id=?", (b["id"],))["stage"] == "paid", "a buyer's files stay"
     # a change request that stays open reminds Nikko once, a day later
+    db.ex("UPDATE ad_requests SET status='new' WHERE brand_id=?", (b["id"],))
     assert adspec.remind_requests() == 0
     db.ex("UPDATE ad_requests SET created_at=? WHERE brand_id=?", (db.iso(db.now() - adspec.timedelta(days=2)), b["id"]))
     assert adspec.remind_requests() == 1 and adspec.remind_requests() == 0
@@ -502,12 +508,18 @@ def test_emails_gated_and_replies():
         row = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
         assert row["stage"] == "contacted" and row["emails_sent"] == 1 and row["expires_at"]
         # no moving picture was made: none is announced
-        assert "preview:" not in json.dumps(adspec.ad_email(row, 0)[1]) and "again:" not in json.dumps(adspec.ad_email(row, 1)[1])
+        assert "preview:" not in json.dumps(adspec.ad_email(row, 0)[1]) and "moving:" not in json.dumps(adspec.ad_email(row, 1)[1])
         db.insert("shot_files", {"path": f"/i/{row['video_key']}.gif", "hash": "h", "ad_brand_id": b["id"], "created_at": db.iso()})
-        assert "Here it is again:" in json.dumps(adspec.ad_email(row, 1)[1])
+        assert "Here it is moving:" in json.dumps(adspec.ad_email(row, 1)[1])
         subject, blocks = adspec.ad_email(row, 0)
         body = json.dumps(blocks)
         assert "15-second ad for your BioCollagen Melt Mask" in body and "$" not in body, "no price in email 1"
+        assert "Would you rather use your own video?" in body
+        config.ADS_PRICE_CENTS = 9900
+        two = json.dumps(adspec.ad_email(row, 1)[1])
+        config.ADS_PRICE_CENTS = 0
+        assert "It's yours for $99, one time: the 15-second ad, ready to post or run as an ad." in two
+        assert "square" not in two and "Reply with any change you'd like and I'll make it first." in two
         assert any(b_[0] == "img" and b_[1].endswith(".gif") for b_ in blocks)
         # follow-up = a reply in the same thread
         db.ex("UPDATE ad_brands SET last_emailed_at=? WHERE id=?", (db.iso(db.now() - adspec.timedelta(days=4)), b["id"]))
@@ -540,6 +552,117 @@ def test_emails_gated_and_replies():
     print("emails + replies OK")
 
 
+def test_hand_made_uploads():
+    """Ads made on the PC (2026-12-20): only released videos come in, the next pass hosts them, the price in the ad is
+    read again before email 1, and no "last note" goes out between Christmas and New Year's Day."""
+    db.init()
+    c = TestClient(app)
+    b = _planned("Hand Co", "hand.example")
+    vid, gif, jpg = b"V" * 20_000, b"G" * 5_000, b"J" * 5_000
+    files = {"ad": ("ad.mp4", vid), "poster": ("p.jpg", jpg), "preview": ("p.gif", gif)}
+    form = {"music": "Track | licence", "price_cents": "3500", "variant": "Taffy (6 bags)"}
+    url = f"/api/ads/{b['id']}/finished"
+    assert c.post(url, files=files, data=form).status_code == 401, "the PC's key only"
+    config.VIDEO_WORKER_KEY = "k"
+    orig_rel = adspec.RELEASED_FILE
+    adspec.RELEASED_FILE = Path(TMP) / "ads_released.json"
+    orig_deploy = emailshots.deploy
+    try:
+        h = {"X-Worker-Key": "k"}
+        r = c.post(url, files=files, data=form, headers=h)
+        assert r.status_code == 400 and "released list" in r.json()["error"], "no list = nothing comes in"
+        adspec.RELEASED_FILE.write_text(json.dumps([hashlib.sha256(vid).hexdigest()]))
+        assert "price" in c.post(url, files=files, data={**form, "price_cents": "0"}, headers=h).json()["error"]
+        r = c.post(url, files=files, data=form, headers=h)
+        assert r.json() == {"ok": True, "has_email": True, "stage": "planned"}, r.text
+        assert adspec.publish_uploads() == {"skipped": "Cloudflare secrets missing", "waiting": 1}
+        sent = {}
+        emailshots.deploy = lambda f: sent.update(f)
+        config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "t", "a"
+        assert adspec.publish_uploads() == {"hosted": 1, "waiting": 0}
+        assert sorted(sent.values()) == sorted([vid, gif, jpg]) and adspec.publish_uploads() == {"waiting": 0}
+        row = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
+        assert row["stage"] == "rendered" and row["video_key"] and not db.get_blob(f"ad/{b['id']}/ad.mp4")
+        assert json.loads(row["plan_json"])["music"]["used"] == "Track | licence"
+        # price read again on their store
+        p = json.loads(row["product_json"])
+        js = p["url"] + ".js"
+        orig_raw = adspec._Reader._raw
+        def store(variants):
+            adspec._Reader._raw = fake_web({js: {"variants": variants}})
+        try:
+            store([{"title": "Taffy (6 bags)", "price": 3500, "available": True}])
+            assert adspec.price_still(row) is None
+            store([{"title": "Taffy (6 bags)", "price": 3900, "available": True}])
+            assert "no longer on their store" in adspec.price_still(row)
+            store([{"title": "Taffy (6 bags)", "price": 3500, "available": False}])
+            assert "sold out" in adspec.price_still(row)
+            store([{"title": "Other", "price": 3500, "available": True}])
+            assert "option shown" in adspec.price_still(row)
+            config.ADS_SEND = True
+            orig_hours = local.in_local_send_hours
+            local.in_local_send_hours = lambda city: True
+            try:
+                db.ex("UPDATE ad_brands SET stage='skipped' WHERE id!=? AND stage='rendered'", (b["id"],))
+                res = adspec.send_due()
+                assert res["sent"] == 0 and res["held_price"] == 1, res
+                assert "price check" in db.q1("SELECT render_error FROM ad_brands WHERE id=?", (b["id"],))["render_error"]
+                store([{"title": "Taffy (6 bags)", "price": 3500, "available": True}])
+                assert adspec.send_due()["sent"] == 1
+                row = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
+                days = (db.parse_iso(row["expires_at"]) - db.now()).days
+                assert days in (13, 14), "taken down 14 days after email 1"
+                # Christmas week: email 2 goes, the last note waits
+                db.ex("UPDATE ad_brands SET emails_sent=2, last_emailed_at=? WHERE id=?",
+                      (db.iso(db.now() - adspec.timedelta(days=4)), b["id"]))
+                real_now = db.now
+                from datetime import datetime, timezone
+                db.now = lambda: datetime(2026, 12, 27, 15, tzinfo=timezone.utc)
+                try:
+                    db.ex("UPDATE ad_brands SET last_emailed_at=?, expires_at=? WHERE id=?",
+                          ("2026-12-20T00:00:00+00:00", "2027-01-10T00:00:00+00:00", b["id"]))
+                    res = adspec.send_due()
+                    assert res["followups"] == 0 and res["held_holiday"] == 1, res
+                    db.now = lambda: datetime(2027, 1, 2, 15, tzinfo=timezone.utc)
+                    assert adspec.send_due()["followups"] == 1
+                finally:
+                    db.now = real_now
+            finally:
+                config.ADS_SEND = False
+                local.in_local_send_hours = orig_hours
+        finally:
+            adspec._Reader._raw = orig_raw
+        # after email 1 a new video only for a change the store asked for; the buy button waits meanwhile
+        assert "no change asked for" in c.post(url, files=files, data=form, headers=h).json()["error"]
+        config.ADS_PRICE_CENTS = 9900
+        try:
+            assert "Get my ad" in c.get(f"/ad/{row['token']}?staff=1").text
+            adspec.add_request(row, "page", "Use the pink one")
+            assert "Get my ad" not in c.get(f"/ad/{row['token']}?staff=1").text, "no buying the old ad"
+            assert c.post(f"/ad/{row['token']}/buy").status_code == 400
+            assert c.post(url, files=files, data=form, headers=h).json()["ok"]
+            db.ex("UPDATE ad_brands SET expires_at=? WHERE id=?", (db.iso(db.now() + adspec.timedelta(days=1)), b["id"]))
+            sent.clear()
+            assert adspec.publish_uploads() == {"hosted": 1, "waiting": 0} and sent
+            row2 = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
+            assert row2["video_key"] != row["video_key"], "a changed ad gets new file names"
+            assert row2["stage"] == "contacted" and (db.parse_iso(row2["expires_at"]) - db.now()).days >= 6
+            assert not adspec.open_change(row2) and "Get my ad" in c.get(f"/ad/{row['token']}?staff=1").text
+            # checkout can't outlive the preview
+            db.ex("UPDATE ad_brands SET expires_at=? WHERE id=?", (db.iso(db.now() + adspec.timedelta(minutes=20)), b["id"]))
+            assert c.post(f"/ad/{row['token']}/buy").status_code == 400
+        finally:
+            config.ADS_PRICE_CENTS = 0
+        r = c.get(f"/ad/{row['token']}?staff=1")
+        assert "v.muted=false" in r.text, "Sound on: tap the video"
+    finally:
+        config.VIDEO_WORKER_KEY = ""
+        adspec.RELEASED_FILE = orig_rel
+        emailshots.deploy = orig_deploy
+        config.CLOUDFLARE_API_TOKEN, config.CLOUDFLARE_ACCOUNT_ID = "", ""
+    print("hand-made uploads OK")
+
+
 if __name__ == "__main__":
     test_words_and_plan()
     test_targeting()
@@ -549,4 +672,5 @@ if __name__ == "__main__":
     test_render_slot()
     test_ad_page_and_checkout()
     test_emails_gated_and_replies()
+    test_hand_made_uploads()
     print("ADS PASSED", "postgres" if db.is_pg() else "sqlite", TMP)
