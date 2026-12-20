@@ -32,7 +32,7 @@ def _ctx(b, staff: bool, sent: bool = False, paid: bool = False) -> dict:
     return {"b": b, "p": p, "store": store, "staff": staff, "sent": sent, "paid": bool(b["paid_at"]),
             "thanks": paid and bool(b["paid_at"]),
             "video": adspec.video_url(b, "mp4"), "poster": adspec.video_url(b, "jpg"), "extras": extras,
-            "price": money(config.ADS_PRICE_CENTS) if config.ADS_PRICE_CENTS and not adspec.open_change(b) else "",
+            "price": money(adspec.price_cents(b)) if adspec.price_cents(b) and not adspec.open_change(b) else "",
             "product_price": adspec.price_text(p),
             "take_down": adspec.take_down_day(b), "seconds": config.ADS_SECONDS,
             "color": store.get("color") or "#1e5ac8"}
@@ -87,7 +87,7 @@ def ad_delete(token: str, staff: str = Form("")):
 def ad_buy(token: str):
     """Stripe checkout for the ad. Closed until ADS_PRICE_CENTS is set (priced after the sample ads)."""
     b = adspec.get(token)
-    if not b or adspec.is_expired(b) or not b["video_key"] or not config.ADS_PRICE_CENTS or b["paid_at"] \
+    if not b or adspec.is_expired(b) or not b["video_key"] or not adspec.price_cents(b) or b["paid_at"] \
             or adspec.open_change(b):
         raise HTTPException(400, "Unknown product")
     # checkout can't outlive the preview: files of a preview past its take-down day are already offline
@@ -107,7 +107,7 @@ def ad_buy(token: str):
     p = json.loads(b["product_json"] or "{}")
     session = stripe.checkout.Session.create(
         mode="payment",
-        line_items=[{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": config.ADS_PRICE_CENTS,
+        line_items=[{"quantity": 1, "price_data": {"currency": "usd", "unit_amount": adspec.price_cents(b),
                                                    "product_data": {"name": f"{config.BRAND} product ad",
                                                                     "description": f"{config.ADS_SECONDS}-second ad "
                                                                     f"for {p.get('short_title', 'your product')}"}}}],
@@ -125,12 +125,12 @@ def _paid(b, session_id: str, email: str | None) -> None:
     if b["paid_at"]:
         return
     # upload_token = the ad page token, so the checkout success page finds its way back (app._after_payment)
-    db.insert("orders", {"stripe_session_id": session_id, "tier": "product_ad", "price_cents": config.ADS_PRICE_CENTS,
+    db.insert("orders", {"stripe_session_id": session_id, "tier": "product_ad", "price_cents": adspec.price_cents(b),
                          "email": email, "upload_token": b["token"], "created_at": db.iso()})
     db.update("ad_brands", b["id"], {"paid_at": db.iso(), "stage": "paid", "updated_at": db.iso()})
     from . import emailer
-    emailer.alert("Product ad sold", f"{b['name']} bought its ad ({money(config.ADS_PRICE_CENTS)}). "
-                  f"Admin: {config.admin_link('/admin/ads')}", push=f"SOLD: product ad ({money(config.ADS_PRICE_CENTS)})",
+    emailer.alert("Product ad sold", f"{b['name']} bought its ad ({money(adspec.price_cents(b))}). "
+                  f"Admin: {config.admin_link('/admin/ads')}", push=f"SOLD: product ad ({money(adspec.price_cents(b))})",
                   click=config.admin_link("/admin/ads"), priority="urgent", tags="moneybag,tada")
 
 
@@ -147,9 +147,9 @@ def stripe_paid(ref: str, session_id: str, email: str | None) -> str | None:
 @app.post("/api/ads/{bid}/finished", dependencies=[Depends(_worker)])
 async def ad_finished(bid: int, ad: UploadFile = File(...), poster: UploadFile = File(...),
                       preview: UploadFile = File(...), music: str = Form(""), price_cents: int = Form(0),
-                      variant: str = Form(""), price_from: str = Form("")):
+                      variant: str = Form(""), price_from: str = Form(""), offer_cents: int = Form(0)):
     files = {"ad.mp4": await ad.read(), "poster.jpg": await poster.read(), "preview.gif": await preview.read()}
-    why = adspec.upload_finished(bid, files, music, price_cents, variant, price_from == "1")
+    why = adspec.upload_finished(bid, files, music, price_cents, variant, price_from == "1", offer_cents)
     if why:
         return JSONResponse({"ok": False, "error": why}, status_code=400)
     b = db.q1("SELECT contact_email, stage FROM ad_brands WHERE id=?", (bid,))

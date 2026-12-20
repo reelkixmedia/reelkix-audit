@@ -632,6 +632,17 @@ def test_hand_made_uploads():
                 local.in_local_send_hours = orig_hours
         finally:
             adspec._Reader._raw = orig_raw
+        # its own offer (the first photo ads: $49.50); the setting is the price for the rest
+        config.ADS_PRICE_CENTS = 9900
+        try:
+            db.update("ad_brands", b["id"], {"plan_json": json.dumps({**json.loads(row["plan_json"]), "offer_cents": 4950})})
+            r2 = db.q1("SELECT * FROM ad_brands WHERE id=?", (b["id"],))
+            assert adspec.price_cents(r2) == 4950 and "$49.50" in json.dumps(adspec.ad_email(r2, 1)[1])
+            assert "Get my ad · $49.50" in c.get(f"/ad/{row['token']}?staff=1").text
+            db.update("ad_brands", b["id"], {"plan_json": row["plan_json"]})
+            assert adspec.price_cents(row) == 9900
+        finally:
+            config.ADS_PRICE_CENTS = 0
         # after email 1 a new video only for a change the store asked for; the buy button waits meanwhile
         assert "no change asked for" in c.post(url, files=files, data=form, headers=h).json()["error"]
         config.ADS_PRICE_CENTS = 9900

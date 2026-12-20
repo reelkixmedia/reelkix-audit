@@ -1248,8 +1248,16 @@ def _released_hashes() -> set[str]:
         return set()
 
 
+def price_cents(b) -> int:
+    """What this ad costs: its own offer (Nikko 2026-12-20: the first photo ads at 50% off, $49.50; AI ads are the
+    $99 ones), else ADS_PRICE_CENTS. 0 = no buy button."""
+    if not config.ADS_PRICE_CENTS:
+        return 0
+    return int((json.loads(b["plan_json"] or "{}")).get("offer_cents") or config.ADS_PRICE_CENTS)
+
+
 def upload_finished(bid: int, files: dict[str, bytes], music: str, price_cents: int, variant: str = "",
-                    price_from: bool = False) -> str | None:
+                    price_from: bool = False, offer_cents: int = 0) -> str | None:
     """A finished, fact-checked ad from the PC: kept in the database until the next pass hosts it. Returns why it was
     refused, or None. price_cents (+ the option's name, or "from" = their lowest price) is the price the ad shows: it is
     read again on their store before email 1."""
@@ -1276,6 +1284,10 @@ def upload_finished(bid: int, files: dict[str, bytes], music: str, price_cents: 
     plan = json.loads(b["plan_json"] or "{}")
     plan["music"] = {**(plan.get("music") or {}), "used": music.strip()[:300]}
     plan["price_check"] = {"cents": int(price_cents), "variant": variant.strip()[:120], "from": bool(price_from)}
+    if offer_cents > 0:
+        plan["offer_cents"] = int(offer_cents)
+    else:
+        plan.pop("offer_cents", None)
     db.update("ad_brands", bid, {"plan_json": json.dumps(plan), "render_error": "uploaded: hosted on the next pass",
                                  "updated_at": db.iso()})
     return None
@@ -1458,7 +1470,7 @@ def ad_email(b, step: int) -> tuple[str, list]:
                   ("p", "Would you rather use your own video? Film your product, send it in, and I'll edit it into an "
                         "ad for you, at the same price."), sig]
     elif step == 1:
-        price = money(config.ADS_PRICE_CENTS / 100) if config.ADS_PRICE_CENTS else ""
+        price = money(price_cents(b) / 100) if price_cents(b) else ""
         blocks = [("p", "Hi again,"),
                   ("p", f"Quick follow-up on the ad I made for your {p['short_title']}."
                         f"{' Here it is moving:' if gif else ''}")]
