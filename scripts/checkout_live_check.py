@@ -37,10 +37,15 @@ for s in stripe.checkout.Session.list(limit=100).auto_paging_iter():
     s = plain(s)
     if (s.get("metadata") or {}).get("app") == config.STRIPE_APP_TAG:
         mine.setdefault(s["metadata"].get("ref"), []).append(s)
-people = db.q("SELECT token, checkout_at, price_seen_at, first_visit_at, visits, stage, source FROM businesses WHERE checkout_at IS NOT NULL ORDER BY checkout_at")
+people = db.q("SELECT * FROM businesses WHERE checkout_at IS NOT NULL ORDER BY checkout_at")
 print("businesses that opened the checkout:", len(people), "| Stripe payment pages for them:", sum(p["token"] in mine for p in people))
 for i, p in enumerate(people, 1):
-    print(f"person {i}: opened {p['checkout_at'][:16]} UTC | first visit {(p['first_visit_at'] or '-')[:16]} | visits {p['visits']} | from {p['source'] or 'email'}")
+    t = lambda k: db.parse_iso(p[k]) if p[k] else None  # noqa: E731
+    after = lambda a, b: f"{(t(b) - t(a)).total_seconds():.0f} s" if t(a) and t(b) else "never"  # noqa: E731
+    mail = (p["contact_email"] or "").rsplit("@", 1)[-1].lower()
+    print(f"person {i}: checkout {p['checkout_at'][:16]} UTC | visits {p['visits']} | emails {p['emails_sent']} | {'free mailbox' if mail in ('gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'aol.com', 'icloud.com') else 'company mailbox'}"
+          f" | last email -> link opened {after('last_emailed_at', 'link_opened_at')} | -> page {after('last_emailed_at', 'first_visit_at')}"
+          f" | page -> price on screen {after('first_visit_at', 'price_seen_at')} | page -> checkout {after('first_visit_at', 'checkout_at')}")
     for s in mine.get(p["token"], []):
         tried = "?"
         if s.get("payment_intent"):
@@ -49,8 +54,17 @@ for i, p in enumerate(people, 1):
                 tried = f"{pi['status']}, error: {(pi.get('last_payment_error') or {}).get('code')}"
             except Exception as e:  # noqa: BLE001
                 tried = type(e).__name__
-        print(f"   Stripe page: {s['metadata'].get('tier')} ${s['amount_total'] / 100:.0f} | {s['status']}/{s['payment_status']} | typed an email: "
+        print(f"   Stripe page: {s['metadata'].get('tier')} ${s['amount_total'] / 100:.0f} | ways to pay: {', '.join(s.get('payment_method_types') or [])} | {s['status']}/{s['payment_status']} | typed an email: "
               f"{bool((s.get('customer_details') or {}).get('email'))} | payment tried: {tried if s.get('payment_intent') else 'no'}")
+
+try:  # would Stripe take "no slow bank payments"?
+    s = stripe.checkout.Session.create(mode="payment", success_url="https://reelkix.com", excluded_payment_method_types=["us_bank_account"],
+                                       managed_payments={"enabled": False}, line_items=[{"quantity": 1, "price_data": {
+                                           "currency": "usd", "unit_amount": 24900, "product_data": {"name": "check"}}}])
+    print("without bank payments:", ", ".join(s.payment_method_types))
+    stripe.checkout.Session.expire(s.id)
+except Exception as e:  # noqa: BLE001
+    print("without bank payments: refused,", type(e).__name__, str(getattr(e, "param", "")))
 
 TOK = "checkoutlivetest" + db.token(8)
 real = db.q1("SELECT token FROM businesses WHERE stage='built' AND kind='no_website' AND paid_at IS NULL AND hold_reason IS NULL AND expires_at>? ORDER BY id DESC LIMIT 1", (db.iso(),))
@@ -65,7 +79,7 @@ try:
     with sync_playwright() as p:
         br = p.chromium.launch()
         for dev in ("iPhone 15", "Desktop Chrome"):
-            for tier in ("website", "website_pro") if dev == "iPhone 15" else ("website",):  # each click alerts Nikko's phone
+            for tier in ("website",) if dev == "iPhone 15" else ("website_pro",):  # each click alerts Nikko's phone
                 cx = br.new_context(**p.devices[dev])
                 pg = cx.new_page()
                 pg.route("**/price-seen", lambda r: r.abort())
@@ -77,13 +91,16 @@ try:
                     f.locator("button").click(timeout=15000)
                     pg.wait_for_url(re.compile(r"https://(checkout\.stripe\.com|pay\.)"), timeout=60000)
                     made.append(re.search(r"cs_live_\w+", pg.url).group(0))
-                    pg.wait_for_timeout(9000)
-                    text = pg.inner_text("body")
-                    card = pg.locator("input[name=cardNumber], [data-testid*=card], #cardNumber").count()
+                    form = None  # Stripe draws the form inside a frame, some seconds later
+                    for _ in range(40):
+                        form = next((f for f in pg.frames if f.locator("button:has-text('Pay')").count() and re.search(r"Payment method|Card", f.inner_text("body"))), None)
+                        if form:
+                            break
+                        pg.wait_for_timeout(1000)
                     say(f"{dev}, {tier}: the button opens Stripe", True, f"| button: {re.sub(chr(10), ' ', label)}")
-                    say(f"{dev}, {tier}: price on Stripe is ${want[tier]}", f"${want[tier]}.00" in text)
-                    say(f"{dev}, {tier}: card payment offered", card or re.search(r"card", text, re.I))
-                    say(f"{dev}, {tier}: a pay button is there", pg.locator("button[type=submit]").count())
+                    say(f"{dev}, {tier}: price on Stripe is ${want[tier]}", f"${want[tier]}.00" in pg.inner_text("body"))
+                    say(f"{dev}, {tier}: the form with card and Pay button is there", form)
+                    pg.wait_for_timeout(1500)
                     pg.screenshot(path=f"stripe_{tier}_{dev.split()[0]}.png", full_page=True)
                 except Exception as e:  # noqa: BLE001
                     say(f"{dev}, {tier}", False, type(e).__name__ + " at " + re.sub(r"[?#].*|/b/\S+|/c/pay\S+", "", pg.url))
