@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+os.environ["ROBOT_CLICK_S"] = "0"  # emails and visits follow each other at once here; the mail-filter rule is tested in test_stripe.py
 from creator_audit import config, db, local, tasks  # noqa: E402
 config.PITCH_SHORT_TEST = False  # on only in test_short_first_2026_12_15
 from creator_audit.app import app  # noqa: E402

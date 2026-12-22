@@ -186,6 +186,14 @@ TASKS = [
 ]
 
 
+def _reconcile_paid() -> dict:
+    from .app import reconcile_paid  # imported late: the web app imports this package's other parts
+    return reconcile_paid()
+
+
+TASKS.insert(0, ("paid_orders", timedelta(minutes=15), None, None, _reconcile_paid))  # first: nobody who paid waits
+
+
 def tick() -> None:
     for name, every, hour, wd, fn in TASKS:
         if _due(name, every, hour, wd):

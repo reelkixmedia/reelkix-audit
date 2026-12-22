@@ -653,6 +653,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN rating_band TEXT",  # low (<3.5) / mid / top (4.7+): a band only, never the rating
     "ALTER TABLE businesses ADD COLUMN email_round INTEGER",  # 2 = came back after the rest (local.bring_back)
     "ALTER TABLE businesses ADD COLUMN price_seen_at TEXT",  # scrolled to the price on their preview page
+    "ALTER TABLE businesses ADD COLUMN robot_at TEXT",  # a mail filter opened the link right after our email (not a visit)
     "ALTER TABLE businesses ADD COLUMN checkout_at TEXT",  # opened the checkout
     "ALTER TABLE lead_pool ADD COLUMN business_id INTEGER",  # kept rows hold on to the phone for this preview's Call button
     # 2026-12-11 spec product ads

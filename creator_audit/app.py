@@ -130,6 +130,8 @@ def checkout(tier: str = Form(...), ref: str = Form(""), email: str = Form(""), 
         off = offer["cents"] if offer else 0
         total = money(_tier_price(tier, b) + _addon_cents(addon) - off)
         what = f"{b['category']} in {b['city']}"
+    # a mail filter that presses every button gets the Stripe page too, but isn't counted and nobody is alerted
+    if b is not None and not local.robot_click(b, config.ROBOT_CLICK_S * (1 if b["first_visit_at"] else 2)):
         db.ex("UPDATE businesses SET checkout_at=COALESCE(checkout_at, ?) WHERE id=?", (db.iso(), b["id"]))
         emailer.alert(f"Checkout opened: {what}", f"A business opened the {total} "
                       f"checkout ({tier}{' + domain' if addon else ''}{', email offer' if off else ''}). "
@@ -413,7 +415,7 @@ async def stripe_webhook(request: Request, stripe_signature: str = Header(None))
     event = json.loads(payload)  # plain dicts: newer stripe objects have no .get() and paid orders were lost (2026-12-16)
     obj = event["data"]["object"]
     md = obj.get("metadata") or {}
-    if event["type"] == "checkout.session.completed" and obj.get("payment_status") == "paid":
+    if event["type"] in ("checkout.session.completed", "checkout.session.async_payment_succeeded") and obj.get("payment_status") == "paid":
         if md.get("app") != config.STRIPE_APP_TAG:
             return {"ok": True, "ignored": "not an audit/website checkout"}  # Payment Links for other products
         email = (obj.get("customer_details") or {}).get("email")
@@ -425,6 +427,28 @@ async def stripe_webhook(request: Request, stripe_signature: str = Header(None))
             for s in sessions.data:
                 db.ex("UPDATE orders SET status='refunded' WHERE stripe_session_id=?", (s.id,))
     return {"ok": True}
+
+
+def reconcile_paid(days: int = 5) -> dict:
+    """Every pass (tasks.py): a paid Stripe checkout of ours without an order gets its order now, whatever went wrong with
+    Stripe's message to us (server asleep, a bug like 2026-12-16) and with the page after paying."""
+    if not config.STRIPE_SECRET_KEY:
+        return {"skipped": "no STRIPE_SECRET_KEY"}
+    import stripe
+    stripe.api_key = config.STRIPE_SECRET_KEY
+    now, stats = int(db.now().timestamp()), {"paid": 0, "recovered": 0}
+    for s in stripe.checkout.Session.list(limit=100, status="complete", created={"gte": now - days * 86400}).auto_paging_iter():
+        s = json.loads(str(s))
+        md = s.get("metadata") or {}
+        if md.get("app") != config.STRIPE_APP_TAG or s.get("payment_status") != "paid":
+            continue
+        stats["paid"] += 1
+        if now - (s.get("created") or 0) < 900 or db.q1("SELECT 1 FROM orders WHERE stripe_session_id=?", (s["id"],)):
+            continue  # just now: the webhook and the page after paying come first
+        fulfill(s["id"], md.get("tier", "standard"), (s.get("customer_details") or {}).get("email"), md.get("ref", ""),
+                md.get("addon", ""), _off(md))
+        stats["recovered"] += 1
+    return stats
 
 
 # ------------------------------------------------------------------ upload

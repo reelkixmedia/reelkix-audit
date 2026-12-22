@@ -161,6 +161,12 @@ body{padding-bottom:76px}}
 {# the bar shows only while the real button is off the screen #}
 var seen={{ 'true' if staff else 'false' }},io=new IntersectionObserver(function(es){var on=es[es.length-1].isIntersecting;st.classList.toggle('on',!on);
 if(on&&!seen){seen=true;fetch('/b/{{ b.token }}/price-seen',{method:'POST',keepalive:true}).catch(function(){})}},{threshold:.5});io.observe(buy);})();
+(function(){ {# the free server sleeps after 15 quiet minutes: wake it when they come back to this tab, before they press buy #}
+var last=Date.now(),fs=document.querySelectorAll('form[action="/checkout"]');
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&Date.now()-last>300000){last=Date.now();fetch('/audit-health').catch(function(){})}});
+function busy(on){fs.forEach(function(f){f.dataset.busy=on?'1':'';f.querySelector('button').style.opacity=on?'.55':''})}
+fs.forEach(function(f){f.addEventListener('submit',function(e){if(f.dataset.busy==='1'){e.preventDefault();return}busy(true);setTimeout(function(){busy(false)},90000)})});
+window.addEventListener('pageshow',function(){busy(false)});})();
 </script>{% endif %}
 <script>
 (function(){var f=document.getElementById('change');if(!f||!window.fetch)return;

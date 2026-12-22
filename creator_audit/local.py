@@ -706,8 +706,21 @@ def preview_context(b, d: dict) -> dict:
                                  key=lambda c: -sitecheck.WEIGHTS.get(c["key"], 0))}  # biggest problems first
 
 
+def robot_click(b, seconds: int | None = None) -> bool:
+    """Opened within a minute of our last email: a mail filter checking the links. It must not count as a visit (a visit
+    stops their emails and alerts Nikko). A person who comes back, or stays and presses something later, still counts."""
+    seconds = config.ROBOT_CLICK_S if seconds is None else seconds
+    wrote = db.parse_iso(_col(b, "last_emailed_at"))
+    if not wrote or not seconds or not timedelta(0) <= db.now() - wrote < timedelta(seconds=seconds):
+        return False
+    db.ex("UPDATE businesses SET robot_at=COALESCE(robot_at, ?) WHERE id=?", (db.iso(), b["id"]))
+    return True
+
+
 def record_visit(b) -> bool:
     """Count a visit to the preview. True on the business's first visit (the hot-lead moment)."""
+    if robot_click(b):
+        return False
     db.ex("UPDATE businesses SET visits=visits+1, first_visit_at=COALESCE(first_visit_at, ?), updated_at=?, "
           "stage=CASE WHEN stage IN ('built','contact_found','approved','contacted') THEN 'visited' ELSE stage END "
           "WHERE id=?", (db.iso(), db.iso(), b["id"]))
@@ -1001,8 +1014,9 @@ def record_link_open(path: str) -> None:
     """Someone opened the link in our email: the waiting page says so on its first ping. Counted apart from a visit,
     which needs the preview itself to load, so people who gave up waiting aren't invisible any more."""
     m = re.fullmatch(r"/b/([A-Za-z0-9_-]{16,64})", path or "")
-    if m:
-        db.ex("UPDATE businesses SET link_opened_at=COALESCE(link_opened_at, ?) WHERE token=?", (db.iso(), m.group(1)))
+    b = db.q1("SELECT * FROM businesses WHERE token=?", (m.group(1),)) if m else None
+    if b and not robot_click(b):
+        db.ex("UPDATE businesses SET link_opened_at=COALESCE(link_opened_at, ?) WHERE id=?", (db.iso(), b["id"]))
 
 
 def _possessive(name: str) -> str:
