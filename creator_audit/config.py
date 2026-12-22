@@ -194,6 +194,8 @@ OUTREACH_FOLLOWUP_DAYS = _i("OUTREACH_FOLLOWUP_DAYS", 4)
 OUTREACH_MAX_FOLLOWUPS = _i("OUTREACH_MAX_FOLLOWUPS", 2)  # creators first emailed before LOCAL_SEQUENCE_V2_FROM keep 1
 OUTREACH_SEND_HOURS = (_i("OUTREACH_SEND_START_HOUR", 9), _i("OUTREACH_SEND_END_HOUR", 17))
 # Local-business pitches (reports/Cold email reply tactics.md): replies peak ~7 a.m. local; 3 emails over ~8 days
+# Nikko 2026-12-22: no emails to businesses on these days (their own local date); everything waits and goes out after
+NO_PITCH_DAYS = {"2026-12-24", "2026-12-25"}
 LOCAL_SEND_HOURS = (_i("LOCAL_SEND_START_HOUR", 7), _i("LOCAL_SEND_END_HOUR", 11))
 LOCAL_MAX_FOLLOWUPS = _i("LOCAL_MAX_FOLLOWUPS", 2)
 LOCAL_FOLLOWUP_DAYS = _i("LOCAL_FOLLOWUP_DAYS", 4)

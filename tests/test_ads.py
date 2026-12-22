@@ -623,6 +623,10 @@ def test_hand_made_uploads():
                           ("2026-12-20T00:00:00+00:00", "2027-01-10T00:00:00+00:00", b["id"]))
                     res = adspec.send_due()
                     assert res["followups"] == 0 and res["held_holiday"] == 1, res
+                    db.now = lambda: datetime(2026, 12, 24, 15, tzinfo=timezone.utc)
+                    db.ex("UPDATE ad_brands SET emails_sent=1 WHERE id=?", (b["id"],))
+                    assert adspec.send_due()["followups"] == 0, "nothing goes out on Dec 24 and 25"
+                    db.ex("UPDATE ad_brands SET emails_sent=2 WHERE id=?", (b["id"],))
                     db.now = lambda: datetime(2027, 1, 2, 15, tzinfo=timezone.utc)
                     assert adspec.send_due()["followups"] == 1
                 finally:

@@ -354,10 +354,12 @@ def _sent_today() -> int:
 def send_due(ignore_hours: bool = False) -> dict:
     if not config.CREATOR_LANE_ON:
         return {"skipped": "creator audits on hold"}
-    from .local import local_hour
+    from .local import day_off, local_hour
     h = local_hour(None)  # US Eastern (the scheduler runs on UTC machines)
     if not ignore_hours and not (config.OUTREACH_SEND_HOURS[0] <= h < config.OUTREACH_SEND_HOURS[1]):
         return {"skipped": "outside send hours"}
+    if not ignore_hours and day_off(None):
+        return {"skipped": "holiday"}
     why = emailer.wording_hold(*emailer.COLD_LANES["creator"])
     if why:
         return {"waiting_fact_check": why}

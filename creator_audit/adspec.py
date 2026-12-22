@@ -1514,7 +1514,8 @@ def send_due() -> dict:
         done = res["sent"] + res["followups"]
         if room <= 0 or (config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS):
             break
-        if not local.in_local_send_hours(f"x {b['region'] or 'NY'}"):
+        where = f"x {b['region'] or 'NY'}"
+        if not local.in_local_send_hours(where) or local.day_off(where):
             continue
         if emailer.is_dnc(b["contact_email"], "ad:" + b["domain"]) or is_expired(b):
             res["blocked"] += 1

@@ -513,7 +513,13 @@ def test_engine_fixes_2026_12_08():
         assert local.send_emails()["visitor"] == 0
         config.LOCAL_VISITOR_FOLLOWUP = True
         assert local.send_emails()["visitor"] == 0  # visited minutes ago: wait VISITOR_FOLLOWUP_HOURS
+        from datetime import datetime, timezone
+        for day, off in ((23, False), (24, True), (25, True), (28, False)):  # Christmas (Nikko 2026-12-22)
+            with mock.patch.object(db, "now", return_value=datetime(2026, 12, day, 15, tzinfo=timezone.utc)):
+                assert local.day_off("Tampa FL") is off and local.day_off("Reno NV") is off, day
         db.ex("UPDATE businesses SET first_visit_at=? WHERE id=?", (db.iso(db.now() - __import__("datetime").timedelta(days=1)), b["id"]))
+        with mock.patch.object(local, "day_off", return_value=True), mock.patch.object(local, "local_weekday", return_value=3):
+            assert local.send_emails(weekdays_only=True)["visitor"] == 0  # a holiday: everybody waits
         assert local.send_emails()["visitor"] == 1
         assert local.send_emails()["visitor"] == 0
     finally:

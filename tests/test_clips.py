@@ -98,6 +98,8 @@ def test_clip_flow():
     sat = datetime(2026, 11, 28, 16, 0, tzinfo=timezone.utc)
     wed = datetime(2026, 12, 2, 16, 0, tzinfo=timezone.utc)
     assert not clips.in_send_window(sat) and clips.in_send_window(wed)
+    for d in (24, 25):  # Christmas (Nikko 2026-12-22)
+        assert not clips.in_send_window(datetime(2026, 12, d, 16, 0, tzinfo=timezone.utc))
     before = len(outbox())
     res = clips.send_due(ignore_hours=True)
     assert res["pitches"] == 1, res

@@ -292,6 +292,8 @@ def retire(feed_urls: list[str], reason: str) -> int:
 # ------------------------------------------------------------------ sending (scheduler)
 def in_send_window(now: datetime | None = None) -> bool:
     local = (now or db.now()).astimezone(ZoneInfo(config.CLIP_SEND_TZ))
+    if local.strftime("%Y-%m-%d") in config.NO_PITCH_DAYS:
+        return False
     return local.weekday() < 5 and config.OUTREACH_SEND_HOURS[0] <= local.hour < config.OUTREACH_SEND_HOURS[1]
 
 

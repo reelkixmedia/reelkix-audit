@@ -1718,7 +1718,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
         done = res["sent"] + res["followups"] + res["visitor"]
         if config.PITCH_MAX_PER_PASS and done >= config.PITCH_MAX_PER_PASS:
             break
-        if not in_local_send_hours(b["city"]) or (weekdays_only and local_weekday(b["city"]) >= 5):
+        if not in_local_send_hours(b["city"]) or (weekdays_only and (local_weekday(b["city"]) >= 5 or day_off(b["city"]))):
             continue  # nationwide: wait for business hours in the business's own time zone
         if emailer.block_dead_domain(b["contact_email"]):  # would only bounce, and bounces hold the daily sends down
             if kind == "first":
@@ -1844,6 +1844,11 @@ def local_hour(city: str | None) -> int:
 def local_weekday(city: str | None) -> int:
     """Monday = 0 ... Sunday = 6, where the business is."""
     return (db.now() + timedelta(hours=_utc_offset(city))).weekday()
+
+
+def day_off(city: str | None) -> bool:
+    """A holiday where the business is: no first email and no follow-up in any lane."""
+    return (db.now() + timedelta(hours=_utc_offset(city))).strftime("%Y-%m-%d") in config.NO_PITCH_DAYS
 
 
 def in_local_send_hours(city: str | None) -> bool:
