@@ -1,0 +1,28 @@
+# Does the live buy button reach a working Stripe page? By hand only, never pays, no names in the log (scripts/checkout_live_check.py).
+name: checkout-check
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -q -r requirements.txt playwright && playwright install --with-deps chromium >/dev/null
+      - run: PYTHONPATH=. python scripts/checkout_live_check.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          BASE_URL: https://reelkix.com
+          SITE_URL: https://reelkix.com
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stripe-page
+          path: stripe_*.png
+          retention-days: 1
+          if-no-files-found: ignore
