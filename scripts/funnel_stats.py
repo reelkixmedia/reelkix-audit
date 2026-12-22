@@ -284,3 +284,25 @@ risky = [b for b in first if local.risky_address(b)]
 print(f"\n== First emails held back because the address type bounces too often: {len(risky)} of {len(first)}")
 show("Second round", "SELECT COALESCE(email_round,1) round, stage, COUNT(*) n FROM businesses WHERE emails_sent>0 OR "
      "email_round IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2")
+
+# 2026-12-22: who opens their preview, and what the hand-sent messages and product ads did (counts only)
+WEBMAIL_SQL = "(" + " OR ".join(f"lower(contact_email) LIKE '%@{d}'" for d in sorted(local.mailcheck.WEBMAIL)) + ")"
+show("Who opens: site or not, address type, restaurant or not",
+     f"SELECT kind, CASE WHEN {WEBMAIL_SQL} THEN 'webmail' ELSE 'company' END inbox, "
+     "CASE WHEN lower(category) LIKE '%restaurant%' THEN 'restaurant' ELSE 'other' END trade, COUNT(*) emailed, "
+     "SUM(first_visit_at IS NOT NULL) visited, SUM(price_seen_at IS NOT NULL) saw_price FROM businesses "
+     "WHERE emails_sent>0 GROUP BY 1,2,3 ORDER BY visited DESC, emailed DESC")
+show("Waiting for a first email: the same groups",
+     f"SELECT kind, CASE WHEN {WEBMAIL_SQL} THEN 'webmail' ELSE 'company' END inbox, "
+     "CASE WHEN lower(category) LIKE '%restaurant%' THEN 'restaurant' ELSE 'other' END trade, COUNT(*) waiting "
+     "FROM businesses WHERE stage='approved' AND emails_sent=0 GROUP BY 1,2,3 ORDER BY waiting DESC")
+show("Messages sent by hand, by kind", "SELECT lane, status, COUNT(*) n, SUM(business_id IS NOT NULL) site_ready "
+     "FROM social_leads GROUP BY 1,2 ORDER BY 1,2")
+show("Product ads", "SELECT stage, COUNT(*) n, SUM(emails_sent) emails, SUM(first_visit_at IS NOT NULL) visited, "
+     "SUM(video_key IS NOT NULL) with_video, SUM(render_error IS NOT NULL) with_note FROM ad_brands GROUP BY 1 ORDER BY n DESC")
+held = [b for b in db.q("SELECT * FROM ad_brands WHERE stage='rendered' AND emails_sent=0 AND video_key IS NOT NULL")]
+print("  waiting ads: " + str([{"no_contact_wanted": bool(emailer.is_dnc(b["contact_email"], "ad:" + b["domain"])),
+                               "expired": bool(b["expires_at"] and b["expires_at"] < db.iso()),
+                               "fact_check_hold": bool(emailer.wording_hold("ads")),
+                               "dead_address_domain": local.mailcheck.status(b["contact_email"]) if hasattr(local.mailcheck, "status") else "?"}
+                              for b in held]))

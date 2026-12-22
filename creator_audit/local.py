@@ -1520,12 +1520,20 @@ def _band(b) -> str:
     return v or ("top" if _top(b) else "unknown")
 
 
+def likely_to_click(b) -> int:
+    """Send order inside a tier and rating band, 0 = first. 2026-12-22, counted over the 300 website businesses emailed
+    so far: 6 of 142 with a company address opened their preview and 0 of 158 with Gmail and the like; restaurants 4 of
+    28, every other trade together 2 of 272. Only the order changes: everybody still gets their email."""
+    webmail = (_col(b, "contact_email") or "").lower().rsplit("@", 1)[-1] in mailcheck.WEBMAIL
+    return int(webmail) + int("restaurant" not in (b["category"] or "").lower())
+
+
 def queue_order(rows) -> list:
     """First-email order. From NEED_FIRST_FROM (Nikko 2026-12-14: "we are pitching at million dollar homes when they're
     on mobile homes that actually need help"): most in need first, no website, then a visibly broken one, then
     modern sites (_tier); inside each, the rating bands take turns (mid, low, top, then ones built before bands
-    existed) so every day reaches all of them and the funnel report can show who buys; big-ticket trades first
-    inside a band, approved_at order after that. Before that day: queue_key (top-rated big-ticket first)."""
+    existed) so every day reaches all of them and the funnel report can show who buys; the ones most likely to
+    open it first inside a band (likely_to_click), then big-ticket trades, approved_at order after that. Before that day: queue_key (top-rated big-ticket first)."""
     rows = list(rows)
     try:
         need_first = db.now() >= db.parse_iso(config.NEED_FIRST_FROM + "T00:00:00+00:00")
@@ -1540,7 +1548,7 @@ def queue_order(rows) -> list:
             if _tier(b) == tier:
                 lanes[_band(b)].append(b)
         for k in lanes:
-            lanes[k].sort(key=lambda b: 0 if big_ticket(b["category"] or "") else 1)  # stable: approved_at within
+            lanes[k].sort(key=lambda b: (likely_to_click(b), 0 if big_ticket(b["category"] or "") else 1))  # stable: approved_at within
         while any(lanes.values()):
             for k in lanes:
                 if lanes[k]:

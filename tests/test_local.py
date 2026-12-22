@@ -1621,6 +1621,15 @@ def test_need_first_2026_12_14():
     with mock.patch.object(config, "NEED_FIRST_FROM", "2000-01-01"):
         got = [r["n"] for r in local.queue_order(rows)]
     assert got == ["n-mid-roof", "n-low", "n-top", "n-old", "n-mid1", "n-oldtop", "n-mid2", "b-low", "m-top"], got
+    # 2026-12-22: inside a band, company addresses and restaurants first (they are the ones that click); need still leads
+    def mail(n, addr, cat="nail salon", site=broken):
+        return {**row(n, "mid", site, cat), "contact_email": addr}
+    rows = [mail("gmail", "a@gmail.com"), mail("own", "a@shop.example"), mail("roof-gmail", "a@yahoo.com", "roofing contractor"),
+            mail("rest-gmail", "b@gmail.com", "restaurant"), mail("rest-own", "a@cafe.example", "restaurant"),
+            mail("nosite-gmail", "c@gmail.com", site=None)]
+    with mock.patch.object(config, "NEED_FIRST_FROM", "2000-01-01"):
+        got = [r["n"] for r in local.queue_order(rows)]
+    assert got == ["nosite-gmail", "rest-own", "rest-gmail", "own", "roof-gmail", "gmail"], got
     # new scans skip under the floor
     with mock.patch.object(config, "LOCAL_MIN_RATING", 9.0), mock.patch.object(local, "_searches_today", return_value=0):
         st = local.daily_scan(max_searches=1)
