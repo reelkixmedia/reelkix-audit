@@ -357,7 +357,8 @@ DOMAIN_INCLUDED = _b("DOMAIN_INCLUDED", True)  # the price includes the web addr
 # holiday price ends) are split in two by id (id // 2 % 2, so it doesn't line up with the wording A/B on id % 2):
 # half are quoted PRICE_WEBSITE_HIGH, half PRICE_WEBSITE. The quote is stored on the business (businesses.price_cents)
 # at its first email, so the emails, the preview page, the Q&A and the checkout always say the same number.
-PRICE_TEST = _b("PRICE_TEST", True)
+# Cancelled by Nikko 2026-12-22, before it began: reelkix.com now shows $299, so nobody may be quoted $399.
+PRICE_TEST = _b("PRICE_TEST", False)
 PRICE_TEST_FROM = _s("PRICE_TEST_FROM", "2027-01-01T08:00:00+00:00")
 PRICE_WEBSITE_HIGH = _i("PRICE_WEBSITE_HIGH_CENTS", 39900)
 EMAIL_OFFER_CENTS = _i("EMAIL_OFFER_CENTS", 5000)  # $50 off the DIY site for businesses we emailed (0 = off)

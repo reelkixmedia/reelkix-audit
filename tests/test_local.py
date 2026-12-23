@@ -236,6 +236,18 @@ def test_local_flow():
         assert [x for x in calls if x[0] == "patch"][-1][2] == {"domain_aliases": ["proshop.com", "www.proshop.com"]}
         assert "Oil" in sitepub.build_files()["/s/pro-shop/index.html"].decode()
         assert sitepub.publish_pending() == {"pending": 0}
+        # a how-to video on their site (2026-12-22): only our own hosted files, off again when the field is emptied
+        assert "<video" not in sitepub.build_files()["/s/pro-shop/index.html"].decode()
+        save = {"name": "Pro Shop", "tagline": "Fixed fast, priced fair.", "blurb": "Family garage.",
+                "services": "Brakes\nTires\nOil", "domain": "www.ProShop.com"}
+        vid = "https://reelkix.com/media/clients/pro-shop.mp4"
+        assert c.post(f"/admin/site/{site['id']}", auth=AUTH, data={**save, "video_url": "https://evil.test/x.mp4", "video_title": "X"}).status_code == 400
+        assert c.post(f"/admin/site/{site['id']}", auth=AUTH, data={**save, "video_url": vid, "video_title": "How a brake works"}).status_code == 200
+        html = sitepub.build_files()["/s/pro-shop/index.html"].decode()
+        assert vid in html and vid[:-4] + ".jpg" in html and "How a brake works" in html
+        assert vid in c.get(f"/admin/site/{site['id']}", auth=AUTH).text
+        assert c.post(f"/admin/site/{site['id']}", auth=AUTH, data=save).status_code == 200
+        assert "<video" not in sitepub.build_files()["/s/pro-shop/index.html"].decode()
     finally:
         requests.post, requests.put, requests.patch, config.NETLIFY_AUTH_TOKEN, config.NETLIFY_SITES_ID = saved
     assert sitepub.publish_pending() == {"skipped": "not configured"}
@@ -1687,7 +1699,12 @@ def test_price_test_2027_01():
     with mock.patch.object(config, "PRICE_TEST_FROM", later):
         assert not local.price_test_on()
         assert local.website_price({"id": 2, "price_cents": None}, assign=True) == config.PRICE_WEBSITE
+    # Nikko cancelled it on 2026-12-22, before it began: $299 for everyone. The code stays tested in case it is wanted again.
     with mock.patch.object(config, "PRICE_TEST_FROM", "2000-01-01T00:00:00+00:00"):
+        assert config.PRICE_TEST is False and not local.price_test_on()
+        assert local.website_price({"id": 2, "price_cents": None}, assign=True) == config.PRICE_WEBSITE
+    with mock.patch.object(config, "PRICE_TEST", True), \
+            mock.patch.object(config, "PRICE_TEST_FROM", "2000-01-01T00:00:00+00:00"):
         assert local.price_arm({"id": 2}) == "high" and local.price_arm({"id": 4}) == "base"
         assert {local.price_arm({"id": i}) for i in (1, 3)} == {"base", "high"}  # independent of odd/even
         assert local.website_price({"id": 2, "price_cents": None}, assign=True) == config.PRICE_WEBSITE_HIGH == 39900

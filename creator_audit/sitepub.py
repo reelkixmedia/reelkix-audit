@@ -32,12 +32,23 @@ def site_content(site) -> dict:
     # Google photos and reviews can't come along: Google allows showing them live only, never a stored copy (places.py).
     photos = None if s.get("site") else [f"{config.BASE_URL}{p}" for p in local.stock_photos(
         theme, s.get("category", ""), s.get("type_label", ""))]
-    return copywriter.build(
+    c = copywriter.build(
         photos=photos or None, photo_source="stock" if photos else None,
         name=s["name"], theme_key=theme, city=s.get("city", ""),
         state=s.get("state", ""), phone=s.get("phone") or None, email=s.get("email"), address=s.get("address", ""),
         maps_uri=s.get("maps_uri") or None, hours=s.get("hours"), rating=s.get("rating"), reviews=s.get("reviews") or 0,
         site=s.get("site"), owner=owner, type_label=s.get("type_label", ""), category=s.get("category", ""))
+    c["video"] = clean_video(**{k: str((s.get("video") or {}).get(k) or "") for k in ("url", "title")})
+    return c
+
+
+def clean_video(url: str = "", title: str = "") -> dict | None:
+    """The how-to video on a customer's site (2026-12-22, the website + how-to video package). Only our own hosted files:
+    https://reelkix.com/media/<...>.mp4, with its still picture next to it as .jpg."""
+    url, title = url.strip(), title.strip()
+    if not title or not re.fullmatch(re.escape(config.SITE_URL) + r"/media/[A-Za-z0-9_/-]+\.mp4", url):
+        return None
+    return {"url": url, "poster": url[:-4] + ".jpg", "title": title[:80]}
 
 
 def site_html(site, c: dict | None = None) -> str:

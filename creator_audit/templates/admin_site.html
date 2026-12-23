@@ -15,6 +15,8 @@
   <label for="city">City</label><input id="city" name="city" value="{{ f.city or '' }}">
   <label for="maps_uri">Google Maps link</label><input id="maps_uri" name="maps_uri" value="{{ f.maps_uri or '' }}">
   <label for="hours">Hours (one day per line)</label><textarea id="hours" name="hours" rows="7">{{ f.hours or '' }}</textarea>
+  <label for="video_url">How-to video (https://reelkix.com/media/....mp4, picture next to it as .jpg; empty = no video)</label><input id="video_url" name="video_url" value="{{ (f.video or {}).url or '' }}">
+  <label for="video_title">Video title, e.g. How a roof works</label><input id="video_title" name="video_title" value="{{ (f.video or {}).title or '' }}">
   <label for="domain">Customer domain (set once their DNS points at {{ cfg.SITE_DOMAIN_HINT }})</label><input id="domain" name="domain" value="{{ f.domain or '' }}">
   <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" name="assistant" value="1" style="width:auto;margin:0"{% if site.assistant is none or site.assistant %} checked{% endif %}> Website assistant on (chat button; messages go to the owner's email)</label>
   <p style="margin-top:20px"><button class="btn">Save and publish</button></p>

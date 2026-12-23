@@ -312,7 +312,12 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
   <div class="cta-row"><a class="btn btn-primary" href="{{ c.primary.href }}">{{ c.primary.label }} {{ arrow() }}</a></div></div>
 </div></section>
 
-<section class="sec" style="padding-top:0"><div class="wrap">
+{% if c.video %}<section class="sec" id="video" style="padding-top:0"><div class="wrap">
+  <div class="sec-head reveal"><span class="eyebrow">Video</span><h2>{{ c.video.title }}</h2></div>
+  <video src="{{ c.video.url }}" poster="{{ c.video.poster }}" controls playsinline preload="none" aria-label="{{ c.video.title }}" style="display:block;width:100%;max-width:380px;aspect-ratio:9/16;margin:0 auto;border-radius:18px;background:#000"></video>
+</div></section>
+
+{% endif %}<section class="sec" style="padding-top:0"><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">How it works</span><h2>{{ em("Three simple steps.") }}</h2></div>
   <ol class="steps">{% for s in c.process %}<li class="reveal"><span class="n">{{ '%02d'|format(s.n) }}</span><h3>{{ s.title }}</h3><p>{{ s.text }}</p></li>{% endfor %}</ol>
 </div></section>

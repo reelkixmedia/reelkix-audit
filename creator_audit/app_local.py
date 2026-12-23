@@ -939,7 +939,7 @@ def admin_site_form(sid: int):
 def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                     services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
                     city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), domain: str = Form(""),
-                    assistant_on: str = Form("", alias="assistant")):
+                    assistant_on: str = Form("", alias="assistant"), video_url: str = Form(""), video_title: str = Form("")):
     site = db.q1("SELECT * FROM sites WHERE id=?", (sid,))
     if not site or site["status"] != "live":
         return msg("Not found", "Only live sites can be edited.", 404)
@@ -949,6 +949,9 @@ def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), b
               "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
               "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
               "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
+    c["video"] = sitepub.clean_video(video_url, video_title)
+    if video_url.strip() and not c["video"]:
+        return msg("Check the video", "It needs a title and a link like https://reelkix.com/media/name.mp4.", 400)
     dom = sitepub._clean_domain(domain) or None
     upd = {"content_json": json.dumps(c), "domain": dom, "live_at": db.iso(), "assistant": 1 if assistant_on else 0}
     if dom and dom != site["domain"] and domains.enabled():
