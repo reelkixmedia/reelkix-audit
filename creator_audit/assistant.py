@@ -304,6 +304,12 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
         "We can't promise a ranking (nobody honest can), but the site covers the basics Google and customers look "
         "for: your name, services, hours, Google rating, a tap-to-call button and directions. Put its link on your Google "
         "Business Profile so customers find it.")
+    add("access", ["ada", "ada compliant", "compliance", "compliant", "accessible", "accessibility", "wcag", "disability",
+                   "disabled", "blind", "screen reader", "lawsuit", "sue", "sued"],
+        "We build our designs around the WCAG 2.2 AA accessibility guidelines. Once your site is live, an automatic check looks "
+        "for problems and we fix what it finds. "
+        "No check catches everything, and there is no official ADA certificate for websites, so this isn't legal advice or a "
+        "guarantee against claims.")
     add("mobile", ["mobile", "iphone", "android", "on my phone", "on phone", "responsive", "tablet", "cell"],
         "It's built for phones first, and your phone number is a tap-to-call button.")
     add("bizemail", ["business email", "email address", "inbox", "gmail", "outlook", "email account"], ask, lead=True)
@@ -505,5 +511,7 @@ def remind_owners() -> dict:
     purged = sum(db.q1(f"SELECT COUNT(*) AS n FROM {t} WHERE created_at<?", (old,))["n"]
                  for t in ("site_leads", "preview_questions"))
     db.ex("DELETE FROM site_leads WHERE created_at<?", (old,))
+    # the send log kept the visitor's name in the subject line
+    db.ex("UPDATE emails SET subject='Website message' WHERE kind='site_lead' AND created_at<? AND subject<>'Website message'", (old,))
     db.ex("DELETE FROM preview_questions WHERE created_at<?", (old,))
     return {"reminded": sent, "purged": purged}

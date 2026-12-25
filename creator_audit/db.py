@@ -649,6 +649,8 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN replied_at TEXT",  # they answered one of our emails: the sequence stops
     "ALTER TABLE businesses ADD COLUMN top_rated INTEGER",  # 4.7+ with many reviews at the scan (send order only)
     "ALTER TABLE sites ADD COLUMN year_alert_at TEXT",  # Nikko told 30 days before the paid year ends
+    "ALTER TABLE sites ADD COLUMN access_at TEXT",  # last accessibility check of the finished site (sitepub.check_access)
+    "ALTER TABLE sites ADD COLUMN access_json TEXT",  # its dated result
     "ALTER TABLE businesses ADD COLUMN price_cents INTEGER",  # the full price quoted at the first email (price test)
     "ALTER TABLE businesses ADD COLUMN rating_band TEXT",  # low (<3.5) / mid / top (4.7+): a band only, never the rating
     "ALTER TABLE businesses ADD COLUMN email_round INTEGER",  # 2 = came back after the rest (local.bring_back)

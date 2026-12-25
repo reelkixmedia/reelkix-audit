@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import re
+from datetime import timedelta
 
 import requests
 
@@ -26,7 +27,7 @@ def site_content(site) -> dict:
     from . import copywriter, local
     s = json.loads(site["content_json"])
     owner = {"tagline": s.get("tagline"), "blurb": s.get("blurb"), "services": s.get("services"), "about": s.get("about"),
-             "color": s.get("color")}
+             "color": s.get("color"), "license_no": s.get("license_no")}
     theme = s.get("theme") or local.theme_for(s.get("type", ""))["key"]
     # no website of their own: the same stock photos as their preview (2026-12-15: the paid site had none). Their
     # Google photos and reviews can't come along: Google allows showing them live only, never a stored copy (places.py).
@@ -96,7 +97,10 @@ def _localize(c: dict, slug: str, files: dict[str, bytes]) -> dict:
         return name
     c = dict(c)
     c["logo"] = one(c.get("logo"))
-    c["photos"] = [p for p in (one(u) for u in c.get("photos") or []) if p]
+    alts = c.get("photo_alts") or {}
+    pics = [(one(u), alts.get(u)) for u in c.get("photos") or []]
+    c["photos"] = [p for p, _ in pics if p]
+    c["photo_alts"] = {p: a for p, a in pics if p and a}
     c["hero_photo"] = one(c.get("hero_photo")) if c.get("hero_photo") not in (None, "") else None
     return c
 
@@ -164,10 +168,64 @@ def publish_pending() -> dict:
     return publish_safely()
 
 
+def _design() -> str:
+    """Changes whenever the website design does, so every live site is checked again after we touch it."""
+    from pathlib import Path
+    t = Path(__file__).parent / "templates"
+    return hashlib.sha1(b"".join((t / f).read_bytes().replace(b"\r\n", b"\n") for f in ("site2.html", "_assist.html"))).hexdigest()[:12]
+
+
+def access_due(limit: int = 5) -> list:
+    """Live sites whose current version, in the current design, hasn't been through the accessibility check yet."""
+    d = _design()
+    return [s for s in db.q("SELECT * FROM sites WHERE status='live' AND slug IS NOT NULL ORDER BY COALESCE(access_at, ''), id")
+            if not s["access_at"] or s["access_at"] < (s["live_at"] or "") or json.loads(s["access_json"] or "{}").get("design") != d][:limit]
+
+
+def check_access() -> dict:
+    """Scheduler task (2026-12-25): every finished site, and every new version of it, is checked against the WCAG 2.2 A + AA
+    rules a machine can test (access.py). The dated result is kept with the site; problems go to Nikko."""
+    due = access_due()
+    if not due:
+        return {"due": 0}
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return {"due": len(due), "skipped": "no browser here"}
+    from . import access, emailer
+    done = bad = 0
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        try:
+            for s in due:
+                now, url = db.iso(), f"{config.BASE_URL}/s/{s['slug']}?fresh=1"
+                try:
+                    found = sorted(set(access.check(br, url=url)))
+                except Exception as e:  # noqa: BLE001  (the page didn't open: try again next pass, tell Nikko once after 6 hours)
+                    log.exception("accessibility check failed to run")
+                    j = json.loads(s["access_json"] or "{}")
+                    j.setdefault("failing_since", now)
+                    if not j.get("told") and j["failing_since"] < db.iso(db.now() - timedelta(hours=6)):
+                        j["told"] = True
+                        emailer.alert(f"Accessibility check can't run on /s/{s['slug']}", f"It has failed for 6 hours: {str(e)[:300]}")
+                    db.update("sites", s["id"], {"access_json": json.dumps(j)})
+                    continue
+                db.update("sites", s["id"], {"access_at": now, "access_json": json.dumps(
+                    {"checked_at": now, "page": url, "rules": access.RULES, "design": _design(), "problems": found})})
+                done += 1
+                if found:
+                    bad += 1
+                    emailer.alert(f"Accessibility check: {len(found)} to fix on /s/{s['slug']}",
+                                  "The automatic check found these on a customer's live site:\n\n" + "\n".join(f"- {x}" for x in found[:20]),
+                                  push="A customer's website needs an accessibility fix", click=config.admin_link("/admin/local#sales"))
+        finally:
+            br.close()
+    return {"due": len(due), "checked": done, "with_problems": bad}
+
+
 def pro_due_alerts() -> int:
     """Done-for-you promises WEBSITE_PRO_DAYS business days after the owner sent their details: remind Nikko once, one
     business day before that."""
-    from datetime import timedelta
     from . import emailer
     n = 0
     for s in db.q("SELECT id, slug, first_live_at FROM sites WHERE plan='pro' AND status='live' AND pro_alert_at IS NULL "
@@ -190,7 +248,6 @@ def pro_due_alerts() -> int:
 def year_alerts() -> int:
     """Nikko 2026-12-14: the price keeps a site online for a year. 30 days before a site's year is up, tell Nikko
     (once per site) so he can email the owner about the next year. Nothing is charged automatically."""
-    from datetime import timedelta
     from . import emailer
     cut = db.iso(db.now() - timedelta(days=max(config.WEBSITE_TERM_DAYS - 30, 0)))
     # counted from the first day online; sites from before that column existed use their order date

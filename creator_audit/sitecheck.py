@@ -320,6 +320,18 @@ def _photos(p: _Page, logo: str | None) -> list[str]:
     return out[:10]
 
 
+def _photo_alts(pages: list, photos: list[str]) -> dict:
+    """{photo: what it shows}, from the description their own site gives it. File names and one-word labels don't count."""
+    out = {}
+    for p in pages:
+        for i in p.imgs:
+            a = _clean(i["alt"])
+            if i["src"] in photos and i["src"] not in out and 8 <= len(a) <= 125 and " " in a and not re.search(
+                    r"\.(?:jpe?g|png|webp|gif)\b|https?:|\b(?:img|dsc|image|photo|picture|untitled|screenshot)[ _-]?\d|[_{}<>|]", a, re.I):
+                out[i["src"]] = a
+    return out
+
+
 def _logo(p: _Page) -> str | None:
     for i in p.imgs:
         if "logo" in i["hint"] or "logo" in i["alt"].lower():
@@ -562,12 +574,13 @@ def analyze(url: str, city: str = "") -> dict:
         for t in p.paras:
             if t not in paras and not BOILERPLATE.search(t):
                 paras.append(t)
+    photos = _photos(home, logo) + [x for p in pages[1:] for x in _photos(p, logo)][:4]
     return {
         "url": url, "final_url": final, "domain": domain, "title": home.title[:120],
         "description": _clean(home.meta.get("description") or home.meta.get("og:description", ""))[:300],
         "headline": home.h1[0][:120] if home.h1 else "", "subheads": home.h2[:8], "paragraphs": paras[:8],
         "services": _services(pages), "emails": _emails(pages, domain), "phones": phones, "socials": _socials(pages),
-        "logo": logo, "photos": _photos(home, logo) + [x for p in pages[1:] for x in _photos(p, logo)][:4],
+        "logo": logo, "photos": photos, "photo_alts": _photo_alts(pages, photos),
         "og_image": urljoin(final, home.meta["og:image"]) if home.meta.get("og:image") else None,
         "color": _brand_color(home), "checks": checks, "score": score(checks), "load_s": round(secs, 2),
         "bytes": size, "pages_read": len(pages), "checked_at": db.iso(), "platform": platform(html, home),

@@ -169,6 +169,7 @@ TASKS = [
     ("problem_jobs", timedelta(days=1), 9, None, pipeline.problem_jobs),  # paid audits without a report; old uploads
     ("site_ratings", timedelta(days=1), 5, None, local.refresh_site_ratings),  # paid sites: today's Google rating
     ("site_publish", timedelta(minutes=15), None, None, sitepub.publish_pending),  # retry static copies of paid sites
+    ("site_access", timedelta(minutes=15), None, None, sitepub.check_access),  # accessibility check of every finished site
     ("domains_pending", timedelta(minutes=15), None, None, domains.finish_pending),  # bought .coms still registering
     ("site_year_alerts", timedelta(days=1), 9, None, sitepub.year_alerts),  # a paid year ends in 30 days
     ("site_pro_due", timedelta(days=1), 9, None, sitepub.pro_due_alerts),  # done-for-you: due next business day

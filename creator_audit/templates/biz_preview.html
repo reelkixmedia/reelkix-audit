@@ -9,7 +9,7 @@
 {#- 2026-12-11 (Nikko approved Website_Emails_and_Preview_DRAFT_v1): their site first, one buy button, a change box
     before buying, plain answers. No score, no "things to fix", no Reelkix menu. -#}
 <style>
-:root{--ink:#1f2328;--muted:#59636e;--line:#e8ddd2;--accent:#c2541b;--good:#1a7f37;--accent-ink:#fff;--deep:#1d1a17;
+:root{--ink:#1f2328;--muted:#59636e;--line:#e8ddd2;--accent:#ad4814;--good:#1a7f37;--accent-ink:#fff;--deep:#1d1a17;
 --soft:#f6f1ec;--ink-2:#3d434a;--ink-3:#7a828a;--shadow-lg:0 18px 40px rgba(40,30,20,.18);
 --body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
 *{box-sizing:border-box}
@@ -21,7 +21,7 @@ a{color:#1a5fb4}
 .phero{display:grid;grid-template-columns:400px 1fr;gap:38px;padding:32px 28px 18px;align-items:start}
 .phone{width:360px;max-width:100%;margin:0 auto;border:12px solid #18181b;border-radius:44px;overflow:hidden;height:720px;box-shadow:0 24px 50px rgba(60,40,20,.22);background:#fff}
 .phone iframe{width:100%;height:100%;border:0;display:block}
-.hint{text-align:center;color:var(--muted);font-size:13.5px;margin-top:10px}
+.hint{text-align:center;color:var(--ink-2);font-size:13.5px;margin-top:10px}.hint a{color:#154c90}
 .kicker{color:var(--accent);font-weight:700;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}
 .pside h1{font-family:Georgia,"Times New Roman",serif;font-size:34px;line-height:1.15;margin:4px 0 14px;font-weight:700}
 .pside ul{padding-left:0;list-style:none;margin:0 0 18px}
@@ -76,7 +76,7 @@ body{padding-bottom:76px}}
 </style>
 </head>
 <body>
-<div class="pbar"><span>Preview of a new website for <b>{{ d.name }}</b>, built from {{ 'your current site and Google listing' if site else 'your Google listing' }}</span><span>Hidden from search engines</span></div>
+<div class="pbar" role="region" aria-label="About this preview"><span>Preview of a new website for <b>{{ d.name }}</b>, built from {{ 'your current site and Google listing' if site else 'your Google listing' }}</span><span>Hidden from search engines</span></div>
 <main class="wrap">
 <div class="phero">
   <div>
@@ -136,6 +136,7 @@ body{padding-bottom:76px}}
   <details><summary>Is there really no monthly fee?</summary><p>No monthly fee. You pay once and I keep your site online for a full year{% if cfg.DOMAIN_INCLUDED %}, on your own web address that's yours to keep{% endif %}. Before the year is up I'll email you about the next one; nothing is charged without your OK.</p></details>
   <details><summary>I'm not good with computers. Is this hard?</summary><p>No. I do the technical part: the web address, putting it online and keeping it there. You check your details on a short form.{% if cfg.DOMAIN_INCLUDED %} If you keep the web address you have, there's also a small change to make at the company where you bought it, and I send you the exact steps.{% endif %} Stuck anywhere? Reply to my email.</p></details>
   {% if site %}<details><summary>I already have a website. What happens to it?</summary><p>The new site goes on your current address only when you say so. Until then nothing changes.</p></details>{% endif %}
+  <details><summary>Is it accessible for people with disabilities (ADA)?</summary><p>We build our designs around the WCAG 2.2 AA guidelines, widely used for making websites accessible: readable text, buttons that work without a mouse and labels for screen readers. Once your site is live, an automatic check looks for problems and we fix what it finds. When you change your site, it's checked again. No check catches everything, and there is no official ADA certificate for websites, so this isn't legal advice or a guarantee against claims.</p></details>
   <details><summary>Can I change things later?</summary><p>Yes.{% if cfg.FREE_EDITS %} You get one free round of changes after it's live, and{% else %} And{% endif %} you can ask for changes on this preview before you buy.</p></details>
   {% if whats_new or listing_tips %}
   <details><summary>{{ "What's new compared with your current site" if whats_new else "Free tips for your Google listing" }}</summary>
@@ -154,8 +155,10 @@ body{padding-bottom:76px}}
 
 <p class="fine">A concept preview by {{ cfg.BRAND }}, not affiliated with or endorsed by {{ d.name }}. Hidden from search engines{% if take_down_day %}, and taken down {{ take_down_day }}{% endif %}.<br>
 <a class="del" href="/optout/{{ b.token }}">Not interested? Delete this preview</a></p>
+<script>/* phones: the picture is one link, so the keyboard skips the page inside it */
+(function(){var q=matchMedia("(max-width:900px)"),f=document.querySelector(".phone iframe");if(!f)return;function s(){f.inert=getComputedStyle(f).pointerEvents==="none"}s();q.addEventListener("change",s)})()</script>
 </main>
-{% if gate != 'consult' %}<div class="stick" id="stick"><span><b>{{ price|money }}</b><small>One time, no monthly fee</small></span><a class="btn" href="#offer">Get my website</a></div>
+{% if gate != 'consult' %}<div class="stick" id="stick" role="region" aria-label="Price"><span><b>{{ price|money }}</b><small>One time, no monthly fee</small></span><a class="btn" href="#offer">Get my website</a></div>
 <script>
 (function(){var buy=document.getElementById('buy'),st=document.getElementById('stick');if(!buy||!window.IntersectionObserver)return;
 {# the bar shows only while the real button is off the screen #}

@@ -28,13 +28,13 @@
 <style>
 :root{--accent:{{ c.accent }};--accent-ink:{{ c.accent_ink }};--deep:{{ c.deep }};--soft:{{ c.soft }};
 --ink:#0d0f13;--ink-2:#41464f;--ink-3:#6b7079;--line:#e6e4df;--line-2:#d8d5ce;--paper:#faf9f6;--card:#fff;--radius:22px;
---glow:color-mix(in srgb,var(--accent) 55%,#fff);--deep-2:color-mix(in srgb,var(--deep) 82%,#000);
+--glow:color-mix(in srgb,var(--accent) 46%,#fff);--deep-2:color-mix(in srgb,var(--deep) 82%,#000);
 --display:"{{ c.font_display }}","Inter",system-ui,sans-serif;--serif:"Instrument Serif",Georgia,serif;
 --body:"{{ c.font_body }}",system-ui,-apple-system,"Segoe UI",sans-serif;--dw:{{ fd[1] }};--dt:{{ fd[2] }};--dx:{{ fd[3] }};--ds:{{ ds }};
 --ease:cubic-bezier(.2,.75,.15,1);
 --shadow:0 1px 2px rgba(16,18,24,.04),0 12px 32px -10px rgba(16,18,24,.14);--shadow-lg:0 2px 6px rgba(16,18,24,.06),0 30px 60px -18px rgba(16,18,24,.32);
 --grain:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
-*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:96px 0 120px;-webkit-text-size-adjust:100%}
 body{margin:0;font:17px/1.65 var(--body);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-feature-settings:"ss01","cv11"}
 img{max-width:100%;display:block}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}
 ::selection{background:var(--accent);color:var(--accent-ink)}
@@ -48,8 +48,8 @@ p{margin:0}.wrap{width:min(1200px,100% - 96px);margin-inline:auto}@media(max-wid
 .lead{font-size:clamp(18px,1.55vw,21px);color:var(--ink-2);line-height:1.6;text-wrap:pretty}
 .sec{padding:clamp(84px,11vw,150px) 0;position:relative}.sec-head{max-width:760px;margin-bottom:clamp(40px,5.5vw,72px);display:grid;gap:18px}
 .btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 28px;border-radius:999px;
-font:600 16px/1 var(--body);letter-spacing:-.005em;text-decoration:none;border:0;cursor:pointer;transition:transform .35s var(--ease),box-shadow .35s var(--ease),background .25s,color .25s;white-space:nowrap}
-.btn svg{width:18px;height:18px}
+font:600 16px/1 var(--body);letter-spacing:-.005em;text-decoration:none;border:0;cursor:pointer;transition:transform .35s var(--ease),box-shadow .35s var(--ease),background .25s,color .25s;text-align:center;max-width:100%}
+.btn svg{width:18px;height:18px;flex:none}
 .btn-primary{background:var(--accent);color:var(--accent-ink);box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 14px 30px -12px color-mix(in srgb,var(--accent) 80%,transparent)}
 .btn-primary:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 20px 40px -14px color-mix(in srgb,var(--accent) 85%,transparent)}
 .btn-ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line-2)}.btn-ghost:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
@@ -65,23 +65,25 @@ font:600 16px/1 var(--body);letter-spacing:-.005em;text-decoration:none;border:0
 .concept a{color:#fff;font-weight:700;white-space:nowrap}
 /* header: clear over the hero photo, glass once scrolled */
 .top{position:sticky;top:0;z-index:40;transition:background .35s,box-shadow .35s,color .35s;color:#fff}
+.top::before{content:"";position:absolute;inset:0 0 -44px;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(6,7,10,.74) 0,rgba(6,7,10,.7) 60%,rgba(6,7,10,0));transition:opacity .35s}.top.scrolled::before{opacity:0}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:20px;height:78px}
-.top.scrolled{background:color-mix(in srgb,var(--paper) 82%,transparent);backdrop-filter:saturate(1.8) blur(18px);-webkit-backdrop-filter:saturate(1.8) blur(18px);box-shadow:0 1px 0 var(--line);color:var(--ink)}
+.top.scrolled{background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:saturate(1.8) blur(18px);-webkit-backdrop-filter:saturate(1.8) blur(18px);box-shadow:0 1px 0 var(--line);color:var(--ink)}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;font:var(--dw) calc(var(--ds) * 19px)/1.1 var(--display);font-stretch:var(--dx);letter-spacing:calc(var(--dt) / 2);min-width:0}
 .brand img{height:44px;width:auto;max-width:170px;object-fit:contain;border-radius:8px}
 .top:not(.scrolled) .brand img{background:rgba(255,255,255,.92);padding:4px 8px}
-.brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand span{overflow-wrap:anywhere;text-wrap:balance}@media(max-width:600px){.brand{font-size:calc(var(--ds) * 17px)}}
 .mono{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--accent);color:var(--accent-ink);font:400 21px/1 var(--serif);font-style:italic;letter-spacing:0;box-shadow:0 8px 18px -8px color-mix(in srgb,var(--accent) 80%,transparent)}
-.nav{display:flex;gap:30px;align-items:center}.nav a{color:inherit;opacity:.82;text-decoration:none;font-weight:500;font-size:15px;transition:opacity .2s}
-.nav a:hover{opacity:1}.nav .btn{opacity:1;min-height:46px;padding:0 22px;font-size:15px;color:var(--accent-ink)}
+.nav{display:flex;gap:30px;align-items:center}.nav a{color:inherit;text-decoration:none;font-weight:500;font-size:15px;text-underline-offset:6px}
+.nav a:not(.btn):hover{text-decoration:underline}.nav .btn{min-height:46px;padding:0 22px;font-size:15px;color:var(--accent-ink)}
 @media(max-width:900px){.nav a:not(.btn){display:none}}
 @media(max-width:520px){.nav .btn{display:none}}
 /* hero: full-bleed photo (or a lit gradient when there is none), type over it */
 .hero{position:relative;isolation:isolate;overflow:hidden;margin-top:-78px;min-height:max(660px,min(100svh,960px));display:flex;align-items:flex-end;background:var(--deep-2);color:#fff}
 .hero-bg{position:absolute;inset:0;z-index:0;overflow:hidden;background:radial-gradient(120% 90% at 85% 0%,color-mix(in srgb,var(--accent) 38%,var(--deep)) 0,var(--deep) 45%,var(--deep-2) 100%)}
-.mesh{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75;animation:drift 18s ease-in-out infinite alternate}
+.mesh{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75;animation:drift 4.8s ease-out both}
 .mesh.m1{width:46vw;height:46vw;right:-8vw;top:-12vw;background:color-mix(in srgb,var(--accent) 80%,#fff 0%)}
-.mesh.m2{width:34vw;height:34vw;left:-10vw;bottom:-14vw;background:color-mix(in srgb,var(--accent) 45%,var(--deep));animation-duration:24s}
+.mesh.m2{width:34vw;height:34vw;left:-10vw;bottom:-14vw;background:color-mix(in srgb,var(--accent) 45%,var(--deep))}
+.hero.photo:not(.noimg) .hero-bg>*{display:none}
 @keyframes drift{to{transform:translate3d(-6vw,5vw,0) scale(1.12)}}
 .lines{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.06) 1px,transparent 1px);background-size:88px 88px;
 -webkit-mask-image:radial-gradient(ellipse 80% 70% at 70% 30%,#000 10%,transparent 75%);mask-image:radial-gradient(ellipse 80% 70% at 70% 30%,#000 10%,transparent 75%)}
@@ -95,23 +97,25 @@ linear-gradient(0deg,color-mix(in srgb,var(--deep-2) 94%,transparent) 0,color-mi
 linear-gradient(90deg,color-mix(in srgb,var(--deep-2) 55%,transparent) 0,transparent 62%)}
 .hero.noimg .hero-shade{background:linear-gradient(0deg,color-mix(in srgb,var(--deep-2) 70%,transparent),transparent 55%)}
 .hero-in{position:relative;z-index:3;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:40px;align-items:end;padding:150px 0 clamp(56px,7vw,92px)}
+.hero-copy{position:relative}.hero.photo .hero-copy::before{content:"";position:absolute;z-index:-1;inset:-70px -120px -80px -160px;background:color-mix(in srgb,var(--deep-2) 80%,transparent);filter:blur(42px);animation:none}
+@media(max-width:900px){.hero.photo .hero-copy::before{inset:-52px -80px -70px}}
 .hero h1{color:#fff;font-size:calc(var(--ds) * clamp(44px,7.4vw,108px));line-height:.96;margin:24px 0 26px;max-width:15ch}
 .hero h1.long{font-size:calc(var(--ds) * clamp(38px,5.6vw,84px));max-width:19ch}
 .hero h1 em{color:var(--glow)}
-.hero .lead{color:rgba(255,255,255,.84);max-width:560px}
-.pill{padding:9px 14px 9px 12px;border-radius:999px;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff}
+.hero .lead{color:rgba(255,255,255,.92);max-width:560px}
+.pill{padding:9px 14px 9px 12px;border-radius:999px;background:rgba(8,9,12,.5);line-height:1.35;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff}
 .pill::before{background:var(--glow);box-shadow:0 0 0 4px color-mix(in srgb,var(--glow) 25%,transparent),0 0 14px var(--glow)}
 .cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:36px}
-.proof{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:30px;color:rgba(255,255,255,.78);font-size:15px}
+.proof{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:30px;color:rgba(255,255,255,.9);font-size:15px}
 .proof b{color:#fff}.proof .dot{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.45)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
 .chips span{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;font-size:14px;font-weight:500;color:#fff;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .chips .ico{width:16px;height:16px;color:var(--glow)}
-.float{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:20px;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 24px 50px -20px rgba(0,0,0,.5);
-backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);font-size:14px;color:rgba(255,255,255,.75);min-width:230px}
+.float{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:20px;background:rgba(8,9,12,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 24px 50px -20px rgba(0,0,0,.5);
+backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);font-size:14px;color:rgba(255,255,255,.9);min-width:230px}
 .float b{display:block;color:#fff;font-size:16px;font-weight:600}
 .float.closed .pulse{background:#a1a1aa;animation:none;box-shadow:none}
-.float .pulse{width:10px;height:10px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 2s infinite;flex:none}
+.float .pulse{width:10px;height:10px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 2s 2;flex:none}
 @keyframes pulse{70%{box-shadow:0 0 0 12px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 .hero-copy>*{animation:rise 1s var(--ease) both}.hero-copy>:nth-child(2){animation-delay:.08s}.hero-copy>:nth-child(3){animation-delay:.16s}
 .hero-copy>:nth-child(4){animation-delay:.24s}.hero-copy>:nth-child(n+5){animation-delay:.32s}.hero-side{animation:rise 1s .4s var(--ease) both}
@@ -121,15 +125,17 @@ backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) satu
 .hero-bg .ghost{right:-6%;top:30%;width:70vw}.mesh.m1{width:90vw;height:90vw}.mesh.m2{width:70vw;height:70vw}}
 @media(max-width:600px){.hero .cta-row .btn{flex:1 1 auto}.hero .cta-row,.hero-side{display:none}.proof{font-size:14px;margin-top:22px}.chips{display:none}}
 /* photo credits (their Google photos: the author + Google Maps, as Google requires) */
-.credit{position:absolute;right:12px;bottom:12px;z-index:6;max-width:75%;padding:5px 10px;border-radius:999px;background:rgba(8,9,12,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font:500 11.5px/1.3 var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.credit{position:absolute;right:12px;bottom:12px;z-index:6;max-width:calc(100% - 24px);padding:5px 10px;border-radius:12px;background:rgba(8,9,12,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font:500 12px/1.5 var(--body);overflow-wrap:anywhere}
 .credit a{color:#fff;text-decoration:underline}.hero-photo .credit{top:94px;bottom:auto;right:24px}
 /* marquee of their services */
 .marquee{overflow:hidden;background:var(--paper);border-bottom:1px solid var(--line);padding:26px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
-.track{display:flex;width:max-content;animation:slide 42s linear infinite}
+.track{display:flex;width:max-content}
+/* moves with the visitor's own scrolling, never by itself (WCAG 2.2.2) */
+@supports(animation-timeline:view()){.track{animation:slide linear both;animation-timeline:view()}}
 .track span{display:inline-flex;align-items:center;gap:34px;padding-right:34px;font:var(--dw) calc(var(--ds) * clamp(26px,3.2vw,42px))/1 var(--display);font-stretch:var(--dx);letter-spacing:var(--dt);color:var(--ink);white-space:nowrap}
 .track span:nth-child(even) em{color:transparent;-webkit-text-stroke:1.2px var(--ink-3)}
 .track em{font-style:normal}.track i{font-style:normal;color:var(--accent);font-size:.6em}
-@keyframes slide{to{transform:translateX(-50%)}}
+@keyframes slide{to{transform:translateX(-25%)}}
 /* services: an editorial numbered list */
 .svc{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(40px,7vw,110px);align-items:start}
 .svc-head{position:sticky;top:120px;display:grid;gap:18px;justify-items:start}.svc-head .btn{margin-top:14px}
@@ -150,7 +156,7 @@ backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) satu
 .why>div{padding-top:28px;border-top:1px solid rgba(255,255,255,.16);position:relative}
 .why>div::before{content:"";position:absolute;left:0;top:-1px;width:56px;height:2px;background:var(--glow);box-shadow:0 0 16px var(--glow)}
 .why .top-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:34px}
-.why .idx{color:rgba(255,255,255,.5)}.why .ico{color:var(--glow);width:30px;height:30px}.why h3{margin-bottom:10px;font-size:calc(var(--ds) * clamp(22px,2.2vw,28px))}
+.why .idx{color:rgba(255,255,255,.72)}.why .ico{color:var(--glow);width:30px;height:30px}.why h3{margin-bottom:10px;font-size:calc(var(--ds) * clamp(22px,2.2vw,28px))}
 /* about */
 .split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(40px,7vw,110px);align-items:center}
 .frame{position:relative}.frame::after{content:"";position:absolute;inset:22px -22px -22px 22px;border-radius:32px;border:1.5px solid color-mix(in srgb,var(--accent) 38%,transparent);z-index:-1}
@@ -181,7 +187,7 @@ backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) satu
 .score-card{position:relative;overflow:hidden;isolation:isolate;padding:clamp(32px,4vw,48px);border-radius:28px;background:var(--deep-2);color:#fff;display:grid;gap:18px;justify-items:start}
 .score-card::before{content:"";position:absolute;z-index:-1;inset:-40% -40% auto auto;width:120%;height:120%;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 55%,transparent),transparent 60%)}
 .score-card .eyebrow{color:var(--glow)}
-.score{font:var(--dw) calc(var(--ds) * clamp(84px,10vw,140px))/.85 var(--display);font-stretch:var(--dx);letter-spacing:-.05em;color:#fff}
+.score-card>*{min-width:0;max-width:100%}.score{font:var(--dw) calc(var(--ds) * clamp(76px,10vw,140px))/.85 var(--display);font-stretch:var(--dx);letter-spacing:-.05em;color:#fff}
 .score-card .stars svg{width:22px;height:22px}.score-card p{color:rgba(255,255,255,.72)}
 .score-card .btn{margin-top:8px}
 .rev.solo-score .score-card{grid-template-columns:auto 1fr auto;align-items:center;column-gap:36px;row-gap:14px}.rev.solo-score .eyebrow{grid-column:1/-1}.rev.solo-score .score-card::before{inset:-90% -10% auto auto;width:70%;height:auto;aspect-ratio:1}
@@ -217,23 +223,24 @@ background-image:linear-gradient(var(--accent-ink),var(--accent-ink)),linear-gra
 .contact-line{display:flex;gap:16px;align-items:flex-start;padding:20px 0;border-bottom:1px solid rgba(255,255,255,.14)}
 .contact-line:first-child{padding-top:4px}.contact-line:last-child{border-bottom:0;padding-bottom:0}.contact-line .ico{color:var(--glow);flex:none;margin-top:3px}
 .contact-line a{color:#fff;font:var(--dw) calc(var(--ds) * clamp(19px,1.8vw,24px))/1.25 var(--display);font-stretch:var(--dx);letter-spacing:calc(var(--dt) / 2);text-decoration:none;overflow-wrap:anywhere}
-.contact-line small{display:block;margin-top:6px;color:rgba(255,255,255,.6);font-size:14px}
+.contact-line small{display:block;margin-top:6px;color:rgba(255,255,255,.78);font-size:14px}
 .hours h3{margin-bottom:12px}
-.hours div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:16px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.hours dl,.hours dd{margin:0}.hours div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:16px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .hours div:last-child{border-bottom:0}.hours .today{font-weight:600;color:var(--ink)}
-.hours .today span:first-child::after{content:"Today";margin-left:10px;padding:3px 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:2px}
+.hours .today dt::after{content:"Today";margin-left:10px;padding:3px 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:2px}
 @media(max-width:900px){.visit{grid-template-columns:1fr}}
 /* final cta */
 .final{text-align:center;padding:clamp(110px,14vw,190px) 0}.final .wrap{display:grid;gap:22px;justify-items:center;position:relative}
 .final::before{left:50%;right:auto;top:50%;transform:translate(-50%,-38%);width:min(1000px,140vw);height:min(1000px,140vw)}
 .final h2{font-size:calc(var(--ds) * clamp(46px,8vw,120px));line-height:.95;max-width:12ch}.final .lead{max-width:620px}.final .cta-row{justify-content:center;margin-top:12px}
-footer{position:relative;background:var(--deep-2);color:rgba(255,255,255,.6);font-size:14px;padding:0 0 120px;overflow:hidden}
+footer{position:relative;background:var(--deep-2);color:rgba(255,255,255,.78);font-size:14px;padding:0 0 190px;overflow:hidden}
 .mark{display:block;padding-top:10px;font:var(--dw) 1em/0.8 var(--display);font-stretch:var(--dx);letter-spacing:-.045em;white-space:nowrap;text-align:center;
 color:transparent;background:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.03));-webkit-background-clip:text;background-clip:text;user-select:none}
 footer .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;align-items:center;padding-top:30px;border-top:1px solid rgba(255,255,255,.1)}
+footer .small{margin-top:22px;display:grid;gap:10px;font-size:14px}footer .small p{max-width:80ch}footer .small a{color:#fff}footer summary{cursor:pointer;width:max-content;text-decoration:underline;text-underline-offset:3px;padding:4px 0}
 .social{display:flex;gap:10px}.social a{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);color:#fff}
 .social svg{width:18px;height:18px}.social a:hover{background:var(--accent);color:var(--accent-ink);box-shadow:none}
-@media(min-width:901px){footer{padding-bottom:48px}}
+@media(min-width:901px){footer{padding-bottom:64px}}
 /* mobile action bar */
 .bar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:50;display:none;gap:8px;padding:7px;border-radius:24px;background:color-mix(in srgb,var(--deep-2) 78%,transparent);
 backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) saturate(1.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 20px 44px -16px rgba(0,0,0,.55)}
@@ -245,22 +252,28 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 .list .reveal:nth-child(2),.why .reveal:nth-child(2),.steps .reveal:nth-child(2),.quotes .reveal:nth-child(2){transition-delay:.08s}
 .list .reveal:nth-child(3),.why .reveal:nth-child(3),.steps .reveal:nth-child(3){transition-delay:.16s}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.reveal{opacity:1;transform:none;filter:none}}
-:focus-visible{outline:3px solid var(--glow);outline-offset:3px;border-radius:10px}
+/* focus: a white ring inside a dark one shows on any colour or photo */
+:focus-visible{outline:3px solid #0b0d12!important;outline-offset:3px;box-shadow:0 0 0 3px #fff,0 0 0 8px #fff!important;border-radius:10px}
+.skip{position:absolute;left:12px;top:-80px;z-index:70;background:#fff;color:#0b0d12;padding:14px 18px;border-radius:10px;font-weight:600}.skip:focus{top:12px}
+@media(max-width:380px){h1,h2,h3{overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the main content</a>
 {% macro icon(name, cls="ico") %}<svg class="{{ cls }}" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ c.icons[name] }}"/></svg>{% endmacro %}
 {# what a picture shows: theirs = their name; ours (stock) = nothing, it isn't a photo of them #}
 {% set pic_alt = '' if c.photo_source == 'stock' else c.name %}
+{# their own site's description of the picture when it has one #}
+{% macro alt(u, n='') %}{{ (c.photo_alts or {}).get(u) or (pic_alt ~ n if pic_alt else '') }}{% endmacro %}
 {# the last words of a heading in the italic serif: same words, a designer's emphasis #}
 {% macro em(text, n=2) %}{% set w = text.split(' ') %}{% set k = n if w|length > n + 1 else 1 %}{% if w|length > 1 %}{{ w[:-k]|join(' ') }} <em>{{ w[-k:]|join(' ') }}</em>{% else %}<em>{{ text }}</em>{% endif %}{% endmacro %}
 {% macro credit(i) %}{% if c.photo_source == 'google' %}{% set cr = c.photo_credits[i] if c.photo_credits|length > i else [] %}<span class="credit">Photo{% if cr %}: {% for a in cr %}{% if a.uri %}<a href="{{ a.uri }}" target="_blank" rel="noopener">{{ a.name }}</a>{% else %}{{ a.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %} · <span translate="no">Google Maps</span></span>{% elif c.photo_source == 'stock' and mock %}<span class="credit">Sample photo</span>{% endif %}{% endmacro %}
-{% macro stars(n) %}<span class="stars" aria-label="{{ n }} out of 5 stars">{% for i in range(5) %}<svg viewBox="0 0 24 24"><path d="{{ c.icons['star'] }}" {% if n < i + 0.5 %}opacity=".25"{% endif %}/></svg>{% endfor %}</span>{% endmacro %}
+{% macro stars(n) %}<span class="stars" role="img" aria-label="{{ n }} out of 5 stars">{% for i in range(5) %}<svg viewBox="0 0 24 24"><path d="{{ c.icons['star'] }}" {% if n < i + 0.5 %}opacity=".25"{% endif %}/></svg>{% endfor %}</span>{% endmacro %}
 {% macro arrow() %}<svg class="ico arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>{% endmacro %}
 {% set phone_svg %}<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>{% endset %}
 {% set nw = c.name.replace('&', ' ').replace('-', ' ').split() %}{% set nw = nw|reject('in', ['The', 'the', 'A', 'and', 'of'])|list or nw %}
 {% set initials = (nw[0][0] ~ (nw[1][0] if nw|length > 1 else ''))|upper %}
-{% if mock and not embed %}<div class="concept">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Hidden from search engines.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</div>{% endif %}
+{% if mock and not embed %}<aside class="concept" aria-label="About this preview">Concept by {{ cfg.BRAND }}, not affiliated with {{ c.name }}. Hidden from search engines.{% if preview_link %} <a href="{{ preview_link }}" target="_top">Make it yours →</a>{% endif %}</aside>{% endif %}
 
 <header class="top" id="top"><div class="wrap">
   <a class="brand" href="#">{% if c.logo %}<img src="{{ c.logo }}" alt="{{ c.name }}" onerror="this.insertAdjacentHTML('afterend','<span class=&quot;mono&quot; aria-hidden=&quot;true&quot;>{{ initials }}</span>');this.remove()">{% else %}<span class="mono" aria-hidden="true">{{ initials }}</span>{% endif %}<span>{{ c.name }}</span></a>
@@ -268,11 +281,11 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
   <a class="btn btn-primary" href="{{ c.primary.href }}">{{ c.primary.label }}</a></nav>
 </div></header>
 
-<main>
-<section class="hero{% if not c.hero_photo %} noimg{% endif %}{% if mock and not embed %} under-concept{% endif %}" id="hero">
+<main id="main" tabindex="-1">
+<section class="hero{{ ' photo' if c.hero_photo else ' noimg' }}{% if mock and not embed %} under-concept{% endif %}" id="hero">
   <div class="hero-bg" aria-hidden="true"><span class="mesh m1"></span><span class="mesh m2"></span><span class="lines"></span>{{ icon(c.icon, "ico ghost") }}</div>
-  {% if c.hero_photo %}<div class="hero-photo"><img src="{{ c.hero_photo }}" alt="{{ pic_alt }}" fetchpriority="high" onerror="document.getElementById('hero').classList.add('noimg');this.parentNode.remove()">{{ credit(0) }}</div>{% endif %}
-  <div class="hero-shade"></div><div class="grain"></div>
+  {% if c.hero_photo %}<div class="hero-photo"><img src="{{ c.hero_photo }}" alt="{{ alt(c.hero_photo) }}" fetchpriority="high" onerror="document.getElementById('hero').className+=' noimg';this.parentNode.remove()">{{ credit(0) }}</div>{% endif %}
+  <div class="hero-shade"></div><div class="grain" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div class="hero-copy">
       <span class="eyebrow pill">{{ c.eyebrow }}</span>
@@ -283,10 +296,10 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
         {% if c.secondary %}<a class="btn btn-glass" href="{{ c.secondary.href }}" target="_blank" rel="noopener">{{ c.secondary.label }} {{ arrow() }}</a>{% endif %}
       </div>
       {% if c.proof %}<div class="proof">{% if c.rating and c.reviews >= 5 %}{{ stars(c.rating) }}{% endif %}
-        {% for p in c.proof %}{% if not loop.first %}<span class="dot"></span>{% endif %}<span>{% if loop.first and c.rating and c.reviews >= 5 %}<b>{{ p.split(" ", 1)[0] }}</b> {{ p.split(" ", 1)[1] }}{% else %}{{ p }}{% endif %}</span>{% endfor %}</div>{% endif %}
+        {% for p in c.proof %}{% if not loop.first %}<span class="dot" aria-hidden="true"></span>{% endif %}<span>{% if loop.first and c.rating and c.reviews >= 5 %}<b>{{ p.split(" ", 1)[0] }}</b> {{ p.split(" ", 1)[1] }}{% else %}{{ p }}{% endif %}</span>{% endfor %}</div>{% endif %}
       {% if c.trust %}<div class="chips">{% for t in c.trust %}<span>{{ icon(t.icon) }}{{ t.text }}</span>{% endfor %}</div>{% endif %}
     </div>
-    {% if c.hours %}<aside class="hero-side"><div class="float" data-open><span class="pulse"></span><div><b data-open-label>Open this week</b><span data-open-hours>See hours below</span></div></div></aside>{% endif %}
+    {% if c.hours %}<aside class="hero-side"><div class="float" data-open><span class="pulse" aria-hidden="true"></span><div><b data-open-label>Open this week</b><span data-open-hours>See hours below</span></div></div></aside>{% endif %}
   </div>
 </section>
 
@@ -296,16 +309,16 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
   <div class="svc-head reveal"><span class="eyebrow">Services</span><h2>{{ em(c.services_title, 1) }}</h2>
   <p class="lead">Call us for exact prices and availability.</p>
   <a class="btn btn-ghost" href="{{ c.primary.href }}">{{ c.primary.label }} {{ arrow() }}</a></div>
-  <ol class="list">{% for s in c.services %}<li class="reveal"><span class="idx">{{ '%02d'|format(loop.index) }}</span><div><h3>{{ s.name }}</h3><p>{{ s.blurb }}</p></div>{{ arrow() }}</li>{% endfor %}</ol>
+  <ol class="list" role="list">{% for s in c.services %}<li class="reveal"><span class="idx">{{ '%02d'|format(loop.index) }}</span><div><h3>{{ s.name }}</h3><p>{{ s.blurb }}</p></div>{{ arrow() }}</li>{% endfor %}</ol>
 </div></section>
 
-<section class="sec dark"><span class="lines" aria-hidden="true"></span><div class="grain"></div><div class="wrap">
+<section class="sec dark"><span class="lines" aria-hidden="true"></span><div class="grain" aria-hidden="true"></div><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">Why {{ c.name }}</span><h2>{{ em("At a glance.", 1) }}</h2></div>
   <div class="why">{% for w in c.why %}<div class="reveal"><div class="top-row"><span class="idx">{{ '%02d'|format(loop.index) }}</span>{{ icon(w.icon) }}</div><h3>{{ w.title }}</h3><p>{{ w.text }}</p></div>{% endfor %}</div>
 </div></section>
 
 <section class="sec" id="about"><div class="wrap {{ 'split' if c.photos|length > 1 else 'solo' }}">
-  {% if c.photos|length > 1 %}<div class="frame reveal"><div class="photo"><img src="{{ c.photos[1] }}" alt="{{ pic_alt }}" loading="lazy" onerror="this.closest('.frame').remove()">{{ credit(1) }}</div></div>{% endif %}
+  {% if c.photos|length > 1 %}<div class="frame reveal"><div class="photo"><img src="{{ c.photos[1] }}" alt="{{ alt(c.photos[1]) }}" loading="lazy" onerror="this.closest('.frame').remove()">{{ credit(1) }}</div></div>{% endif %}
   <div class="about-copy reveal"><span class="eyebrow">About us</span><h2>{{ em("Who we are.", 1) }}</h2>
   <p class="lead">{{ c.about }}</p>
   {% if c.about_note %}<p class="pull">{{ c.about_note }}</p>{% endif %}
@@ -319,16 +332,16 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
 
 {% endif %}<section class="sec" style="padding-top:0"><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">How it works</span><h2>{{ em("Three simple steps.") }}</h2></div>
-  <ol class="steps">{% for s in c.process %}<li class="reveal"><span class="n">{{ '%02d'|format(s.n) }}</span><h3>{{ s.title }}</h3><p>{{ s.text }}</p></li>{% endfor %}</ol>
+  <ol class="steps" role="list">{% for s in c.process %}<li class="reveal"><span class="n" aria-hidden="true">{{ '%02d'|format(s.n) }}</span><h3>{{ s.title }}</h3><p>{{ s.text }}</p></li>{% endfor %}</ol>
 </div></section>
 
 {% if c.photos|length >= 5 %}<section class="sec" style="padding-top:0"><div class="wrap">
   <div class="sec-head reveal"><span class="eyebrow">Gallery</span><h2>{{ em("Take a look.", 1) }}</h2>{% if c.photo_source == 'google' and c.maps_uri %}<p><a href="{{ c.maps_uri }}" target="_blank" rel="noopener">See every photo on <span translate="no">Google Maps</span></a></p>{% endif %}</div>
-  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ pic_alt ~ ' photo ' ~ loop.index if pic_alt else '' }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(loop.index0 + 2) }}</figure>{% endfor %}</div>
+  <div class="gallery">{% for p in c.photos[2:7] %}<figure class="reveal"><img src="{{ p }}" alt="{{ alt(p, ' photo ' ~ loop.index) }}" loading="lazy" onerror="this.parentNode.remove()">{{ credit(loop.index0 + 2) }}</figure>{% endfor %}</div>
 </div></section>{% endif %}
 
 {% if c.rating and c.reviews >= 5 %}<section class="sec" id="reviews" style="padding-top:0"><div class="wrap rev{% if not c.quotes %} solo-score{% endif %}">
-  <div class="score-card reveal"><div class="grain"></div><span class="eyebrow">{{ 'Reviews' if c.quotes else 'Google rating' }}</span><span class="score">{{ '%.1f'|format(c.rating) }}</span>
+  <div class="score-card reveal"><div class="grain" aria-hidden="true"></div><span class="eyebrow">{{ 'Reviews' if c.quotes else 'Google rating' }}</span><span class="score">{{ '%.1f'|format(c.rating) }}</span>
     <div>{{ stars(c.rating) }}<p style="margin-top:8px">from {{ '{:,}'.format(c.reviews) }} Google reviews</p></div>
     {% if c.maps_uri %}<a class="btn btn-light" href="{{ c.maps_uri }}" target="_blank" rel="noopener">Read the reviews on Google {{ arrow() }}</a>{% endif %}</div>
   {% if c.quotes %}<div class="quotes">{% for q in c.quotes %}<figure class="q reveal">{{ stars(q.rating) }}<blockquote>“{{ q.text }}”</blockquote>
@@ -351,23 +364,26 @@ backdrop-filter:blur(18px) saturate(1.6);-webkit-backdrop-filter:blur(18px) satu
       <a class="btn btn-light" href="{{ c.primary.href }}">{% if c.phone_href %}{{ phone_svg }}{% endif %}{{ c.primary.label }}</a>
     </div>
     <div class="panel paper hours reveal"><h3>Hours</h3>
-      {% if c.hours %}{% for h in c.hours %}{% set p = h.split(': ', 1) %}<div data-day="{{ p[0] }}"><span>{{ p[0] }}</span><span>{{ p[1] if p|length > 1 else '' }}</span></div>{% endfor %}
+      {% if c.hours %}<dl>{% for h in c.hours %}{% set p = h.split(': ', 1) %}<div data-day="{{ p[0] }}"><dt>{{ p[0] }}</dt><dd>{{ p[1] if p|length > 1 else '' }}</dd></div>{% endfor %}</dl>
       {% else %}<p style="color:var(--ink-2)">Call us for today's hours.</p>{% endif %}</div>
   </div>
 </div></section>
 
-<section class="sec dark final"><span class="lines" aria-hidden="true"></span><div class="grain"></div><div class="wrap">
+<section class="sec dark final"><span class="lines" aria-hidden="true"></span><div class="grain" aria-hidden="true"></div><div class="wrap">
   <h2 class="reveal">{{ em(c.final_title) }}</h2><p class="lead reveal">{{ c.final_text }}</p>
   <div class="cta-row reveal"><a class="btn btn-light" href="{{ c.primary.href }}">{% if c.phone_href %}{{ phone_svg }}{% endif %}{{ c.primary.label }}</a>{% if c.secondary %}<a class="btn btn-glass" href="{{ c.secondary.href }}" target="_blank" rel="noopener">{{ c.secondary.label }} {{ arrow() }}</a>{% endif %}</div>
 </div></section>
 </main>
 
 <footer><span class="mark" aria-hidden="true" style="font-size:{{ [15, 150 / (c.name|length or 1)]|min|round(2) }}vw">{{ c.name }}</span>
-<div class="wrap row"><span>© {{ c.name }}{% if mock %} · Concept by {{ cfg.BRAND }}{% else %} · Site by {{ cfg.BRAND }}{% endif %}</span>
-{% if c.socials %}<div class="social">{% for k, u in c.socials.items() if k in c.social_svg %}<a href="{{ u }}" target="_blank" rel="noopener" aria-label="{{ c.name }} on {{ k|title }}"><svg viewBox="0 0 24 24">{{ c.social_svg[k]|safe }}</svg></a>{% endfor %}</div>{% endif %}
-</div></footer>
+<div class="wrap row"><span>© {{ c.name }}{% if mock %} · Concept by {{ cfg.BRAND }}{% else %} · Site by {{ cfg.BRAND }}{% endif %}{% if c.license_no %} · License {{ c.license_no }}{% endif %}</span>
+{% if c.socials %}<div class="social">{% for k, u in c.socials.items() if k in c.social_svg %}<a href="{{ u }}" target="_blank" rel="noopener" aria-label="{{ c.name }} on {{ k|title }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ c.social_svg[k]|safe }}</svg></a>{% endfor %}</div>{% endif %}
+</div>
+{% if not mock %}<div class="wrap small"><p>Trouble using this site? {% if c.phone %}Call us at <a href="{{ c.phone_href }}">{{ c.phone }}</a>.{% elif c.email %}Email us at <a href="mailto:{{ c.email }}">{{ c.email }}</a>.{% else %}Email {{ cfg.BRAND }}, the company that runs it for us, at <a href="mailto:{{ cfg.SUPPORT_EMAIL }}">{{ cfg.SUPPORT_EMAIL }}</a>.{% endif %}</p>
+<details id="privacy"><summary>Privacy</summary><p>{% if assist %}If you leave a message in the chat, your name, contact details and message are emailed to {{ c.name }} so they can answer you. {{ cfg.BRAND }}, the company that runs this site for us, keeps a copy in its system for up to {{ cfg.ASSISTANT_KEEP_DAYS }} days, with a scrambled form of your internet address to stop spam. {% endif %}This site has no ads and no ad trackers, and it doesn't follow you to other sites. The companies that host it and its pictures see your internet address, as on any website, and so does Google, because the lettering loads from Google Fonts. Links to maps and social pages follow those companies' own rules. To see, correct or delete a message you sent, contact us{% if c.phone %} at {{ c.phone }}{% endif %} or email {{ cfg.SUPPORT_EMAIL }}. If this changes, the new version is posted here. Updated December 25, 2026.</p></details></div>{% endif %}
+</footer>
 
-<div class="bar">{% if c.phone_href %}<a class="btn btn-primary" href="{{ c.phone_href }}">{{ phone_svg }}Call now</a>{% endif %}{% if c.maps_uri %}<a class="btn btn-ghost" href="{{ c.maps_uri }}" target="_blank" rel="noopener">Directions</a>{% endif %}</div>
+<nav class="bar" aria-label="Call and directions">{% if c.phone_href %}<a class="btn btn-primary" href="{{ c.phone_href }}">{{ phone_svg }}Call now</a>{% endif %}{% if c.maps_uri %}<a class="btn btn-ghost" href="{{ c.maps_uri }}" target="_blank" rel="noopener">Directions</a>{% endif %}</nav>
 
 <script>
 (function(){var t=document.getElementById('top'),f=function(){t.classList.toggle('scrolled',scrollY>40)};addEventListener('scroll',f,{passive:true});f();

@@ -21,23 +21,24 @@
 .rka-in button{width:44px;height:44px;flex:none;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer;padding:0}
 .rka-form{width:100%;max-width:100%;display:grid;gap:8px;white-space:normal}
 .rka-form input,.rka-form textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:16px var(--body);color:var(--ink);background:#fff;resize:vertical}
-.rka-form .btn{min-height:44px}.rka-hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+.rka-l{font-size:14px;font-weight:600;margin-bottom:-4px}.rka-form .btn{min-height:44px}.rka-hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
 .rka-err{color:#b42318;font-size:14px}.rka-err:empty{display:none}.rka-fine{font-size:12px;color:var(--ink-3);line-height:1.4}
 .rka-tease{position:absolute;right:0;bottom:68px;width:max-content;max-width:min(260px,calc(100vw - 40px));background:#fff;border-radius:14px;box-shadow:var(--shadow-lg);padding:12px 34px 12px 14px;color:var(--ink);font-size:14px;cursor:pointer}
-.rka-x{position:absolute;top:4px;right:6px;background:none;border:0;font-size:20px;line-height:1;color:var(--ink-3);cursor:pointer;padding:4px}
+.rka-say{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.rka-x{min-width:26px;min-height:26px;position:absolute;top:4px;right:6px;background:none;border:0;font-size:20px;line-height:1;color:var(--ink-3);cursor:pointer;padding:4px}
 .rka.inline{position:static;z-index:auto}.rka.inline .rka-panel{position:static;width:100%;height:460px;box-shadow:none;border-radius:14px}
 @media(max-width:860px){.rka:not(.inline){right:12px;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 78px)}.rka-launch{height:50px;width:50px;padding:0;justify-content:center}.rka-launch span{display:none}}
 @media(max-width:520px){.rka:not(.inline) .rka-panel{position:fixed;left:8px;right:8px;bottom:8px;width:auto;height:min(80vh,600px)}.rka.on .rka-launch{display:none}}
 </style>
 <div class="rka{{ ' inline' if assist.inline else '' }}" id="rka"{% if assist.style %} style="{{ assist.style }}"{% endif %}>
-  {% if not assist.inline %}<div class="rka-tease" id="rka-tease" hidden><span></span><button type="button" class="rka-x" aria-label="Dismiss">×</button></div>{% endif %}
+  {% if not assist.inline %}<div class="rka-tease" id="rka-tease" hidden><button type="button" class="rka-say"></button><button type="button" class="rka-x" aria-label="Dismiss">×</button></div>{% endif %}
   <section class="rka-panel" id="rka-panel" {% if assist.inline %}aria-label="{{ assist.title }}"{% else %}role="dialog" aria-label="Ask {{ assist.title }}" hidden{% endif %}>
-    <header class="rka-head"><div><b>{{ assist.title }}</b><span>{{ assist.sub }}</span></div>{% if not assist.inline %}<button type="button" class="rka-close" aria-label="Close">×</button>{% endif %}</header>
-    <div class="rka-log" id="rka-log" aria-live="polite"></div>
+    <div class="rka-head"><div><b>{{ assist.title }}</b><span>{{ assist.sub }}</span></div>{% if not assist.inline %}<button type="button" class="rka-close" aria-label="Close">×</button>{% endif %}</div>
+    <div class="rka-log" id="rka-log" role="log" aria-live="polite" tabindex="0" aria-label="Messages"></div>
     <div class="rka-chips" id="rka-chips"></div>
-    <div class="rka-in"><input id="rka-q" type="text" maxlength="300" placeholder="Type a question…" aria-label="Your question" autocomplete="off" enterkeyhint="send"><button type="button" id="rka-send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    <div class="rka-in"><input id="rka-q" type="text" maxlength="300" placeholder="Type a question…" aria-label="Your question" autocomplete="off" enterkeyhint="send"><button type="button" id="rka-send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
   </section>
-  {% if not assist.inline %}<button type="button" class="rka-launch" id="rka-launch" aria-label="Ask us" aria-expanded="false" aria-controls="rka-panel"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg><span>Ask us</span></button>{% endif %}
+  {% if not assist.inline %}<button type="button" class="rka-launch" id="rka-launch" aria-label="Ask us" aria-expanded="false" aria-controls="rka-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg><span>Ask us</span></button>{% endif %}
 </div>
 <script type="application/json" id="rka-data">{{ assist|tojson }}</script>
 <script>
@@ -68,10 +69,10 @@ function note(kind){if(tried||D.mode!=='preview'||!D.post)return;tried=true;try{
 function ask(text){text=(text||'').trim();if(!text)return;bubble('me',text);lastQ=text;q.value='';note('q');setTimeout(function(){answer(best(text))},320)}
 function form(){var old=log.querySelector('.rka-form');if(old){old.querySelector('input,textarea').focus();return}
   var F=D.form,w=el('div','rka-msg bot rka-form'),inputs={};w.appendChild(el('p','',F.intro));
-  F.fields.forEach(function(f){var e=el(f.area?'textarea':'input');e.placeholder=f.ph;e.maxLength=f.max;e.setAttribute('aria-label',f.ph);
+  F.fields.forEach(function(f){var e=el(f.area?'textarea':'input');var lb=el('label','rka-l',f.ph);e.id='rka-f-'+f.k;lb.htmlFor=e.id;e.maxLength=f.max;e.setAttribute('aria-describedby','rka-err');w.appendChild(lb);
     if(f.ac)e.autocomplete=f.ac;if(f.area)e.rows=3;else e.type=f.check==='email'?'email':'text';if(f.area&&lastQ)e.value=lastQ;w.appendChild(e);inputs[f.k]=e});
   var hp=el('input','rka-hp');hp.name='website';hp.tabIndex=-1;hp.autocomplete='off';hp.setAttribute('aria-hidden','true');w.appendChild(hp);
-  var err=el('p','rka-err'),btn=el('button','btn btn-primary',F.send);btn.type='button';w.appendChild(err);w.appendChild(btn);w.appendChild(el('p','rka-fine',D.consent));
+  var err=el('p','rka-err');err.id='rka-err';err.setAttribute('role','alert');var btn=el('button','btn btn-primary',F.send);btn.type='button';w.appendChild(err);w.appendChild(btn);w.appendChild(el('p','rka-fine',D.consent));
   log.appendChild(w);log.scrollTop=log.scrollHeight;inputs[F.fields[0].k].focus();
   btn.onclick=function(){var vals={},bad=null;
     F.fields.forEach(function(f){var v=inputs[f.k].value.trim(),dg=v.replace(/\D/g,'');vals[f.k]=v;if(bad)return;
@@ -79,7 +80,7 @@ function form(){var old=log.querySelector('.rka-form');if(old){old.querySelector
       else if(f.check==='contact'&&!(EMAIL.test(v)||(dg.length>=7&&dg.length<=15)))bad=[f,F.err_contact];
       else if(f.check==='email'&&!EMAIL.test(v))bad=[f,F.err_email];
       else if(f.check==='text'&&v.length<2)bad=[f,F.err_text]});
-    if(bad){err.textContent=bad[1];inputs[bad[0].k].focus();return}
+    F.fields.forEach(function(f){inputs[f.k].removeAttribute('aria-invalid')});if(bad){err.textContent=bad[1];inputs[bad[0].k].setAttribute('aria-invalid','true');inputs[bad[0].k].focus();return}
     err.textContent='';btn.disabled=true;btn.textContent='Sending…';
     var first=(vals.name||'').split(/\s+/)[0],echo=F.fields.filter(function(f){return !f.area}).map(function(f){return vals[f.k]}).join(', ');
     var done=function(){w.parentNode.removeChild(w);bubble('me','Sent: '+echo);bubble('bot',D.done.replace('{first}',first))};
@@ -94,14 +95,17 @@ function start(){if(started)return;started=true;bubble('bot',D.greet);D.chips.fo
     b.onclick=function(){bubble('me',ch[1]);note('q');setTimeout(function(){answer(topic(ch[0]))},280)};chips.appendChild(b)})}
 function open(){panel.hidden=false;root.classList.add('on');launch.setAttribute('aria-expanded','true');tease.hidden=true;start();
   if(window.matchMedia&&matchMedia('(pointer:fine)').matches)setTimeout(function(){q.focus()},60)}
-function close(){panel.hidden=true;root.classList.remove('on');launch.setAttribute('aria-expanded','false');launch.focus()}
+function close(stay){panel.hidden=true;root.classList.remove('on');launch.setAttribute('aria-expanded','false');if(stay!==1)launch.focus()}
+chips.addEventListener('focusin',function(e){e.target.scrollIntoView({inline:'nearest',block:'nearest'})});
 $('rka-send').onclick=function(){ask(q.value)};
 q.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ask(q.value)}});
 if(D.inline){start();return}
 launch.onclick=function(){panel.hidden?open():close()};
 panel.querySelector('.rka-close').onclick=close;
+// tabbing on into the page closes the window, so it never covers what the keyboard is on
+document.addEventListener('focusin',function(e){if(!panel.hidden&&!root.contains(e.target)&&e.target!==document.body)close(1)});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!panel.hidden)close()});
-tease.querySelector('span').onclick=open;tease.querySelector('.rka-x').onclick=function(){tease.hidden=true};
-try{if(!sessionStorage.getItem('rka-tease')){setTimeout(function(){if(panel.hidden&&D.tease){tease.querySelector('span').textContent=D.tease;tease.hidden=false;sessionStorage.setItem('rka-tease','1')}},D.mode==='live'?6000:2500)}}catch(e){}
+tease.querySelector('.rka-say').onclick=open;tease.querySelector('.rka-x').onclick=function(){tease.hidden=true};
+try{if(!sessionStorage.getItem('rka-tease')){setTimeout(function(){if(panel.hidden&&D.tease){tease.querySelector('.rka-say').textContent=D.tease;tease.hidden=false;sessionStorage.setItem('rka-tease','1')}},D.mode==='live'?6000:2500)}}catch(e){}
 })();
 </script>

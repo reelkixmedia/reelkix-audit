@@ -964,13 +964,13 @@ def _contrast(a: str, b: str) -> float:
 
 
 def readable_accent(hexc: str, fallback: str) -> tuple[str, str]:
-    """Brand colour darkened until it reads as text on white (WCAG AA 4.5:1), plus the text colour for buttons."""
+    """Brand colour darkened until it reads as text on our light page colours (WCAG AA 4.5:1), plus the text colour for buttons."""
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", hexc or "") or _contrast(hexc, "#ffffff") < 2.6:
         hexc = fallback  # very light brand colours (yellows, pastels) turn muddy when darkened: use the trade palette
     r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
     for _ in range(30):
         c = f"#{r:02x}{g:02x}{b:02x}"
-        if _contrast(c, "#ffffff") >= 4.5:
+        if _contrast(c, "#ffffff") >= 5.15:  # 4.5 is the rule; paper, tints and soft shadows behind it are darker than white
             break
         r, g, b = int(r * 0.9), int(g * 0.9), int(b * 0.9)
     c = f"#{r:02x}{g:02x}{b:02x}"
@@ -1409,7 +1409,8 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "process": [{"n": i + 1, "title": t, "text": x} for i, (t, x) in enumerate(pack["process"])],
         "about": about, "faqs": faqs[:5],
         "logo": owner.get("logo") or site.get("logo"),
-        "photos": pics[:7],
+        "photos": pics[:7], "photo_alts": {u: tidy(a) for u, a in (site.get("photo_alts") or {}).items() if u in pics[:7]},
+        "license_no": (owner.get("license_no") or "").strip()[:60],
         "hero_photo": (pics or [None])[0] or site.get("og_image"),
         "photo_source": None if own_photos else photo_source,  # "google" (credits shown), "stock", or theirs
         "photo_credits": [] if own_photos else (photo_credits or []),

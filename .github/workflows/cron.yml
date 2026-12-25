@@ -47,7 +47,7 @@ jobs:
       # 2026-12-11: pictures of their new site inside the pitch emails (emailshots.py). Playwright + Chromium only when
       # a business this pass will email still needs pictures (public repo: Actions minutes are free)
       - id: shots
-        run: python -c "from creator_audit import db, emailshots; db.init(); print('due=%d' % len(emailshots.due()))" >> "$GITHUB_OUTPUT"
+        run: python -c "from creator_audit import db, emailshots, sitepub; db.init(); print('due=%d' % (len(emailshots.due()) + len(sitepub.access_due())))" >> "$GITHUB_OUTPUT"
         env:
           TZ: America/New_York
           PITCH_MAX_PER_PASS: "10"

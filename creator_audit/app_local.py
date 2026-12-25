@@ -155,6 +155,7 @@ def preview_bullets(d: dict, ctx: dict) -> list[str]:
         out.append("Your opening hours on the page")
     elif rated:
         out.append("Your Google rating on the page")
+    out.append("Automatic accessibility check included (based on the WCAG 2.2 AA guidelines)")
     if config.DOMAIN_INCLUDED:
         out.append("On your own web address: a new .com we set up for you, or the one you have")
     if config.FREE_EDITS:
@@ -344,7 +345,7 @@ def site_setup_form(tok: str):
 def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                       services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
                       city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), owner_email: str = Form(...),
-                      domain: str = Form(""), notes: str = Form(""), dkind: str = Form("")):
+                      domain: str = Form(""), notes: str = Form(""), dkind: str = Form(""), license_no: str = Form("")):
     order = db.q1(_WEB_ORDER, (tok,))
     if not order:
         return msg("Link not found", "This setup link isn't valid.", 404)
@@ -358,7 +359,7 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     buy_domain = paid_addon or (choose and dkind == "new")  # a new .com we buy for them
     form = {"name": name, "tagline": tagline, "blurb": blurb, "services": services, "phone": phone, "email": email,
             "address": address, "city": city, "maps_uri": maps_uri, "hours": hours, "owner_email": owner_email,
-            "domain": domain, "notes": notes, "dkind": dkind}
+            "domain": domain, "notes": notes, "dkind": dkind, "license_no": license_no}
 
     def again(error: str):
         return page("site_setup.html", 400, f=form, error=error, pro=pro, buy_domain=paid_addon, choose=choose,
@@ -394,7 +395,7 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                "services": [s.strip() for s in services.splitlines() if s.strip()][:12], "phone": phone.strip(),
                "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
                "maps_uri": maps_uri.strip(), "hours": [h.strip() for h in hours.splitlines() if h.strip()],
-               "type": (d or {}).get("type", ""), "requested_domain": domain or None,
+               "license_no": license_no.strip()[:60], "type": (d or {}).get("type", ""), "requested_domain": domain or None,
                # snapshot for the premium template: their current site (logo, photos, colours, socials, about text)
                # and the Google rating at publish time
                "theme": local.theme_for((d or {}).get("type", ""), b["category"] if b else "", (d or {}).get("type_label", ""))["key"],
@@ -640,13 +641,13 @@ def site_edit_form(tok: str):
 @app.post("/site-edit/{tok}", response_class=HTMLResponse)
 def site_edit_submit(tok: str, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                      services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
-                     city: str = Form(""), maps_uri: str = Form(""), hours: str = Form("")):
+                     city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), license_no: str = Form("")):
     site, err = _edit_target(tok)
     if err:
         return err
     c = json.loads(site["content_json"])
     form = {**c, "name": name, "tagline": tagline, "blurb": blurb, "services": services, "phone": phone,
-            "email": email, "address": address, "city": city, "maps_uri": maps_uri, "hours": hours}
+            "email": email, "address": address, "city": city, "maps_uri": maps_uri, "hours": hours, "license_no": license_no}
     if email.strip() and not outreach.EMAIL_RE.match(email.strip()):
         return page("site_setup.html", 400, f=form, error="The contact email doesn't look right.", pro=False,
                     buy_domain=False, edit=True, pdf=None)
@@ -654,7 +655,7 @@ def site_edit_submit(tok: str, name: str = Form(...), tagline: str = Form(...), 
               "services": [x.strip() for x in services.splitlines() if x.strip()][:12], "phone": phone.strip(),
               "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
               "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
-              "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
+              "hours": [x.strip() for x in hours.splitlines() if x.strip()], "license_no": license_no.strip()[:60]})
     db.ex("UPDATE sites SET content_json=?, live_at=?, edits_used=COALESCE(edits_used,0)+1 WHERE id=?",
           (json.dumps(c), db.iso(), site["id"]))
     sitepub.publish_safely()
@@ -939,7 +940,8 @@ def admin_site_form(sid: int):
 def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), blurb: str = Form(...),
                     services: str = Form(...), phone: str = Form(""), email: str = Form(""), address: str = Form(""),
                     city: str = Form(""), maps_uri: str = Form(""), hours: str = Form(""), domain: str = Form(""),
-                    assistant_on: str = Form("", alias="assistant"), video_url: str = Form(""), video_title: str = Form("")):
+                    assistant_on: str = Form("", alias="assistant"), video_url: str = Form(""), video_title: str = Form(""),
+                    license_no: str = Form("")):
     site = db.q1("SELECT * FROM sites WHERE id=?", (sid,))
     if not site or site["status"] != "live":
         return msg("Not found", "Only live sites can be edited.", 404)
@@ -948,7 +950,7 @@ def admin_site_save(sid: int, name: str = Form(...), tagline: str = Form(...), b
               "services": [x.strip() for x in services.splitlines() if x.strip()][:12], "phone": phone.strip(),
               "email": email.strip() or None, "address": address.strip(), "city": city.strip(),
               "maps_uri": maps_uri.strip() if maps_uri.startswith("https://") else "",
-              "hours": [x.strip() for x in hours.splitlines() if x.strip()]})
+              "hours": [x.strip() for x in hours.splitlines() if x.strip()], "license_no": license_no.strip()[:60]})
     c["video"] = sitepub.clean_video(video_url, video_title)
     if video_url.strip() and not c["video"]:
         return msg("Check the video", "It needs a title and a link like https://reelkix.com/media/name.mp4.", 400)

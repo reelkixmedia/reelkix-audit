@@ -22,6 +22,7 @@
   <label for="email">Contact email (shown on the site, optional)</label><input id="email" name="email" type="email" value="{{ f.email or '' }}">
   <label for="address">Address</label><input id="address" name="address" value="{{ f.address or '' }}">
   <label for="city">City</label><input id="city" name="city" value="{{ f.city or '' }}">
+  <label for="license_no">License number (optional, shown at the bottom of your site; some states want it in a contractor's ads)</label><input id="license_no" name="license_no" maxlength="60" value="{{ f.license_no or '' }}">
   <label for="maps_uri">Google Maps link</label><input id="maps_uri" name="maps_uri" value="{{ f.maps_uri or '' }}">
   <label for="hours">Hours (one day per line, e.g. "Monday: 9 AM – 6 PM")</label><textarea id="hours" name="hours" rows="7">{{ f.hours or '' }}</textarea>
   {% if choose %}<fieldset style="border:0;padding:0;margin:14px 0 0"><legend style="font-weight:600;margin-bottom:6px">Your web address (included)</legend>
