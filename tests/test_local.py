@@ -86,7 +86,12 @@ def test_local_flow():
     config.LOCAL_SEND_HOURS = (local.local_hour(b2["city"]) + 1, local.local_hour(b2["city"]) + 2)
     assert local.send_emails()["sent"] == 0  # outside business hours where the business is
     config.LOCAL_SEND_HOURS = (0, 24)
+    config.CHECK_SERVER, real = True, local.server_answers  # the server behind the links is down: nothing goes out
+    local.server_answers = lambda: False
+    assert local.send_emails()["sent"] == 0
+    local.server_answers = lambda: True
     res = local.send_emails()
+    config.CHECK_SERVER, local.server_answers = False, real
     config.LOCAL_SEND_HOURS = old_hours
     assert res["sent"] == 1, res
     # social profiles kept for later (no email needed), via admin and CSV import

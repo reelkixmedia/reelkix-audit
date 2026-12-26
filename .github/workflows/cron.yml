@@ -67,6 +67,7 @@ jobs:
           BASE_URL: https://reelkix.com
           SITE_URL: https://reelkix.com
           WAKE_LINKS: "true"
+          CHECK_SERVER: "true"   # no website email while the server behind its links does not answer
           BUSINESS_ADDRESS: ${{ secrets.BUSINESS_ADDRESS }}
           SUPPORT_EMAIL: hello@reelkix.com
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}

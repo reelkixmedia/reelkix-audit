@@ -1681,6 +1681,19 @@ def _comeback_pitch(b, d: dict, link: str) -> tuple[str, list[tuple]]:
         ("p", "Want me to put it live for you? If not, just reply \"no\" and I won't write again."), ("sig", [SIGN])]
 
 
+def server_answers() -> bool:
+    """2026-12-26: when the free server hours of a month are used up, every link in our emails is dead until the 1st.
+    A sleeping server needs up to a minute, so it is asked twice."""
+    import requests
+    for _ in range(2):
+        try:
+            if requests.get(config.ADMIN_URL + "/healthz", timeout=70).status_code == 200:
+                return True
+        except requests.RequestException:
+            pass
+    return False
+
+
 def send_emails(weekdays_only: bool = False) -> dict:
     from .outreach import _sent_today
     res = {"sent": 0, "followups": 0, "blocked": 0, "held": 0}
@@ -1786,6 +1799,10 @@ def send_emails(weekdays_only: bool = False) -> dict:
                 hold(b, problems)
                 res["held"] += 1
                 continue
+        if config.CHECK_SERVER and not res.get("server_ok"):
+            res["server_ok"] = server_answers()
+            if not res["server_ok"]:
+                break
         sender = pitch_sender()
         if sender is None:  # both mailboxes' shares for today are used: the rest wait for tomorrow
             res["zoho_cap"] = True

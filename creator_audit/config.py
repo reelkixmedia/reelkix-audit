@@ -76,6 +76,8 @@ SITE_URL = _s("SITE_URL", "https://reelkix.com").rstrip("/")  # main Reelkix sit
 # Free hosting sleeps when idle. With WAKE_LINKS on, links we email go through reelkix.com/go/#<path>, a static
 # Netlify page that waits for this server to wake up and then forwards. Off locally and in tests.
 WAKE_LINKS = _b("WAKE_LINKS", False)
+# website emails wait while the server behind their links does not answer (its free hours can run out in a month)
+CHECK_SERVER = _b("CHECK_SERVER", False)
 
 
 def link(path: str) -> str:
