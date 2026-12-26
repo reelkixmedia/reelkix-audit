@@ -42,7 +42,6 @@ def _ratio(a, b):
 def contrast(pg) -> list[str]:
     from PIL import Image
     pg.evaluate("scrollTo(0,0)")
-    texts = [t for t in pg.evaluate(_TEXTS) if not t["fixed"]]
     st = pg.add_style_tag(content="*,*::placeholder{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-decoration-color:transparent!important}"
                                   "[data-fixed-off]{visibility:hidden!important}")
     pg.evaluate("document.querySelectorAll('*').forEach(e=>{if(getComputedStyle(e).position==='fixed')e.setAttribute('data-fixed-off','')})")
@@ -50,6 +49,7 @@ def contrast(pg) -> list[str]:
     im = Image.open(io.BytesIO(pg.screenshot(full_page=True, type="png"))).convert("RGB")
     st.evaluate("e=>e.remove()")
     pg.evaluate("document.querySelectorAll('[data-fixed-off]').forEach(e=>e.removeAttribute('data-fixed-off'))")
+    texts = [t for t in pg.evaluate(_TEXTS) if not t["fixed"]]  # after the picture: taking it can load a late font and move the lines
     bad = {}
     for t in texts:
         x0, y0, x1, y1 = max(0, int(t["x"])), max(0, int(t["y"])), min(im.width, int(t["x"] + t["w"])), min(im.height, int(t["y"] + t["h"]))
@@ -98,12 +98,14 @@ def reflow(pg) -> list[str]:
 def keyboard(pg) -> list[str]:
     pg.evaluate("scrollTo(0,0);document.activeElement&&document.activeElement.blur()")
     want = pg.evaluate("""() => { let i = 0; document.querySelectorAll('a[href],button,input,textarea,select,summary,[tabindex]').forEach(e => { const b = e.getBoundingClientRect(), s = getComputedStyle(e);
-        if (e.disabled || e.tabIndex < 0 || !b.width || s.visibility !== 'visible' || s.display === 'none' || !e.checkVisibility()) return; e.dataset.kb = i++; }); return i }""")
+        if (e.disabled || e.tabIndex < 0 || !b.width || s.visibility !== 'visible' || s.display === 'none' || !e.checkVisibility()) return;
+        if (e.type === 'radio' && e.name && [...document.getElementsByName(e.name)].some(x => x !== e && x.form === e.form && (x.checked || (!e.checked && x.dataset.kb)))) return;  /* Tab stops once per radio group, the arrow keys do the rest */
+        e.dataset.kb = i++; }); return i }""")
     seen, out, last = set(), [], None
     for _ in range(want * 2 + 40):
         pg.keyboard.press("Tab")
         pg.wait_for_timeout(50)
-        r = pg.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return null; const b = e.getBoundingClientRect(), s = getComputedStyle(e);
+        r = pg.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return null; if (!e.dataset.kb) e.dataset.kb = 'x' + (window.__kb = (window.__kb || 0) + 1); /* a video or scrolling box: two of these must not look like the same one */ const b = e.getBoundingClientRect(), s = getComputedStyle(e);
           const pts = [[.5, .5], [.15, .5], [.85, .5], [.5, .2], [.5, .8]].map(p => [b.left + b.width * p[0], b.top + b.height * p[1]]).filter(p => p[0] >= 0 && p[1] >= 0 && p[0] < innerWidth && p[1] < innerHeight);
           const vis = pts.some(p => { const t = document.elementFromPoint(p[0], p[1]); return t && (e.contains(t) || t.contains(e)) });
           const ring = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2) || (s.outlineStyle === 'auto')
