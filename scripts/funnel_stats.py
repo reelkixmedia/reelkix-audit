@@ -242,15 +242,13 @@ print(f"\n== Previews from today's emails, opened as staff: {' '.join(codes) or 
 
 if os.environ.get("LOOK_3D") == "true":  # one real business per trade in the 3D design, as staff (never a visit); the result only
     from creator_audit.app_local import scene_examples
-    for x in scene_examples() if look else []:
+    for x in scene_examples()[:5 if look else 2 if local.details_left() > 25 else 0]:  # two are enough to know it works
         try:
             with urllib.request.urlopen(urllib.request.Request("https://reelkix.com" + x["url"], headers={"User-Agent": "Mozilla/5.0"}), timeout=90) as resp:
                 page = resp.read().decode()
                 print(f"  3D look, {x['trade']}: {resp.status}, 3D design {'shown' if 'sceneShow' in page else 'NOT shown'}, call button {'yes' if 'tel:' in page else 'no'}")
         except Exception as e:  # noqa: BLE001
             print(f"  3D look, {x['trade']}: {getattr(e, 'code', type(e).__name__)}")
-    if not look:
-        print("  3D look skipped, Google calls are short this month")
 
 # 2026-12-15: the domain check (mailcheck.py) against what really happened, and what it would skip in the queue
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
