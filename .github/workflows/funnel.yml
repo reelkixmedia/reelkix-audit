@@ -2,6 +2,11 @@ name: funnel
 # Sales funnel counts (public log: totals only).
 on:
   workflow_dispatch:
+    inputs:
+      look_3d:
+        description: Open one real business per trade in the 3D design (uses about 10 Google calls)
+        type: boolean
+        default: false
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -15,6 +20,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: PYTHONPATH=. python scripts/funnel_stats.py
         env:
+          LOOK_3D: ${{ inputs.look_3d }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PITCH_ZOHO_DAILY: "25"   # same as cron.yml, so "send caps today" is the real one
           PITCH_RESEND_DAILY: "15"
