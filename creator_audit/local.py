@@ -22,7 +22,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, contactfind, copywriter, db, emailer, leadpool, mailcheck, places, sitecheck
+from . import config, contactfind, copywriter, db, emailer, leadpool, mailcheck, places, scenes, sitecheck
 
 log = logging.getLogger("local")
 
@@ -227,17 +227,20 @@ def preview_pictures(b, d: dict) -> str:
     """Which pictures this preview shows, for the offer page's Q&A (assistant.sales_knowledge): own | logo | none for a
     redesign, "listing" (their Google photos while someone looks, else stock), "" when there are no stock photos."""
     site = json.loads(b["site_json"]) if b["site_json"] else None
+    if not site and scenes.scene_of(b, d):
+        return ""  # a 3D design shows no stock photos
     if site:
         return "own" if site.get("photos") or site.get("og_image") else "logo" if site.get("logo") else "none"
     label = d.get("type_label", "")
     return "listing" if stock_photos(theme_for(d.get("type", ""), b["category"], label)["key"], b["category"], label) else ""
 
 
-def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> dict:
+def site_content(b, d: dict, owner: dict | None = None, view: bool = False, scene: str | None = None) -> dict:
     """Everything the premium site template renders: live Google details + what their own site says
     (redesigns) + what the owner confirmed (paid sites). See copywriter.py for the research behind it.
     view=True: someone is looking at the page right now (/m/<token>), so their Google photos and reviews may be used
-    (d must come from live_details(b, view=True)). Otherwise the page uses stock photos and no reviews."""
+    (d must come from live_details(b, view=True)). Otherwise the page uses stock photos and no reviews.
+    scene: show it in this 3D design whatever the test says (staff look, app_local.mock_site)."""
     site = json.loads(b["site_json"]) if b and b["site_json"] else None
     if owner is None and b is not None and _col(b, "preview_json"):  # changes the owner asked for on their preview
         owner = json.loads(b["preview_json"])
@@ -268,7 +271,8 @@ def site_content(b, d: dict, owner: dict | None = None, view: bool = False) -> d
         plain = build([])
         if len(copycheck.check(c)) > len(copycheck.check(plain)):
             c = plain
-    return c
+    return scenes.apply(c, scene or scenes.scene_of(b, d), own_headline=bool((owner or {}).get("tagline")),
+                        own_color=(owner or {}).get("color") or (site or {}).get("color"))
 
 
 def copy_problems(b, d: dict) -> list[str]:
@@ -1158,7 +1162,7 @@ def _pitch(b, d: dict, ctx: dict, step: int, offer: dict | None = None, full: bo
     theme = theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
     if step == 0 and _col(b, "email_round") == 2:
         return _comeback_pitch(b, d, link)
-    if step == 0 and short_first(b):
+    if step == 0 and short_first(b) and not scenes.in_test(b, d):  # both halves of the 3D test show the picture
         return _short_pitch(b, d, ctx, link)
     subject = subject or subject_for(name, variant)
     if step == 0:
@@ -1484,6 +1488,13 @@ def shot_url(b, step: int) -> str | None:
     return f"{config.BASE_URL}/i/{key}.{'jpg' if step == 0 else 'gif'}"
 
 
+def _picture_first(b) -> bool:
+    """In the 3D websites test the first email waits for its picture (the next picture pass makes it): otherwise the new design's half
+    would more often go without one, as only its pictures are new."""
+    from . import emailshots
+    return bool(config.EMAIL_SHOTS and scenes.design(b) in ("scene", "flat") and emailshots._needs(b))
+
+
 def top_rated(d: dict) -> bool:
     """4.7+ on Google with many reviews (2026-12-13). Stored as this yes/no only (like the audit score), never the
     rating itself."""
@@ -1739,6 +1750,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
             break
         if is_follow and follow_left - res["followups"] <= 0:
             continue
+        if kind == "first" and _picture_first(b):
+            res["waits_for_picture"] = res.get("waits_for_picture", 0) + 1
+            continue
         pooled = kind == "first" and _col(b, "contact_source") == leadpool.SOURCE
         if pooled and pool_left <= 0:
             continue
@@ -1813,6 +1827,12 @@ def send_emails(weekdays_only: bool = False) -> dict:
         if kind == "first" and not _col(b, "price_cents") and price_test_on() and _col(b, "email_round") != 2:  # price test: its half, kept from now on
             quote = website_price(b, assign=True)
             b = dict(b, price_cents=quote)
+        half = scenes.at_send(b, d) if kind == "first" else None  # 3D websites test (off: always None)
+        if half == "other":  # today's page and no picture now (it may show the other design); email 2 gets a new one
+            b = dict(b, shot_key=None, shots_at=None)
+            db.update("businesses", b["id"], {"shot_key": None, "shots_at": None})
+        if half:
+            b = dict(b, design=half)
         thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)
         if kind == "visitor":
             subject, html, text = _visitor_email(b, d, preview_context(b, d), offer, thread_subject)
@@ -1827,9 +1847,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
         ends = offer["ends"] if offer else None
         mark = "UPDATE businesses SET emails_sent=emails_sent+1, last_emailed_at=?" + \
                (", visit_followup_at=?" if kind == "visitor" else "") + (", offer_ends_at=?" if ends else "") + \
-               (", price_cents=?" if quote else "") + " WHERE id=?"
+               (", price_cents=?" if quote else "") + (", design=?" if half else "") + " WHERE id=?"
         args = tuple([db.iso()] + ([db.iso()] if kind == "visitor" else []) + ([db.iso(ends)] if ends else [])
-                     + ([quote] if quote else []) + [b["id"]])
+                     + ([quote] if quote else []) + ([half] if half else []) + [b["id"]])
         try:
             eid = emailer.send(mail_kind, b["contact_email"], subject, html, text,
                                channel_id="place:" + b["place_id"], business=True, from_addr=from_addr, smtp=smtp,

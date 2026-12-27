@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import requests
 
-from . import config, db
+from . import config, db, scenes
 
 log = logging.getLogger("sitepub")
 API = "https://api.netlify.com/api/v1"
@@ -40,7 +40,9 @@ def site_content(site) -> dict:
         maps_uri=s.get("maps_uri") or None, hours=s.get("hours"), rating=s.get("rating"), reviews=s.get("reviews") or 0,
         site=s.get("site"), owner=owner, type_label=s.get("type_label", ""), category=s.get("category", ""))
     c["video"] = clean_video(**{k: str((s.get("video") or {}).get(k) or "") for k in ("url", "title")})
-    return c
+    # the 3D design they saw and bought (scenes.py)
+    c = scenes.apply(c, s.get("scene"), own_headline=bool(s.get("tagline")), own_color=s.get("color") or (s.get("site") or {}).get("color"))
+    return scenes.away(c)  # its pictures come from the picture host, which never sleeps
 
 
 def clean_video(url: str = "", title: str = "") -> dict | None:
@@ -59,7 +61,7 @@ def site_html(site, c: dict | None = None) -> str:
     # the website assistant: messages post to reelkix.com, which works from the customer's own domain too
     assist = (assistant.knowledge(c, mode="live", post=f"{config.BASE_URL}/s/{site['slug']}/lead")
               if assistant.enabled_for(site) and site["slug"] else None)
-    return env.get_template("site2.html").render(c=c, mock=False, preview_link=None, assist=assist)
+    return env.get_template(scenes.template(c)).render(c=c, mock=False, preview_link=None, assist=assist)
 
 
 def _image(url: str) -> tuple[bytes, str] | None:
@@ -102,6 +104,11 @@ def _localize(c: dict, slug: str, files: dict[str, bytes]) -> dict:
     c["photos"] = [p for p, _ in pics if p]
     c["photo_alts"] = {p: a for p, a in pics if p and a}
     c["hero_photo"] = one(c.get("hero_photo")) if c.get("hero_photo") not in (None, "") else None
+    if c.get("scene"):
+        which = c["scene"]["trade"]
+        for f in (scenes.DIR / which).glob("*.webp"):
+            files[f"/s/{slug}/img/{which}/{f.name}"] = f.read_bytes()
+        c["scene"] = {**c["scene"], "base": f"img/{which}"}
     return c
 
 
@@ -172,7 +179,7 @@ def _design() -> str:
     """Changes whenever the website design does, so every live site is checked again after we touch it."""
     from pathlib import Path
     t = Path(__file__).parent / "templates"
-    return hashlib.sha1(b"".join((t / f).read_bytes().replace(b"\r\n", b"\n") for f in ("site2.html", "_assist.html"))).hexdigest()[:12]
+    return hashlib.sha1(b"".join((t / f).read_bytes().replace(b"\r\n", b"\n") for f in ("site2.html", "_assist.html", "site3d.html", *(f"scene_{k}.html" for k in scenes.TRADES)))).hexdigest()[:12]
 
 
 def access_due(limit: int = 5) -> list:

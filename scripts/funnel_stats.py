@@ -79,7 +79,7 @@ for p, n in sorted(reasons.items(), key=lambda x: -x[1]):
 # 2026-12-13: why a pass sends no first email - the send queue, counted the way local.send_emails sees it
 from datetime import timedelta  # noqa: E402
 
-from creator_audit import config, emailer, local  # noqa: E402
+from creator_audit import config, emailer, local, scenes  # noqa: E402
 
 first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
              "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL")
@@ -203,7 +203,11 @@ show("Short first-email test since 2026-12-15 (short = plain ~45 words, no pictu
      "COUNT(DISTINCT CASE WHEN b.first_visit_at IS NOT NULL THEN b.id END) visited, COUNT(DISTINCT CASE WHEN "
      "b.replied_at IS NOT NULL THEN b.id END) replied, COUNT(DISTINCT CASE WHEN b.paid_at IS NOT NULL THEN b.id END) "
      "paid FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND e.status='sent' "
-     "AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+     "AND (b.design IS NULL OR b.design='other') AND e.created_at>=? GROUP BY 1 ORDER BY 1", ("2026-12-15",))
+# 2026-12-27 (Nikko: "Yes, build it"): half of five trades get a 3D website (scenes.py), both halves the long email with a picture
+print(f"\n== 3D websites test ({'ON' if config.SCENE_TEST else 'off'}): scene = 3D design, flat = today's")
+for r in scenes.results():
+    print("  " + " | ".join(f"{k}={v}" for k, v in r.items()))
 # 2026-12-14 (Nikko: go down to 2.5 stars "and then keep track of who is actually buying"): every website business
 # ever emailed, by Google rating band (unknown = built before bands and not emailed with full details since)
 # 2026-12-14 (Nikko approved): price test for businesses first emailed from 2027-01-01, $399 vs $299 (the quote is

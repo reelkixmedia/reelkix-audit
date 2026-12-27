@@ -27,16 +27,18 @@ jobs:
           cache: pip
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          pip install -r requirements.txt -r requirements-video.txt
+          pip install -r requirements.txt -r requirements-video.txt -r requirements-shots.txt
+          python -m playwright install --with-deps chromium
       - name: tests (SQLite)
         # test_ads.py renders with the PC's ad tools, so it only runs there
         run: for t in $(ls tests/test_*.py | grep -v test_ads); do echo "== $t"; python "$t" || exit 1; done
       - name: tests (Postgres 16)
         run: |
-          python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local','t_resend')]"
+          python -c "import psycopg; c=psycopg.connect('postgresql://postgres:pw@localhost:5432/postgres', autocommit=True); [c.execute(f'CREATE DATABASE {n}') for n in ('t_e2e','t_local','t_resend','t_scenes')]"
           TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_e2e python tests/test_e2e.py
           TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_local python tests/test_local.py
           TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_resend python tests/test_resend_events.py
+          TEST_DATABASE_URL=postgresql://postgres:pw@localhost:5432/t_scenes python tests/test_scenes.py --fast
       - uses: actions/cache@v4
         with:
           path: ~/.cache/kokoro

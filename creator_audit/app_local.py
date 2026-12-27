@@ -11,7 +11,7 @@ from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from markupsafe import escape
 
-from . import assistant, config, db, domains, emailer, local, outreach, sitepub
+from . import assistant, config, db, domains, emailer, local, outreach, scenes, sitepub
 from .app import PRICES, admin, app, env, google_stays, msg, page
 
 _WEB_ORDER = "SELECT * FROM orders WHERE upload_token=? AND tier IN ('website','website_pro')"
@@ -229,11 +229,13 @@ def business_consult(token: str):
 
 
 @app.get("/m/{token}", response_class=HTMLResponse)
-def mock_site(token: str, staff: str = "", embed: str = ""):
+def mock_site(token: str, staff: str = "", embed: str = "", look: str = ""):
     b, d, err = _live_business(token, view=True)  # someone is looking: their Google photos + reviews, fetched now
     if err:
         return err
-    c = local.site_content(b, d, view=True)
+    # &look=3d (staff only): this business in the 3D design, whatever the test says (/admin/local has examples)
+    scene = scenes.trade(b["category"], d.get("type_label", ""), d.get("type", "")) if staff == "1" and look == "3d" else None
+    c = local.site_content(b, d, view=True, scene=scene)
     # the website assistant, working on their preview (staff views never tell us someone tried it)
     assist = (assistant.knowledge(c, mode="staff" if staff == "1" else "preview", post=f"/m/{token}/assistant")
               if config.ASSISTANT_ENABLED else None)
@@ -242,7 +244,7 @@ def mock_site(token: str, staff: str = "", embed: str = ""):
     # "concept" line, which the page around it says already
     if assist and embed == "1":
         assist = dict(assist, tease="")
-    html = env.get_template("site2.html").render(c=c, mock=True, embed=embed == "1", assist=assist,
+    html = env.get_template(scenes.template(c)).render(c=c, mock=True, embed=embed == "1", assist=assist,
                                                  preview_link=None if embed == "1" else f"/b/{token}#offer")
     return _noindex(HTMLResponse(html))
 
@@ -257,6 +259,15 @@ def stock_photo(fname: str):
     if not _STOCK_FILE.fullmatch(fname) or not f.is_file():
         raise HTTPException(404)
     return Response(f.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+
+@app.get("/m/_scene/{which}/{fname}")
+def scene_picture(which: str, fname: str):
+    """The 3D designs' own pictures (scenes.py)."""
+    f = scenes.files().get(f"{scenes.HOSTED}/{which}/{fname}")
+    if not f:
+        raise HTTPException(404)
+    return Response(f.read_bytes(), media_type="image/webp", headers={"Cache-Control": "public, max-age=2592000"})
 
 
 @app.get("/m/{token}/photo")
@@ -403,7 +414,8 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
                "rating": (d or {}).get("rating"), "reviews": (d or {}).get("reviews") or 0,
                # changes they asked for on their preview that the form doesn't show
                "about": changed.get("about"), "color": changed.get("color"),
-               "type_label": (d or {}).get("type_label", ""), "category": b["category"] if b else "", "state": ((d or {}).get("postal") or {}).get("state", "")}
+               "type_label": (d or {}).get("type_label", ""), "category": b["category"] if b else "", "state": ((d or {}).get("postal") or {}).get("state", ""),
+               "scene": scenes.scene_of(b, d or {}) if b else None}  # the 3D design they saw stays
     if domain and not buy_domain and not pro and domains.enabled():  # their own domain: add it to our host now
         try:
             dom_status = domains.connect(domain)
@@ -798,7 +810,17 @@ def admin_local(stage: str = "new", page_no: int = 0):
     return page("admin_local.html", rows=items, stage=stage, counts=counts, funnel=local.funnel(), need=needs_you(),
                 sites=db.q("SELECT * FROM sites ORDER BY id DESC LIMIT 50"), page=page_no,
                 page_next=len(rows) > 25, sales=sold, total=total, signups=signups(),
-                domain_todo_n=sum(s["domain_todo"] == "needs_you" for s in sold))
+                domain_todo_n=sum(s["domain_todo"] == "needs_you" for s in sold), scene_test=scenes.results(),
+                scene_examples=scene_examples())
+
+
+def scene_examples() -> list[dict]:
+    """One real business per trade, to look at in the 3D design (a staff look: never a visit, nothing is sent)."""
+    out = {}
+    for b in db.q("SELECT token, category, city, emails_sent FROM businesses WHERE stage IN ('approved','contacted','contact_found') "
+                  "AND hold_reason IS NULL ORDER BY emails_sent, id DESC LIMIT 1500"):
+        out.setdefault(scenes.trade(b["category"]), b)
+    return [{"trade": out[t]["category"], "city": out[t]["city"], "url": f"/m/{out[t]['token']}?staff=1&look=3d"} for t in scenes.TRADES if t in out]
 
 
 def _sale_site(sid: int):

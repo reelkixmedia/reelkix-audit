@@ -658,6 +658,7 @@ MIGRATIONS = [
     "ALTER TABLE businesses ADD COLUMN robot_at TEXT",  # a mail filter opened the link right after our email (not a visit)
     "ALTER TABLE businesses ADD COLUMN checkout_at TEXT",  # opened the checkout
     "ALTER TABLE lead_pool ADD COLUMN business_id INTEGER",  # kept rows hold on to the phone for this preview's Call button
+    "ALTER TABLE businesses ADD COLUMN design TEXT",  # 3D websites test, set at the first email: scene / flat / other (scenes.py)
     # 2026-12-11 spec product ads
     "ALTER TABLE emails ADD COLUMN ad_brand_id INTEGER",
     "ALTER TABLE social_leads ADD COLUMN site_checked TEXT",  # looked up on Google: no site could be made

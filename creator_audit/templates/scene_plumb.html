@@ -1,0 +1,62 @@
+{% extends "site3d.html" %}{% set s = c.scene %}
+{% block fonts %}family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400..700{% endblock %}
+{% block css %}
+:root{--ink:{{ s.look.deep }};--bg:{{ s.look.bg }};--rule:#17202a30;--mut:#4F5B67;--display:"Bricolage Grotesque",system-ui,sans-serif;--body:"Instrument Sans",system-ui,sans-serif;--r:9px;--ease:cubic-bezier(.65,0,.2,1);--big:clamp(34px,4.6vw,68px)}
+h1,h2,h3,.brand{font-weight:700;letter-spacing:-.035em;line-height:1.02}.svg{width:19px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.stage{position:relative;height:calc(100svh - 114px);min-height:560px;max-height:1050px;overflow:hidden;background:#0F1D30;isolation:isolate}.stage button{background:none;border:0;cursor:pointer}
+.scene{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 1s var(--ease);will-change:transform}.scene img{position:absolute;inset:0;width:100%;height:100%;max-width:none;transition:opacity 1.1s ease}.scene .fix{opacity:0}.stage.day .scene .fix{opacity:1}
+.head{position:absolute;z-index:4;left:var(--pad);top:clamp(18px,3.4vh,40px);max-width:27vw;color:#fff;transition:opacity .4s,color .8s;pointer-events:none}.head h1{font-size:clamp(32px,min(3.4vw,5.8vh),62px)}.head p{margin-top:12px;font-size:clamp(16px,1.25vw,19px);max-width:23ch}.stage.day .head{color:#13263B}
+.tag{position:absolute;left:0;top:0;z-index:3;transform:translate(8px,8px);background:#FBF7F0;color:#13263B;font-weight:600;font-size:14px;line-height:1;padding:9px 11px;border-radius:6px;white-space:nowrap;transition:opacity .3s,background .2s}
+.stage .hot{position:absolute;z-index:2;border-radius:4px;transition:box-shadow .25s}.hot:hover{box-shadow:inset 0 0 0 3px var(--accent)}.hot:hover .tag,.hot:focus-visible .tag{background:var(--accent);color:var(--accent-ink)}
+.ctl{position:absolute;z-index:5;left:0;right:0;bottom:0;background:var(--ink);color:#fff;display:flex;align-items:center;gap:20px;padding:12px var(--pad);min-height:70px;transition:transform .5s var(--ease)}
+.seg{display:flex;border:1px solid #7f93a8;border-radius:8px;overflow:hidden;flex:none}.seg button{min-height:44px;padding:0 18px;font-weight:600;font-size:15px}.stage .seg button[aria-pressed=true]{background:#FBF7F0;color:#13263B}
+.room{position:absolute;inset:0;z-index:6;display:grid;grid-template-rows:1fr auto;opacity:0;visibility:hidden;transition:opacity .45s,visibility 0s .45s;background:var(--bg)}
+.stage.in .room{opacity:1;visibility:visible;transition:opacity .45s .62s,visibility 0s .62s}.stage.in .ctl{transform:translateY(100%);visibility:hidden;transition:transform .5s var(--ease),visibility 0s .5s}#hots{transition:visibility 0s}.stage.in #hots{visibility:hidden;transition:visibility 0s .4s}.stage.in .head,.stage.in .tag{opacity:0}
+.cmp{position:relative;overflow:hidden;--x:50%;touch-action:pan-y;cursor:ew-resize;background:#0F1D30;min-height:0}.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}.cmp .a{clip-path:inset(0 0 0 var(--x))}
+.cmp i{position:absolute;top:0;bottom:0;left:var(--x);width:3px;margin-left:-1.5px;background:#fff}.cmp i::after{content:'';position:absolute;top:50%;left:50%;width:50px;height:50px;transform:translate(-50%,-50%);border-radius:50%;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2313263B' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7l-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E") center/26px no-repeat;box-shadow:0 3px 14px #0005}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}.cmp:has(input:focus-visible) i::after{outline:3px solid #0b0d12;outline-offset:3px;box-shadow:0 0 0 3px #fff,0 0 0 8px #fff}
+.cmp b{position:absolute;bottom:14px;font-size:13.5px;font-weight:600;background:#13263B;color:#fff;padding:7px 11px;border-radius:6px;pointer-events:none}.cmp b.l{right:calc(100% - var(--x) + 14px)}.cmp b.r{left:calc(var(--x) + 14px)}
+.stage .back{position:absolute;z-index:8;left:var(--pad);top:18px;background:#FBF7F0;color:#13263B;min-height:46px;padding:0 16px;border-radius:8px;font-weight:600;display:flex;align-items:center;gap:8px}.stage .back:hover{background:#fff}
+.info{display:grid;grid-template-columns:1.1fr 1.6fr auto;gap:18px 44px;align-items:center;padding:22px var(--pad)}.info h2{font-size:clamp(27px,2.5vw,38px)}.info p{color:var(--mut);margin-top:6px;max-width:44ch}
+.info ul{list-style:none;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 28px;font-size:16px}.info li{padding-left:20px;position:relative}.info li::before{content:'';position:absolute;left:0;top:.5em;width:9px;height:9px;border-radius:50%;border:2.5px solid var(--accent)}
+.act{display:flex;gap:8px}.stage .sq{width:48px;height:48px;border:1px solid #6b7683;border-radius:8px;display:grid;place-items:center;flex:none}.stage .sq:hover{border-color:#000}
+.list{margin-top:clamp(28px,4vw,56px);border-top:1px solid var(--rule)}.row1{width:100%;display:grid;grid-template-columns:200px 1fr 1.2fr 40px;gap:32px;align-items:center;text-align:left;padding:16px 0;border:0;border-bottom:1px solid var(--rule);background:none;cursor:pointer}
+.row1 .im{height:104px;border-radius:8px;overflow:hidden;position:relative}.row1 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .5s,transform .7s var(--ease)}.row1 img+img{opacity:0}.row1:hover img{transform:scale(1.05)}.row1:hover img+img{opacity:1}
+.row1 b{font:700 clamp(22px,2vw,30px)/1.05 var(--display);letter-spacing:-.03em}.row1 .d{color:var(--mut)}.row1 svg{width:24px;transition:transform .3s}.row1:hover svg{transform:translateX(6px)}
+.last{background:var(--ink);color:#fff}
+@media(max-width:900px){.stage{height:calc(100svh - 150px);max-height:900px}.head{max-width:none;right:16px;top:16px}.head h1{font-size:clamp(28px,8.8vw,44px);max-width:9.6em}.head p{margin-top:6px;font-size:15.5px;max-width:none}
+.tag{font-size:12px;padding:6px 7px;transform:translate(4px,4px);max-width:calc(100% - 4px);white-space:normal;text-align:left;line-height:1.15}.ctl{flex-direction:column;align-items:stretch;gap:8px;padding:12px 16px 14px;text-align:center}.seg button{flex:1;padding:0 8px}.ctl p{font-size:15px;order:-1}
+.info{grid-template-columns:1fr;gap:12px;padding:16px}.info ul{grid-template-columns:1fr;gap:5px;font-size:15.5px}.info h2{font-size:28px}.act .btn{flex:1}.stage .back{left:12px;top:12px;min-height:44px}
+.row1{grid-template-columns:104px 1fr;gap:4px 16px}.row1 .im{height:84px;grid-row:1/3}.row1 .d{font-size:15px;align-self:start}.row1 b{align-self:end}.row1 svg{display:none}}
+@media(max-width:900px) and (max-height:740px){.head p{display:none}}
+{% endblock %}
+{% block hero %}{% macro sv(d) %}<svg class="svg" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ d }}"/></svg>{% endmacro %}
+<div class="stage" id="stage">
+  <div class="scene" id="scene"><img class="now" fetchpriority="high" alt="3D model of a house cut open at night: leaks in every room, a flooded basement and tree roots in the sewer pipe"><img class="fix" alt="The same house after the repairs, dry"></div>
+  <div class="head"><h1>{{ c.headline }}</h1><p>{{ s.lead }}</p></div>
+  <div id="hots"></div>
+  <div class="ctl"><div class="seg" role="group" aria-label="Before or after the repairs"><button type="button" data-t="night" aria-pressed="true">2:10 am</button><button type="button" data-t="day" aria-pressed="false">After the repairs</button></div><p id="cap" aria-live="polite"></p></div>
+  <div class="room" id="room" role="region" aria-label="Close-up of a room"><div class="cmp" id="cmp"><img class="b" alt=""><img class="a" alt=""><i></i><b class="l">Before</b><b class="r">After</b><input type="range" min="0" max="100" value="50" aria-label="Compare before and after"></div>
+    <button type="button" class="back" id="back">{{ sv("M15 5l-7 7 7 7") }}Back to the house</button>
+    <div class="info"><div><h2 id="rt"></h2><p id="rp"></p></div><ul id="rl"></ul><div class="act"><a class="btn" id="rc"></a><button type="button" class="sq" id="prev" aria-label="Previous room">{{ sv("M15 5l-7 7 7 7") }}</button><button type="button" class="sq" id="next" aria-label="Next room">{{ sv("M9 5l7 7-7 7") }}</button></div></div></div>
+</div>{% endblock %}
+{% block extra %}<section class="s" id="places"><h2>{{ s.title }}</h2><div class="list" id="list">{% for p in s.parts %}<button type="button" class="row1" data-i="{{ loop.index0 }}"><span class="im"><img loading="lazy" src="{{ s.base }}/{{ p[0] }}_before.webp" alt=""><img loading="lazy" src="{{ s.base }}/{{ p[0] }}_after.webp" alt=""></span><b>{{ p[1] }}</b><span class="d">{{ p[2] }}</span><svg class="svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg></button>{% endfor %}</div></section>{% endblock %}
+{% block js %}
+const R=S.parts,SPOTS=S.geo,RATIO={wide:2,tall:.64},FOCUS={bath:52,bedroom:56,kitchen:50,laundry:26,heater:16,sump:62,sewer:50},CAP={night:'Seven things went wrong in one night.',day:'All seven repaired and dry.'};
+const st=$('#stage'),sc=$('#scene'),hots=$('#hots'),pic=(n,k)=>im(n+'_'+k);let shape,cur=-1,base={x:0,y:0,w:0,h:0};$('#rc').href=CALL.href;$('#rc').textContent=CALL.label;
+function lay(){const W=st.clientWidth,H=st.clientHeight,h=H-$('.ctl').offsetHeight,k=W/h<1.05?'tall':'wide';if(k!==shape){shape=k;[...sc.children].forEach((e,i)=>{delete e.dataset.again;e.src=pic(k,i?'after':'before')})}
+  const r=RATIO[k],w=Math.max(W,h*r),g=w/r;base={w,h:g,x:(W-w)*(k==='wide'?.5:.3),y:(h-g)*(k==='wide'?.5:.86)};sc.style.width=w+'px';sc.style.height=g+'px';
+  hots.innerHTML='';R.forEach((q,i)=>{const a=SPOTS[k][q[0]],b=document.createElement('button');b.type='button';b.className='hot';b.style.cssText=`left:${base.x+a[0]*w}px;top:${base.y+a[1]*g}px;width:${(Math.min(a[2],(W-base.x)/w)-a[0])*w}px;height:${(Math.min(a[3],(h-base.y)/g)-a[1])*g}px`;b.innerHTML=`<span class="tag">${q[1]}</span>`;b.onclick=()=>open(i);hots.append(b)});place()}
+function place(){let t=`translate(${base.x}px,${base.y}px)`;if(cur>=0){const a=SPOTS[shape][R[cur][0]],W=st.clientWidth,H=$('#cmp').clientHeight||st.clientHeight,rw=(a[2]-a[0])*base.w,rh=(a[3]-a[1])*base.h,z=Math.max(W/rw,H/rh);t=`translate(${W/2-(a[0]*base.w+rw/2)*z}px,${H/2-(a[1]*base.h+rh/2)*z}px) scale(${z})`}sc.style.transform=t}
+function fill(i){const q=R[i];$('#rt').textContent=q[1];$('#rp').textContent=q[2];$('#rl').innerHTML=q[3].map(x=>`<li>${x}</li>`).join('');const[b,a]=$('#cmp').querySelectorAll('img');[b,a].forEach(e=>delete e.dataset.again);b.src=pic(q[0],'before');a.src=pic(q[0],'after');b.style.objectPosition=a.style.objectPosition=(FOCUS[q[0]]||50)+'% 50%';b.alt=q[1]+', before the repair';a.alt=q[1]+', after the repair';slide(50)}
+function sweep(){if(still)return;const t0=performance.now(),me=cur;sweep.stop=false;slide(92);const f=n=>{const t=Math.min(1,(n-t0-900)/1500);if(cur!==me||sweep.stop)return;if(t>0)slide(92-42*(1-Math.pow(1-t,3)));if(t<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
+function open(i){const was=cur;cur=(i+R.length)%R.length;fill(cur);st.classList.add('in');hide(true);place();sweep();if(was<0)setTimeout(()=>$('#back').focus({preventScroll:true}),700)}
+function shut(){if(cur<0)return;const i=cur;cur=-1;st.classList.remove('in');hide(false);place();hots.children[i].focus({preventScroll:true})}
+function hide(v){hots.inert=$('.ctl').inert=v}
+function slide(v){$('#cmp').style.setProperty('--x',v+'%');$('#cmp input').value=v}
+function time(t){st.classList.toggle('day',t==='day');document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));$('#cap').textContent=CAP[t]}
+$('#list').onclick=e=>{const b=e.target.closest('.row1');if(b){st.scrollIntoView({block:'end'});open(+b.dataset.i)}};$('.seg').onclick=e=>e.target.dataset.t&&time(e.target.dataset.t);
+$('#cmp input').oninput=e=>{sweep.stop=true;slide(e.target.value)};$('#back').onclick=shut;$('#prev').onclick=()=>open(cur-1);$('#next').onclick=()=>open(cur+1);
+addEventListener('keydown',e=>e.key==='Escape'&&shut());addEventListener('resize',lay);document.fonts&&document.fonts.ready.then(lay);time('night');lay();new ResizeObserver(lay).observe(st);
+window.sceneShow=()=>time('day');
+{% endblock %}

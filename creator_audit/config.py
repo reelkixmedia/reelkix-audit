@@ -396,6 +396,9 @@ PITCH_MSGID_DOMAIN = "websites.reelkix.com"  # Message-IDs of website pitches (t
 # email 2, made per business with Playwright on the scheduler and hosted on a Cloudflare Pages project that
 # reelkix.com/i/* serves. Without Playwright or the Cloudflare token there's no picture and the text still works.
 EMAIL_SHOTS = _b("EMAIL_SHOTS", True)
+# 3D websites test (scenes.py; Nikko 2026-12-26 "Yes, build it"): half of the plumbers, roofers, electricians, landscapers and auto
+# repair shops that never had an email get the 3D design. OFF until he says to switch it on (this line, pushed).
+SCENE_TEST = _b("SCENE_TEST", False)
 SHOTS_PAGES_PROJECT = _s("SHOTS_PAGES_PROJECT", "reelkix-img")
 DOMAIN_SETUP_ENABLED = _b("DOMAIN_SETUP_ENABLED", True)  # old checkout add-on (+$49); unused while DOMAIN_INCLUDED is on
 PRICE_DOMAIN_SETUP = _i("PRICE_DOMAIN_SETUP_CENTS", 4900)  # $49, first year of the .com included (Nikko OK 2026-12-08)

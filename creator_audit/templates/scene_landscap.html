@@ -1,0 +1,38 @@
+{% extends "site3d.html" %}{% set s = c.scene %}
+{% block fonts %}family=Young+Serif&family=Figtree:wght@400..700{% endblock %}{% block over %} over{% endblock %}
+{% block css %}
+:root{--ink:{{ s.look.deep }};--display:"Young Serif",Georgia,serif;--body:Figtree,system-ui,sans-serif;--r:26px;--big:clamp(34px,4.6vw,66px)}
+h1,h2,h3,.brand{font-weight:400;letter-spacing:-.02em}
+.first{--bgs:#D9D3C3;background:var(--bgs);transition:background .5s;min-height:calc(100svh - 34px);display:grid;grid-template-rows:1fr auto;padding-top:var(--hh);overflow:hidden}
+.stage{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr) minmax(0,1fr);align-items:center;padding:0 var(--pad);gap:12px}
+h1{font-size:clamp(36px,4vw,64px)}.first .lead{margin-top:14px;max-width:26ch;font-size:18px}
+.word{position:absolute;left:0;right:0;top:-1.5vw;text-align:center;font:400 clamp(90px,21vw,360px)/1 var(--display);letter-spacing:-.05em;color:#fff;opacity:.5;pointer-events:none;z-index:0;white-space:nowrap}
+.yard{position:relative;z-index:1;aspect-ratio:1.25;width:min(100%,calc((100svh - 270px)*1.25));justify-self:center;margin:0 -4%}.yard img{position:absolute;inset:0;width:100%;height:100%}.yard::before{content:"";position:absolute;left:12%;right:12%;bottom:4%;height:20%;border-radius:50%;background:#1C2A20;opacity:.2;filter:blur(26px)}
+.jobs{position:relative;z-index:1;justify-self:end;max-width:300px}.jobs h2{font-size:27px}.jobs ul{list-style:none;padding:0;margin-top:14px}.jobs li{padding:10px 0;border-top:1.5px solid #1C2A2040;font-weight:550}
+.dial{position:relative;z-index:2;padding:0 var(--pad) 26px;max-width:1080px;width:100%;margin:auto}
+.dial input{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none;cursor:grab;margin:0;display:block}.dial input::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:var(--ink)}.dial input::-moz-range-track{height:6px;border-radius:9px;background:var(--ink)}
+.dial input::-webkit-slider-thumb{-webkit-appearance:none;width:38px;height:38px;border-radius:50%;background:#fff;border:6px solid var(--ink);margin-top:-16px}.dial input::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:6px solid var(--ink)}
+.ticks{display:flex;justify-content:space-between}.ticks button{background:none;border:0;cursor:pointer;min-height:44px;padding:0 6px;font-weight:600;min-width:64px}.ticks button:first-child{text-align:left}.ticks button:last-child{text-align:right}.ticks button[aria-pressed=true]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px}
+.year{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:clamp(28px,4vw,56px);border-radius:22px;overflow:hidden}.year div{padding:28px 24px 34px}.year h3{font-size:30px}.year p{margin-top:12px}
+.last{background:#BFDDF0}.score{font-family:var(--body)}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr);align-content:start;gap:6px}h1{font-size:clamp(32px,9vw,46px)}.first .lead{max-width:none;margin-top:8px;font-size:16px}.word{top:104px;font-size:25vw}.yard{width:112%;margin:0 -6%}.jobs{justify-self:stretch;max-width:none}.jobs h2{font-size:22px}.jobs ul{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.jobs li{border:1.5px solid #1C2A2060;border-radius:99px;padding:5px 12px;font-size:15px}
+.dial{padding-bottom:12px}.ticks button{font-size:14px;padding:0;min-width:52px}.year{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:420px){.year{grid-template-columns:minmax(0,1fr)}}
+{% endblock %}
+{% block hero %}<div class="first">
+<div class="stage"><div class="word" id="word" aria-hidden="true">Before</div>
+<div style="position:relative;z-index:2"><h1>{{ c.headline }}</h1><p class="lead">{{ s.lead }}</p></div>
+<div class="yard" id="yard" role="img" aria-label="3D model of {{ s.parts[0][5] }}"><img src="{{ s.base }}/bare.webp" alt="" width="1600" height="1280" fetchpriority="high"></div>
+<div class="jobs" aria-live="polite"><h2 id="jt"></h2><ul id="jl"></ul></div></div>
+<div class="dial"><input id="r" type="range" min="0" max="4" step="0.01" value="0" aria-label="Season" aria-valuetext="Before"><div class="ticks" id="t"></div></div>
+</div>{% endblock %}
+{% block extra %}<section class="s" id="year"><h2>{{ s.title }}</h2><div class="year">{% for p in s.parts[1:] %}<div style="background:{{ p[2] }}"><h3>{{ p[1] }}</h3><p>{{ p[4]|join('. ') }}.</p></div>{% endfor %}</div></section>{% endblock %}
+{% block js %}
+const Y=S.parts,r=$('#r'),yd=$('#yard');let cur=-1,go;
+yd.insertAdjacentHTML('beforeend',Y.slice(1).map(p=>`<img src="${im(p[0])}" alt="" style="opacity:0">`).join(''));
+$('#t').innerHTML=Y.map((p,i)=>`<button type="button" data-i="${i}">${p[1]}</button>`).join('');
+function show(v){const a=Math.floor(v),f=v-a;[...yd.children].forEach((e,i)=>e.style.opacity=i===a?1:i===a+1?f:0);const n=Math.round(v);if(n===cur)return;cur=n;const p=Y[n];$('.first').style.setProperty('--bgs',p[2]);$('#word').textContent=p[1];$('#jt').textContent=p[3];$('#jl').innerHTML=p[4].map(x=>`<li>${x}</li>`).join('');r.setAttribute('aria-valuetext',p[1]);yd.setAttribute('aria-label','3D model of '+p[5]);document.querySelectorAll('.ticks button').forEach((b,i)=>b.setAttribute('aria-pressed',i===n))}
+function glide(to){cancelAnimationFrame(go);if(still){r.value=to;return show(to)}const from=+r.value,t0=performance.now(),d=500+250*Math.abs(to-from);const f=n=>{const t=Math.min(1,(n-t0)/d),e=t<.5?2*t*t:1-2*(1-t)*(1-t),v=from+(to-from)*e;r.value=v;show(v);if(t<1)go=requestAnimationFrame(f)};go=requestAnimationFrame(f)}
+r.oninput=()=>{cancelAnimationFrame(go);show(+r.value)};r.onchange=()=>glide(Math.round(r.value));r.onkeydown=e=>{const d={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(d){e.preventDefault();glide(Math.max(0,Math.min(4,cur+d)))}};
+$('#t').onclick=e=>e.target.dataset.i&&glide(+e.target.dataset.i);show(0);
+window.sceneShow=()=>glide(1);
+{% endblock %}

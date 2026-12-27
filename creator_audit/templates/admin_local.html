@@ -96,6 +96,11 @@ Open the check-up: if it reads right, click <b>Approve and send</b>; if not, <b>
     <p><button class="btn small">Import</button></p></form>
 </div>
 
+<h2>3D websites test: {% if cfg.SCENE_TEST %}<span style="color:#16a34a">on</span>{% else %}off{% endif %}</h2>
+<p class="muted" style="font-size:14px">Plumbers, roofers, electricians, landscapers and auto repair: half get the 3D design, half today's. Same price, same email words.
+{% if not cfg.SCENE_TEST %}Nothing is sent with it until you say so.{% endif %} See real businesses in it: {% for x in scene_examples %}<a href="{{ x.url }}" target="_blank">{{ x.trade }}, {{ x.city }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% if scene_test %}<table><tr><th>Design</th><th>Emailed</th><th>Opened their site</th><th>Saw the price</th><th>Opened checkout</th><th>Replied</th><th>Bought</th><th>Said no</th></tr>
+{% for r in scene_test %}<tr><td><b>{{ '3D' if r.design == 'scene' else "Today's" }}</b></td><td>{{ r.emailed }}</td><td>{{ r.visited }}</td><td>{{ r.saw_price }}</td><td>{{ r.pressed_buy }}</td><td>{{ r.replied }}</td><td>{{ r.paid }}</td><td>{{ r.opted_out }}</td></tr>{% endfor %}</table>{% endif %}
 <h2>Funnel</h2>
 <div class="card scroll"><table><tr><th>Category</th><th>City</th><th>Scanned</th><th>No website</th><th>Built</th><th>Emailed</th><th>Visited</th><th>Consult</th><th>Paid</th><th>Opt-out</th></tr>
 {% for f in funnel %}<tr><td>{{ f.category }}</td><td>{{ f.city }}</td><td>{{ f.scanned }}</td><td>{{ f.no_website }}</td><td>{{ f.built }}</td>

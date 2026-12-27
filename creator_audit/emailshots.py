@@ -31,7 +31,7 @@ from pathlib import Path
 
 import requests
 
-from . import config, db
+from . import config, db, scenes
 
 log = logging.getLogger("emailshots")
 API = "https://api.cloudflare.com/client/v4"
@@ -40,6 +40,7 @@ MAX_JPG = 100_000
 MAX_GIF = 1_000_000
 HEADERS_FILE = ("/i/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n"
                 "  Access-Control-Allow-Origin: *\n")
+SCENE_HOST = "http://scene.test"
 HIDE_CSS = ".concept{display:none!important}"
 FONT_PATHS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf",
               "/Library/Fonts/Arial Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf")
@@ -76,7 +77,7 @@ DESIGN = "v6"  # v6: + the instant copy (.html)
 
 def _key(b) -> str:
     from . import local
-    return key_for(b["token"], (local._col(b, "preview_json") or "") + "|" + DESIGN)
+    return key_for(b["token"], (local._col(b, "preview_json") or "") + "|" + DESIGN + scenes.picture_mark(b))
 
 
 def _needs(b) -> bool:
@@ -140,7 +141,9 @@ def site_html(b, d: dict) -> tuple[str, dict]:
     from . import local
     from .report import env
     c = local.site_content(b, d)  # not view=True: these pictures are stored files, so never their Google photos
-    html = env.get_template("site2.html").render(c=c, mock=True, preview_link=None, assist=None)
+    if c.get("scene"):
+        c["scene"]["base"] = SCENE_HOST + c["scene"]["base"]  # _capture answers for it from our own files
+    html = env.get_template(scenes.template(c)).render(c=c, mock=True, preview_link=None, assist=None)
     html = re.sub(r'/m/_stock/([a-z]+-\d\.jpg)', lambda m: _stock_data(m.group(1)), html)  # page has no server here
     return html.replace("</head>", f"<style>{HIDE_CSS}</style></head>", 1), c
 
@@ -169,7 +172,8 @@ def instant_html(b, d: dict) -> str:
     d = {**d, "phone": local.known_phone(b), "rating": None, "reviews": 0, "hours": None, "address": "",
          "photos": 0, "photo_refs": [], "review_quotes": []}
     b = dict(b, site_json=_lasting(b["site_json"]))
-    return env.get_template("site2.html").render(c=local.site_content(b, d), mock=True, preview_link=None, assist=None)
+    c = scenes.away(local.site_content(b, d))
+    return env.get_template(scenes.template(c)).render(c=c, mock=True, preview_link=None, assist=None)
 
 
 def _stock_data(fname: str) -> str:
@@ -186,6 +190,8 @@ def _capture(browser, html: str) -> tuple[bytes, bytes, list[bytes]]:
                               user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
                                          "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
     try:
+        ctx.route(SCENE_HOST + "/m/_scene/**", lambda r: r.fulfill(
+            path=scenes.DIR / r.request.url.split("/m/_scene/")[1].split("?")[0], content_type="image/webp"))
         pg = ctx.new_page()
         try:
             pg.set_content(html, wait_until="networkidle", timeout=45_000)
@@ -193,12 +199,16 @@ def _capture(browser, html: str) -> tuple[bytes, bytes, list[bytes]]:
             pass
         pg.wait_for_timeout(800)
         top = pg.screenshot(type="png")
-        # the next part of the page: the first section heading below the opening screen
-        pg.evaluate("""() => {
-          const hs = [...document.querySelectorAll('section h2, main h2, h2')];
-          const h = hs.find(e => e.getBoundingClientRect().top > 520) || null;
-          if (h) { h.scrollIntoView(); window.scrollBy(0, -110); } else { window.scrollTo(0, 760); }
-        }""")
+        # the next part of the page: the first section heading below the opening screen. A 3D design: the same screen with the scene used
+        moves = pg.evaluate("typeof sceneShow === 'function' && (sceneShow(), true)")
+        if moves:
+            pg.wait_for_timeout(1500)
+        else:
+            pg.evaluate("""() => {
+              const hs = [...document.querySelectorAll('section h2, main h2, h2')];
+              const h = hs.find(e => e.getBoundingClientRect().top > 520) || null;
+              if (h) { h.scrollIntoView(); window.scrollBy(0, -110); } else { window.scrollTo(0, 760); }
+            }""")
         pg.wait_for_timeout(500)
         second = pg.screenshot(type="png")
         # the scroll, for the GIF: 1 s on the top, down to ~3 screens, 1 s at the end
@@ -206,7 +216,7 @@ def _capture(browser, html: str) -> tuple[bytes, bytes, list[bytes]]:
         pg.wait_for_timeout(300)
         frames = []
         hold = pg.screenshot(type="png")
-        frames += [hold] * 6
+        frames += [top] * 5 + [hold] * 7 if moves else [hold] * 6
         height = pg.evaluate("document.documentElement.scrollHeight")
         stop, y = max(0, min(height - VIEW["height"], 2400)), 0
         while y < stop:
@@ -345,6 +355,7 @@ def live_manifest() -> dict[str, str]:
     (each deployment lists all of them, so anything left out goes offline)."""
     rows = db.q("SELECT s.path, s.hash FROM shot_files s JOIN businesses b ON b.id=s.business_id "
                 f"WHERE NOT {_GONE}")
+    rows += db.q("SELECT path, hash FROM shot_files WHERE business_id IS NULL AND ad_brand_id IS NULL")  # the 3D designs' pictures
     rows += db.q("SELECT s.path, s.hash FROM shot_files s JOIN ad_brands a ON a.id=s.ad_brand_id "
                  "WHERE a.stage NOT IN ('expired','optout')")
     return {r["path"]: r["hash"] for r in rows}
@@ -360,7 +371,7 @@ def deploy(new_files: dict[str, bytes]) -> None:
     missing = set(_cf("POST", "/pages/assets/check-missing", token=jwt, json={"hashes": sorted(set(hashes.values()))})
                   or [])
     types = {"gif": "image/gif", "jpg": "image/jpeg", "txt": "text/plain", "mp4": "video/mp4",
-             "html": "text/html; charset=utf-8"}
+             "webp": "image/webp", "html": "text/html; charset=utf-8"}
     batch = [{"key": hashes[p], "value": base64.b64encode(body).decode(), "base64": True,
               "metadata": {"contentType": types[p.rsplit(".", 1)[-1]]}}
              for p, body in new_files.items() if hashes[p] in missing]
@@ -379,6 +390,12 @@ def deploy(new_files: dict[str, bytes]) -> None:
     _cf("POST", f"/accounts/{acct}/pages/projects/{name}/deployments",
         files={"manifest": (None, json.dumps(manifest)), "branch": (None, "main"),
                "_headers": ("_headers", HEADERS_FILE.encode(), "text/plain")})
+
+
+def _scene_files() -> dict[str, bytes]:
+    """The 3D designs' pictures that aren't on the picture host yet (instant copies load them from there)."""
+    have = {r["path"] for r in db.q("SELECT path FROM shot_files WHERE business_id IS NULL AND ad_brand_id IS NULL")}
+    return {p: f.read_bytes() for p, f in scenes.files().items() if p not in have}
 
 
 # ------------------------------------------------------------------ the pass
@@ -423,7 +440,7 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
                     html, c = site_html(b, d)
                     top, second, frames = _capture(browser, html)
                     key = _key(b)
-                    files[f"/i/{key}.jpg"] = make_jpg(top, second, d["name"], c.get("soft") or "")
+                    files[f"/i/{key}.jpg"] = make_jpg(top, second, d["name"], scenes.mail_bg(c) if c.get("scene") else c.get("soft") or "")
                     files[f"/i/{key}.gif"] = make_gif(frames)
                     if not local._col(b, "preview_json"):  # changed for them: the link goes to the real page
                         files[f"/i/{key}.html"] = instant_html(b, d).encode()
@@ -436,8 +453,12 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
             browser.close()
     if not made:
         return {"made": 0, "failed": failed}
-    deploy(files)  # raises on Cloudflare errors: nothing is marked, the next pass tries again
+    scene_files = _scene_files() if any(scenes.design(b) == "scene" for b, _ in made) else {}
+    deploy({**files, **scene_files})  # raises on Cloudflare errors: nothing is marked, the next pass tries again
     now = db.iso()
+    for path, body in scene_files.items():
+        db.ex("INSERT INTO shot_files (path, hash, created_at) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET hash=excluded.hash",
+              (path, file_hash(body, "webp"), now))
     live = live or served(wait_s=30)
     for b, key in made:
         for ext in ("jpg", "gif", "html"):
