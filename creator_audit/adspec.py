@@ -1534,10 +1534,10 @@ def send_due() -> dict:
                                   click=config.admin_link("/admin/ads"), priority="high", tags="warning")
                 res["held_price"] = res.get("held_price", 0) + 1
                 continue
-        sender = local.pitch_sender()
-        if sender is None:
+        sender = local.pitch_sender(b["contact_email"])
+        if sender is None:  # the mailbox for this address is done for today; another address may still have room
             res["zoho_cap"] = 1
-            break
+            continue
         from_addr, smtp = sender
         subject, blocks = ad_email(b, step)
         thread_subject, thread_id = (None, None) if kind == "first" else _thread(b)

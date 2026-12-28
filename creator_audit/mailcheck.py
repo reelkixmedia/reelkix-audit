@@ -20,6 +20,7 @@ WEBMAIL = {"gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com", "i
            "comcast.net", "att.net", "bellsouth.net", "sbcglobal.net", "verizon.net", "me.com", "mac.com", "ymail.com"}
 REASON = "email domain can't receive mail (checked before sending)"  # no "bounce" in it: nothing was sent
 _cache: dict[str, str] = {}
+_google: dict[str, bool] = {}
 
 
 def _ask(resolver: str, name: str, rtype: str) -> tuple[int, list[str]] | None:
@@ -76,6 +77,26 @@ def status(email: str | None) -> str:
             return got
         _cache[domain] = got
     return _cache[domain]
+
+
+def google(email: str | None) -> bool:
+    """Is this inbox run by Google: Gmail, or a company address whose mail servers are Google's? Not known = no."""
+    domain = (email or "").strip().lower().rpartition("@")[2].rstrip(".")
+    if domain in ("gmail.com", "googlemail.com"):
+        return True
+    if not domain or domain in WEBMAIL or not config.EMAIL_DOMAIN_CHECK:
+        return False
+    if domain not in _google:
+        try:
+            name = domain.encode("idna").decode()
+        except UnicodeError:
+            return False
+        got = next((m for m in (_ask(r, name, "MX") for r in RESOLVERS) if m is not None and m[0] in (0, 3)), None)
+        if got is None:
+            return False
+        hosts = [a.split()[-1].rstrip(".").lower() for a in got[1] if a.split()]
+        _google[domain] = any(h.endswith((".google.com", ".googlemail.com")) for h in hosts)
+    return _google[domain]
 
 
 def dead(email: str | None) -> bool:

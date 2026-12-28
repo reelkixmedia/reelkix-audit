@@ -1346,7 +1346,7 @@ def change_ready_text(b, d: dict) -> str:
 
 def send_change_ready(b, text: str, name: str) -> int:
     """Send the note (a reply in their thread, from the pitch mailbox) and mark their requests done."""
-    sender = pitch_sender() or (f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None)
+    sender = pitch_sender(b["contact_email"]) or (f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None)
     from_addr, smtp = sender
     subj, mid = _thread(b)
     paras = [x.strip() for x in text.replace("\r", "").split("\n\n") if x.strip()]
@@ -1384,22 +1384,37 @@ def _resend_pitches_today() -> int:
     return r["n"] if r else 0
 
 
-def pitch_sender() -> tuple[str, dict | None] | None:
+def shares_left() -> tuple[int, int]:
+    """What the (Zoho, Resend) mailboxes may still send for websites today. Without Zoho nothing is counted here."""
+    if not config.ZOHO_APP_PASSWORD:
+        return 0, 1
+    z_cap, r_cap = pitch_caps()
+    return max(z_cap - _zoho_sent_today(), 0), max(r_cap - _resend_pitches_today(), 0)
+
+
+def pitch_sender(to: str | None = None, left: tuple[int, int] | None = None) -> tuple[str, dict | None] | None:
     """(From, smtp) for the next website pitch. With the Zoho app password set (2026-12-13): BOTH the Zoho mailbox
     (at most PITCH_ZOHO_DAILY a day; the other outreach engine uses it too) and Resend as Nikko (at most
     PITCH_RESEND_DAILY), taking turns by how much of each one's share is used. Without Zoho: Resend only.
-    None = both shares for today are used up: no more pitches today."""
+    None = both shares for today are used up: no more pitches today.
+    With `to` (2026-12-28): Google inboxes only from Resend, everybody else only from Zoho; None = the share this
+    address needs is used up, it waits for tomorrow. left = shares_left(), when the caller already knows it."""
     resend = (f"{config.PITCH_FROM_NAME} <{config.PITCH_RESEND_ADDR}>", None)
     if not config.ZOHO_APP_PASSWORD:
         return resend
+    zoho = (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
+            {"host": config.ZOHO_SMTP_HOST, "port": 587, "user": config.ZOHO_ADDR,
+             "password": config.ZOHO_APP_PASSWORD, "via": "zoho"})
+    if to and config.PITCH_GOOGLE_VIA_RESEND:
+        z_left, r_left = left or shares_left()
+        if mailcheck.google(to):
+            return resend if r_left > 0 else None
+        return zoho if z_left > 0 else None
     z_used, r_used = _zoho_sent_today(), _resend_pitches_today()
     z_cap, r_cap = pitch_caps()
     z_left, r_left = z_cap - z_used, r_cap - r_used
     if z_left <= 0 and r_left <= 0:
         return None
-    zoho = (f"{config.PITCH_FROM_NAME} <{config.ZOHO_ADDR}>",
-            {"host": config.ZOHO_SMTP_HOST, "port": 587, "user": config.ZOHO_ADDR,
-             "password": config.ZOHO_APP_PASSWORD, "via": "zoho"})
     if r_left <= 0:
         return zoho
     if z_left <= 0:
@@ -1744,6 +1759,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
     # small start for addresses from open data; 0 when too many bounced
     pool_left = leadpool.left_today() if any(_col(b, "contact_source") == leadpool.SOURCE for b in first) else 0
     queue = [(b, "visitor") for b in visitors] + mix([(b, "first") for b in first], [(b, "follow") for b in follow])
+    left = shares_left()
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:
@@ -1761,6 +1777,13 @@ def send_emails(weekdays_only: bool = False) -> dict:
             break
         if not in_local_send_hours(b["city"]) or (weekdays_only and (local_weekday(b["city"]) >= 5 or day_off(b["city"]))):
             continue  # nationwide: wait for business hours in the business's own time zone
+        if not any(left):  # both mailboxes' shares for today are used: the rest wait for tomorrow
+            res["zoho_cap"] = True
+            break
+        sender = pitch_sender(b["contact_email"], left)
+        if sender is None:  # the mailbox for this address is done for today (Google inboxes: Resend, the others: Zoho)
+            res["waits_for_mailbox"] = res.get("waits_for_mailbox", 0) + 1
+            continue
         if emailer.block_dead_domain(b["contact_email"]):  # would only bounce, and bounces hold the daily sends down
             if kind == "first":
                 db.ex("UPDATE businesses SET stage='skipped', updated_at=? WHERE id=?", (db.iso(), b["id"]))
@@ -1817,10 +1840,6 @@ def send_emails(weekdays_only: bool = False) -> dict:
             res["server_ok"] = server_answers()
             if not res["server_ok"]:
                 break
-        sender = pitch_sender()
-        if sender is None:  # both mailboxes' shares for today are used: the rest wait for tomorrow
-            res["zoho_cap"] = True
-            break
         from_addr, smtp = sender
         offer = _offer_for_email(b, kind == "first")  # the holiday price and its real end day, as this email states it
         quote = None
@@ -1863,6 +1882,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
             continue
         db.update("emails", eid, {"business_id": b["id"]})
         db.ex(mark, args)
+        left = shares_left()
         if kind == "visitor":
             res["visitor"] += 1
         else:

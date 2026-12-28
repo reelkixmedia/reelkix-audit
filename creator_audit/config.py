@@ -391,6 +391,10 @@ PITCH_RAMP_STEP = _i("PITCH_RAMP_STEP", 5)
 PITCH_ZOHO_MAX = _i("PITCH_ZOHO_MAX", 25)
 PITCH_RESEND_MAX = _i("PITCH_RESEND_MAX", 25)
 PITCH_RAMP_MAX_BOUNCE = _f("PITCH_RAMP_MAX_BOUNCE", 0.03)
+# 2026-12-28 (Nikko: "Switch them"): Gmail puts everything from the Zoho address in spam (every test since Dec 7) and the
+# same email from the Resend address in the inbox (Dec 16 and 28). So Google inboxes (Gmail and company addresses that Google
+# runs) only get emails from the Resend address, everybody else from Zoho. Same shares a day. false = in turns, as before.
+PITCH_GOOGLE_VIA_RESEND = _b("PITCH_GOOGLE_VIA_RESEND", True)
 PITCH_MSGID_DOMAIN = "websites.reelkix.com"  # Message-IDs of website pitches (the other engine leaves those replies alone)
 # Their new site inside the email (Nikko 2026-12-11): a phone screenshot in email 1 and the page scrolling as a GIF in
 # email 2, made per business with Playwright on the scheduler and hosted on a Cloudflare Pages project that
