@@ -20,6 +20,9 @@ for b in db.q("SELECT * FROM businesses WHERE first_visit_at IS NOT NULL AND sou
     g = min(gaps) if gaps else None
     k = "no email before it" if g is None else "under 20 s" if g < 20 else "20-60 s" if g < 60 else "1-5 min" if g < 300 else "5-60 min" if g < 3600 else "over an hour"
     c[k] += 1
+    who = "restaurant" if "restaurant" in (b["category"] or "").lower() else "other trade"
+    speed = "never emailed" if g is None else "mail filter (under 60 s)" if g < 60 else "could be a person"
+    c[f"by trade: {who}, {speed}"] += 1
     if g is not None and g < config.ROBOT_CLICK_S:
         c["robots that also opened the checkout"] += bool(b["checkout_at"])
         if b["visits"] <= 1 and not b["replied_at"] and not b["paid_at"] and b["stage"] == "visited" and \
