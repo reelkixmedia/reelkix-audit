@@ -44,7 +44,7 @@ video worker API, data deletion).
 
 | Piece | Free service | Notes |
 |---|---|---|
-| Web | Render free web service (`render.yaml`, `python -m creator_audit web`) | Sleeps after 15 min idle. **No uptime pinger**: free hours are shared with app.reelkix.com. |
+| Web | Render web service, $7/month since 2026-12-28 (`render.yaml`, `python -m creator_audit web`) | Always on. app.reelkix.com stays free and has the 750 free hours to itself. |
 | Database | Neon free Postgres | Uploads and mascot videos are stored in it too (Render's free disk is wiped on restart); PDFs are rebuilt on demand. |
 | Schedule | GitHub Action every 3 hours (`.github/workflows/cron.yml`, `python -m creator_audit cron`) | Scans, sending, follow-ups, outcome checks, expiry, weekly summary, queued teaser jobs. |
 | Pages | reelkix.com on Netlify | `/audit` and `/website-preview` are static pages that wake the backend on load; other paths are proxied (`_redirects`). Emailed links go through `reelkix.com/go/#<path>`, which waits for the backend to wake (`WAKE_LINKS=true`). |

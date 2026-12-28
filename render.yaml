@@ -1,15 +1,15 @@
-# FREE setup ($0/month), same pattern as app.reelkix.com:
-#   web      -> this Render free web service (sleeps after 15 min idle, ~1 min to wake)
+# $7/month setup since 2026-12-28 (before: free, same pattern as app.reelkix.com):
+#   web      -> this Render web service on the $7 plan (0.5c-512mb, old name "starter"; always on)
 #   database -> Neon free Postgres (permanent; Render's free disk is wiped on every restart)
 #   schedule -> GitHub Action every 3 hours (.github/workflows/cron.yml): scans, sending, follow-ups
-# Do NOT add an uptime pinger: free hours are shared with app.reelkix.com (750/month per workspace).
+# app.reelkix.com is still free and has the 750 free hours a month to itself.
 # reelkix.com pages wake this service up before a visitor needs it (Netlify /go/ page + wake ping).
 # Render -> New -> Blueprint -> pick this repo -> Blueprint Path: render.yaml
 services:
   - type: web
     name: reelkix-audit
     runtime: python
-    plan: free
+    plan: starter         # $7/month since 2026-12-28 (Nikko): never sleeps, and leaves the 750 free hours to app.reelkix.com
     region: virginia
     buildCommand: pip install -r requirements.txt
     startCommand: python -m creator_audit web
