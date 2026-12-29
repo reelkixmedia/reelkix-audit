@@ -1760,6 +1760,7 @@ def send_emails(weekdays_only: bool = False) -> dict:
     pool_left = leadpool.left_today() if any(_col(b, "contact_source") == leadpool.SOURCE for b in first) else 0
     queue = [(b, "visitor") for b in visitors] + mix([(b, "first") for b in first], [(b, "follow") for b in follow])
     left = shares_left()
+    paused_at = 0  # emails out at the last pause: one pause between two emails, none for a business that gets skipped
     for b, kind in queue:
         is_follow = kind == "follow"
         if room <= 0:
@@ -1797,7 +1798,9 @@ def send_emails(weekdays_only: bool = False) -> dict:
             res["emailed_before"] = res.get("emailed_before", 0) + 1
             continue
         if done and config.PITCH_PAUSE_S[1] > 0:  # spaced out: bursts of cold email hurt delivery
-            time.sleep(random.uniform(*config.PITCH_PAUSE_S))
+            if done > paused_at:  # 2026-12-29: 47 skipped listings each cost a pause and a pass ran into its 60 minutes
+                time.sleep(random.uniform(*config.PITCH_PAUSE_S))
+                paused_at = done
             now_b = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))  # may have visited, opted out or been emailed meanwhile
             if not now_b or now_b["stage"] != b["stage"] or now_b["emails_sent"] != b["emails_sent"]:
                 continue

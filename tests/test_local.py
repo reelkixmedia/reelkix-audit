@@ -309,7 +309,7 @@ def test_redesign_flow():
     with mock.patch.object(local.db, "q", side_effect=lambda sql, *a: rows if "emails_sent=0" in sql else []),             mock.patch.object(local.db, "q1", side_effect=lambda sql, a=(): None if "FROM emails" in sql else dict(rows[a[0]], stage="optout" if a[0] == 1 else "approved")),             mock.patch.object(local.db, "update"), mock.patch.object(local.db, "ex"), mock.patch.object(local, "_mark_contacted"),             mock.patch.object(local, "is_expired", return_value=False), mock.patch.object(local, "live_details", return_value={"x": 1}), mock.patch.object(local, "details_left", return_value=10_000),             mock.patch.object(local, "preview_context"), mock.patch.object(local, "_business_email", return_value=("s", "h", "t")),             mock.patch.object(local.emailer, "is_dnc", return_value=False), mock.patch.object(local.emailer, "send", return_value=1) as snd,             mock.patch("creator_audit.outreach._sent_today", return_value=0), mock.patch.object(local.time, "sleep", side_effect=naps.append),             mock.patch.object(config, "PITCH_PAUSE_S", (45, 120)), mock.patch.object(config, "PITCH_MAX_PER_PASS", 3):
         paced = local.send_emails()
     assert paced["sent"] == 3 and [c.args[1] for c in snd.call_args_list] == ["p0@x.test", "p2@x.test", "p3@x.test"], (paced, snd.call_args_list)
-    assert len(naps) == 3 and all(45 <= x <= 120 for x in naps), naps  # one pause was spent on the opt-out
+    assert len(naps) == 2 and all(45 <= x <= 120 for x in naps), naps  # one pause between two emails, none extra for the opt-out
     res = local.send_emails()
     config.LOCAL_SEND_HOURS = old_h
     assert res["sent"] >= 1, res
