@@ -191,6 +191,35 @@ show("Do-not-contact added today, by how", "SELECT CASE WHEN lower(reason) LIKE 
      "'unsubscribe link' WHEN lower(reason) LIKE '%opt-out%' THEN 'opt-out page' WHEN lower(reason) LIKE '%no thanks%' OR "
      "lower(reason) LIKE '%said stop%' THEN 'reply' ELSE 'other' END how, COUNT(*) n FROM dnc WHERE created_at>=? GROUP BY 1",
      (since,))
+# 2026-12-30 (Nikko sees many stop notes): who really asked us to stop, by how, and how soon after our email. Our
+# unsubscribe link worked on a single open until 12-30, so a mail filter that opens every link counted as a "stop".
+print("\n== Stops ever, by engine, how, and time since our last email to that address")
+stops: dict = {}
+for d in db.q("SELECT email, reason, created_at FROM dnc WHERE email IS NOT NULL AND lower(reason) NOT LIKE '%bounce%' "
+              "AND lower(reason) NOT LIKE '%suppressed%'"):
+    at = db.parse_iso(d["created_at"])
+    mails = [m for m in db.q("SELECT created_at, business_id, clip_lead_id, prospect_id FROM emails WHERE lower(to_email)=? "
+                             "AND status='sent' AND kind<>'alert'", (d["email"].lower(),)) if db.parse_iso(m["created_at"]) <= at]
+    if mails:
+        m = max(mails, key=lambda x: x["created_at"])
+        engine = "website" if m["business_id"] else "clips" if m["clip_lead_id"] else "creator" if m["prospect_id"] else "other"
+        s = (at - db.parse_iso(m["created_at"])).total_seconds()
+        gap = "a under 1 min" if s < 60 else "b 1-5 min" if s < 300 else "c 5-60 min" if s < 3600 else "d 1-24 h" if s < 86400 else "e over a day"
+    else:
+        engine, gap = "never emailed from here", "-"
+    how = d["reason"] or ""
+    k = (engine, how if how in ("unsubscribe link", "opt-out link", "replied no thanks", "said stop to our other emails",
+                                "stop list of our other emails", "deleted their data") else "other", gap)
+    stops[k] = stops.get(k, 0) + 1
+for (engine, how, gap), n in sorted(stops.items()):
+    print(f"  engine={engine} | how={how} | after={gap} | n={n}")
+show("Stops from the website emails, by address type and trade group", "SELECT kind, CASE WHEN lower(contact_email) LIKE '%@gmail.%' "
+     "OR lower(contact_email) LIKE '%@yahoo.%' OR lower(contact_email) LIKE '%@hotmail.%' OR lower(contact_email) LIKE '%@aol.%' OR "
+     "lower(contact_email) LIKE '%@outlook.%' THEN 'webmail' ELSE 'company' END inbox, SUM(CASE WHEN robot_at IS NOT NULL THEN 1 "
+     "ELSE 0 END) filter_seen, SUM(CASE WHEN first_visit_at IS NOT NULL THEN 1 ELSE 0 END) visited, COUNT(*) n FROM businesses "
+     "WHERE stage='optout' GROUP BY 1, 2 ORDER BY 5 DESC")
+show("Stop-list notes mailed to our own inbox", "SELECT COUNT(*) n, MIN(substr(created_at,1,10)) first_day, "
+     "MAX(substr(created_at,1,10)) last_day FROM emails WHERE kind='alert' AND subject LIKE ?", ("Stop list%",))
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
 show("First-email A/B since 2026-12-15, long emails only (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
