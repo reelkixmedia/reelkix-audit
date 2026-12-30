@@ -220,6 +220,19 @@ show("Stops from the website emails, by address type and trade group", "SELECT k
      "WHERE stage='optout' GROUP BY 1, 2 ORDER BY 5 DESC")
 show("Stop-list notes mailed to our own inbox", "SELECT COUNT(*) n, MIN(substr(created_at,1,10)) first_day, "
      "MAX(substr(created_at,1,10)) last_day FROM emails WHERE kind='alert' AND subject LIKE ?", ("Stop list%",))
+# 2026-12-30: Gmail puts the Zoho address in spam (tests since 12-07), so an owner on Google who only ever got ours from
+# there most likely never saw one. Did they open their site, by who runs their inbox and which address wrote to them?
+print("\n== Emailed website businesses by inbox and sender (Google + only Zoho = most likely in spam)")
+reach: dict = {}
+for b in db.q("SELECT id, contact_email, first_visit_at, stage FROM businesses WHERE emails_sent>0 AND contact_email IS NOT NULL"):
+    vias = {m["via"] or "unknown" for m in db.q("SELECT via FROM emails WHERE business_id=? AND status='sent'", (b["id"],))}
+    k = ("google" if local.mailcheck.google(b["contact_email"]) else "other", "+".join(sorted(vias)) or "unknown")
+    r = reach.setdefault(k, [0, 0, 0])
+    r[0] += 1
+    r[1] += bool(b["first_visit_at"])
+    r[2] += b["stage"] == "optout"
+for (inbox, via), (n, seen, stop) in sorted(reach.items()):
+    print(f"  inbox={inbox} | from={via} | emailed={n} | visited={seen} | stopped={stop}")
 # 2026-12-14 A/B: first emails from 12-15 on, odd business ids = "b" (plain words: a year online, nothing technical,
 # new subject). Counts only: businesses emailed, previews opened, replies, buyers.
 show("First-email A/B since 2026-12-15, long emails only (a = control, b = plain words)", "SELECT CASE WHEN b.id % 2 = 1 THEN 'b' ELSE "
