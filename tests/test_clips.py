@@ -142,7 +142,7 @@ def test_clip_flow():
 
     # unsubscribe link closes the lead and adds the email to do-not-contact
     tok = db.q1("SELECT token FROM emails WHERE clip_lead_id=? AND kind='clip_pitch'", (nxt["id"],))["token"]
-    assert c.get(f"/u/{tok}").status_code == 200
+    assert c.post(f"/u/{tok}").status_code == 200
     assert clips.get(nxt["id"])["stage"] == "unsubscribed"
     assert db.q1("SELECT 1 FROM dnc WHERE email='host1@show1.com'")
 

@@ -621,7 +621,16 @@ def click(tok: str, u: str):
     return RedirectResponse(_safe_target(u), status_code=302)
 
 
-@app.api_route("/u/{tok}", methods=["GET", "POST"], response_class=HTMLResponse)
+@app.get("/u/{tok}", response_class=HTMLResponse)
+def unsubscribe_form(tok: str):
+    """Opening the link changes nothing: mail filters open every link in an email, and each of those counted as a person
+    asking us to stop (until 2026-12-30). The button does it, and so does the mail program's own Unsubscribe (a POST)."""
+    if not db.q1("SELECT 1 FROM emails WHERE token=?", (tok,)):
+        return msg("Unsubscribe", "That link isn't valid, but you can email us and we'll remove you.", 404)
+    return msg("Unsubscribe", '<form method="post"><button class="btn">Yes, stop the emails</button></form>')
+
+
+@app.post("/u/{tok}", response_class=HTMLResponse)
 def unsubscribe(tok: str):
     email = outreach.unsubscribe(tok)
     if not email:

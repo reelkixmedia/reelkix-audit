@@ -186,7 +186,7 @@ def test_outreach_flow():
     outreach.set_contact(p2["id"], "other@site.com", "https://site.com", approve=True)
     outreach.send_due(ignore_hours=True)
     e2 = db.q1("SELECT * FROM emails WHERE prospect_id=?", (p2["id"],))
-    assert "unsubscribed" in c.get(f"/u/{e2['token']}").text
+    assert "unsubscribed" in c.post(f"/u/{e2['token']}").text
     db.ex("UPDATE prospects SET stage='emailed', last_emailed_at='2000-01-01T00:00:00+00:00' WHERE id=?", (p2["id"],))
     outreach.send_due(ignore_hours=True)
     assert db.q1("SELECT COUNT(*) n FROM emails WHERE prospect_id=?", (p2["id"],))["n"] == 1
@@ -218,7 +218,7 @@ def test_scheduled_tasks():
     assert m["List-Unsubscribe"] and "/u/" in text
     # its unsubscribe link really stops the next one
     tok = re.search(r"/u/([\w-]+)", text)[1]
-    assert "any more of these emails" in c.get(f"/u/{tok}").text
+    assert "any more of these emails" in c.post(f"/u/{tok}").text
     count = "SELECT COUNT(*) AS n FROM emails WHERE kind='followup' AND lower(to_email)=lower(?)"
     n = db.q1(count, (m["To"],))["n"]
     db.ex("UPDATE followups SET sent_at=NULL")

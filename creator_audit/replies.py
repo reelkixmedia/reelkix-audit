@@ -229,7 +229,7 @@ def share_stops() -> int:
         return 0
     text = ("Asked us to stop. The outreach program adds them to its own list by itself, nothing to do here.\n\n"
             + "\n".join(new) + "\n")
-    emailer.send("alert", config.ZOHO_ADDR, f"{STOP_LIST} (websites)", f"<pre>{html.escape(text)}</pre>", text)
+    emailer.send("alert", config.ZOHO_ADDR, f"{STOP_LIST} (websites): automatic, nothing to do", f"<pre>{html.escape(text)}</pre>", text)
     return len(new)
 
 

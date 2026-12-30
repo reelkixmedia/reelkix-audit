@@ -266,7 +266,12 @@ def test_local_flow():
     assert local.daily_scan(1)["kept"] >= 0  # rescans skip DNC + known places
 
     # email unsubscribe for a business
-    c.get(f"/u/{e['token']}")
+    # opening the link (a mail filter does that) stops nothing; the button and the mail program's own Unsubscribe do
+    asked = c.get(f"/u/{e['token']}")
+    assert asked.status_code == 200 and '<form method="post">' in asked.text and c.get("/u/no-such-token").status_code == 404
+    assert db.q1("SELECT stage FROM businesses WHERE id=?", (b2["id"],))["stage"] != "optout"
+    assert not db.q1("SELECT 1 FROM dnc WHERE channel_id=?", ("place:" + b2["place_id"],))
+    c.post(f"/u/{e['token']}", data={"List-Unsubscribe": "One-Click"})
     assert db.q1("SELECT stage FROM businesses WHERE id=?", (b2["id"],))["stage"] == "optout"
 
     # expiry
