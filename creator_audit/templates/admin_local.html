@@ -96,7 +96,7 @@ Open the check-up: if it reads right, click <b>Approve and send</b>; if not, <b>
     <p><button class="btn small">Import</button></p></form>
 </div>
 
-<h2>3D websites test: {% if cfg.SCENE_TEST %}<span style="color:#16a34a">on</span>{% else %}off{% endif %}</h2>
+<h2>3D websites test: {% if cfg.SCENE_TEST %}<span style="color:#16a34a">on</span> (first emails {{ cfg.SCENE_TEST_FROM }}){% else %}off{% endif %}</h2>
 <p class="muted" style="font-size:14px">Plumbers, roofers, electricians, landscapers and auto repair: half get the 3D design, half today's. Same price, same email words.
 {% if not cfg.SCENE_TEST %}Nothing is sent with it until you say so.{% endif %} See real businesses in it: {% for x in scene_examples %}<a href="{{ x.url }}" target="_blank">{{ x.trade }}, {{ x.city }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 {% if scene_test %}<table><tr><th>Design</th><th>Emailed</th><th>Opened their site</th><th>Saw the price</th><th>Opened checkout</th><th>Replied</th><th>Bought</th><th>Said no</th></tr>

@@ -398,6 +398,13 @@ def _scene_files() -> dict[str, bytes]:
     return {p: f.read_bytes() for p, f in scenes.files().items() if p not in have}
 
 
+def _keep_scene_files(new: dict[str, bytes]) -> None:
+    """Remember them, so every later deployment lists them too."""
+    for path, body in new.items():
+        db.ex("INSERT INTO shot_files (path, hash, created_at) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET hash=excluded.hash",
+              (path, file_hash(body, "webp"), db.iso()))
+
+
 # ------------------------------------------------------------------ the pass
 def run(limit: int | None = None, budget_s: int = 600) -> dict:
     """Make pictures for the businesses emailed next, then one deployment. A business whose pictures can't be made
@@ -456,9 +463,7 @@ def run(limit: int | None = None, budget_s: int = 600) -> dict:
     scene_files = _scene_files() if any(scenes.design(b) == "scene" for b, _ in made) else {}
     deploy({**files, **scene_files})  # raises on Cloudflare errors: nothing is marked, the next pass tries again
     now = db.iso()
-    for path, body in scene_files.items():
-        db.ex("INSERT INTO shot_files (path, hash, created_at) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET hash=excluded.hash",
-              (path, file_hash(body, "webp"), now))
+    _keep_scene_files(scene_files)
     live = live or served(wait_s=30)
     for b, key in made:
         for ext in ("jpg", "gif", "html"):
@@ -495,11 +500,14 @@ def refresh(b) -> None:
 
 
 def check() -> dict:
-    """Go-live check for the picture host, sends nothing: one deployment with only the probe file, then whether
-    reelkix-img.pages.dev and reelkix.com/i/ serve it. (python -m creator_audit shots-check)"""
+    """Go-live check for the picture host, sends nothing: one deployment with the probe file (and, while the 3D test is on, the
+    3D designs' pictures that aren't there yet), then whether reelkix-img.pages.dev and reelkix.com/i/ serve them.
+    (python -m creator_audit shots-check)"""
     if not (config.CLOUDFLARE_API_TOKEN and config.CLOUDFLARE_ACCOUNT_ID):
         return {"ok": False, "why": "no Cloudflare token/account"}
-    deploy({})
+    new = _scene_files() if config.SCENE_TEST else {}
+    deploy(new)
+    _keep_scene_files(new)
     pages = f"https://{config.SHOTS_PAGES_PROJECT}.pages.dev{PROBE}"
     ok_pages = False
     for _ in range(12):
@@ -511,4 +519,22 @@ def check() -> dict:
         if ok_pages:
             break
         time.sleep(5)
-    return {"ok": ok_pages, "pages_dev": ok_pages, "reelkix_i": served(wait_s=10)}
+    out = {"ok": ok_pages, "pages_dev": ok_pages, "reelkix_i": served(wait_s=10)}
+    if config.SCENE_TEST:
+        good = sum(_loads(p, f.read_bytes()) for p, f in scenes.files().items())
+        out.update(scene_new=len(new), scene_ok=good, scene_all=len(scenes.files()))
+        out["ok"] = ok_pages and good == out["scene_all"]
+    return out
+
+
+def _loads(path: str, want: bytes) -> bool:
+    """The picture host gives exactly this picture (a new deployment can take a minute)."""
+    for _ in range(6):
+        try:
+            r = requests.get(f"https://{config.SHOTS_PAGES_PROJECT}.pages.dev{path}", timeout=20)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/webp") and r.content == want:
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(5)
+    return False

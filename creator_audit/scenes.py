@@ -2,7 +2,7 @@
 "Yes, build it"): a plumber's leaking house, a roof that lifts off, an electrical panel that lights a home, a yard through the year and
 a car that comes apart. templates/site3d.html + scene_<trade>.html, pictures in static/scene/<trade> (our own renders).
 
-The test (config.SCENE_TEST, off until Nikko says so): businesses of these five trades that never had an email are split in two by id
+The test (config.SCENE_TEST, on from config.SCENE_TEST_FROM; Nikko 2026-12-31 "Yes, switch it on"): businesses of these five trades that never had an email are split in two by id
 (id // 8, apart from the wording A/B on id % 2 and the short-email test on id // 4). businesses.design keeps the half from the first email on: "scene"
 or "flat" (today's page). Same price, same wording. Both halves get the email with the picture, never the short one without, so the
 design is the only difference. Once given, a design stays: in the emails, on the preview and on the paid site.
@@ -116,6 +116,11 @@ def trade(category: str | None, type_label: str = "", place_type: str = "") -> s
     return None
 
 
+def on() -> bool:
+    """The test is switched on and its first day is here."""
+    return bool(config.SCENE_TEST) and db.now().strftime("%Y-%m-%d") >= config.SCENE_TEST_FROM
+
+
 def arm(b) -> str:
     """This business's half of the test, by id."""
     return "scene" if (int(b["id"]) // 8) % 2 == 1 else "flat"
@@ -132,7 +137,7 @@ def design(b) -> str | None:
     """"scene" or "flat" for a business in the test, "other" for one that dropped out at its first email (at_send), None outside the test. Stored at the first email (local.send_emails); before that, the half it will get."""
     if _col(b, "design"):
         return _col(b, "design")
-    if not config.SCENE_TEST or not b or _col(b, "emails_sent") or _col(b, "email_round") == 2 or _col(b, "first_visit_at") \
+    if not on() or not b or _col(b, "emails_sent") or _col(b, "email_round") == 2 or _col(b, "first_visit_at") \
             or _col(b, "source") in ("self_serve", "social") or not trade(_col(b, "category")):
         return None
     return arm(b)

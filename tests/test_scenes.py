@@ -17,7 +17,8 @@ from pathlib import Path
 from unittest import mock
 
 os.environ.update({"DATA_DIR": tempfile.mkdtemp(prefix="scenes_test_"), "ANTHROPIC_API_KEY": "", "STRIPE_SECRET_KEY": "", "SMTP_HOST": "",
-                   "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver", "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "CHECK_SERVER": "false"})
+                   "ADMIN_PASSWORD": "pw", "BASE_URL": "http://testserver", "WORDING_GATE": "false", "EMAIL_DOMAIN_CHECK": "false", "CHECK_SERVER": "false",
+                   "SCENE_TEST": "false", "SCENE_TEST_FROM": "2000-01-01", "PRICE_WEBSITE_CENTS": "29900", "EMAIL_OFFER_CENTS": "5000"})
 os.environ.pop("DATABASE_URL", None)
 if os.environ.get("TEST_DATABASE_URL"):  # tests/run_pg.py
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
@@ -71,12 +72,36 @@ def test_which_trades():
 
 
 def test_off_changes_nothing():
-    assert config.SCENE_TEST is False  # goes on only with Nikko's own yes
+    assert config.SCENE_TEST is False  # set above; the default is on since Nikko's yes (2026-12-31)
     b = biz()
     d = details(b)
     assert scenes.design(b) is None and scenes.at_send(b, d) is None and not scenes.in_test(b, d)
     assert not local.site_content(b, d).get("scene") and emailshots._key(b) == emailshots.key_for(b["token"], "|" + emailshots.DESIGN)
     assert "sceneShow" not in emailshots.instant_html(b, d)
+
+
+def test_first_day():
+    with mock.patch.object(config, "SCENE_TEST", True), mock.patch.object(config, "SCENE_TEST_FROM", "2099-01-01"):
+        assert not scenes.on() and scenes.design(biz()) is None  # switched on, but not before its first day
+    with mock.patch.object(config, "SCENE_TEST", True):
+        assert scenes.on() and scenes.design(biz()) == "scene"
+
+
+def test_picture_host_check():
+    """The check puts the 3D pictures up ahead of the first email and counts the ones that load."""
+    db.ex("DELETE FROM shot_files WHERE business_id IS NULL AND ad_brand_id IS NULL")
+    n = len(scenes.files())
+    with mock.patch.object(config, "CLOUDFLARE_API_TOKEN", "x"), mock.patch.object(config, "CLOUDFLARE_ACCOUNT_ID", "x"), mock.patch.object(emailshots, "deploy") as dep, \
+            mock.patch.object(emailshots, "file_hash", return_value="abc"), mock.patch.object(emailshots, "served", return_value=True), mock.patch.object(emailshots.time, "sleep"), \
+            mock.patch.object(emailshots.requests, "get", return_value=mock.Mock(status_code=200, text="ok")), mock.patch.object(emailshots, "_loads", return_value=True):
+        assert emailshots.check() == {"ok": True, "pages_dev": True, "reelkix_i": True} and not dep.call_args[0][0]  # off: only the probe
+        with mock.patch.object(config, "SCENE_TEST", True):
+            r = emailshots.check()
+            assert r["ok"] and r["scene_new"] == r["scene_ok"] == r["scene_all"] == n == len(dep.call_args[0][0])
+            assert emailshots.check()["scene_new"] == 0 and len([p for p in emailshots.live_manifest() if p.startswith("/i/3d1/")]) == n
+            with mock.patch.object(emailshots, "_loads", return_value=False):
+                assert not emailshots.check()["ok"]
+    db.ex("DELETE FROM shot_files WHERE business_id IS NULL AND ad_brand_id IS NULL")
 
 
 def test_split():
@@ -145,6 +170,36 @@ def test_send_and_count():
     r = {x["design"]: x for x in scenes.results()}
     assert set(r) == {"scene", "flat"} and r["scene"]["emailed"] == 1 and r["scene"]["visited"] == 1 and r["flat"]["visited"] == 0
     assert all(k == "design" or isinstance(v, int) for x in r.values() for k, v in x.items())  # numbers only: this goes in a public log
+
+
+def test_first_morning_price():
+    """Jan 1, 2027, 10 AM in New York: the holiday price is over, so a first email and the page it opens both say $299, in both designs."""
+    from datetime import datetime, timezone
+    day = datetime(2027, 1, 1, 15, 0, tzinfo=timezone.utc)
+    a, z = biz(), biz(half="flat")
+    mails, real = {}, local._business_email
+
+    def spy(b, *x, **k):
+        out = real(b, *x, **k)
+        mails[b["id"]] = out
+        return out
+    with mock.patch.object(db, "now", return_value=day), mock.patch.object(config, "SCENE_TEST", True), mock.patch.object(config, "SCENE_TEST_FROM", "2027-01-01"), \
+            mock.patch.object(config, "EMAIL_SHOTS", True), mock.patch.object(local, "_business_email", side_effect=spy), \
+            mock.patch.object(local, "_email_details", side_effect=lambda b, must_look=False: (details(b), True)), mock.patch.object(local, "live_details", side_effect=lambda b, view=False: details(b)), \
+            mock.patch.object(config, "OUTREACH_DAILY_SEND_LIMIT", 10_000), mock.patch.object(config, "PITCH_RESEND_DAILY", 10_000), mock.patch.object(config, "PITCH_MAX_PER_PASS", 0), \
+            mock.patch.object(config, "PITCH_PAUSE_S", (0, 0)), mock.patch.object(local, "is_expired", return_value=False), \
+            mock.patch.object(local, "queue_order", side_effect=lambda rows: [r for r in rows if r["id"] in (a["id"], z["id"])]):
+        for b in (a, z):
+            db.update("businesses", b["id"], {"shot_key": emailshots._key(b), "shots_at": db.iso()})
+        sent = local.send_due(ignore_hours=True)["emails"]
+        assert sent["sent"] == 2, sent
+        for b, want in ((a, "scene"), (z, "flat")):
+            r = db.q1("SELECT * FROM businesses WHERE id=?", (b["id"],))
+            assert r["design"] == want and r["emails_sent"] == 1 and local.email_offer(r) is None and local.website_price(r) == 29900, {k: r[k] for k in ("design", "emails_sent", "price_cents", "offer_ends_at", "hold_reason", "stage")}
+            page = TestClient(app).get(f"/b/{b['token']}?staff=1").text
+            for said in (" ".join(mails[b["id"]]), page):
+                assert "$249" not in said, (want, said[max(0, said.find("$249") - 200):][:400])
+            assert "$299" in page, want
 
 
 def test_what_the_owner_sees_and_buys():

@@ -1846,7 +1846,8 @@ def send_emails(weekdays_only: bool = False) -> dict:
         from_addr, smtp = sender
         offer = _offer_for_email(b, kind == "first")  # the holiday price and its real end day, as this email states it
         quote = None
-        if kind == "first" and not _col(b, "price_cents") and price_test_on() and _col(b, "email_round") != 2:  # price test: its half, kept from now on
+        # no offer in it: the full price is stored (a price test: its half's), so the page and checkout never fall back to the old "$249, no end"
+        if kind == "first" and not _col(b, "price_cents") and (price_test_on() or not offer) and _col(b, "email_round") != 2:
             quote = website_price(b, assign=True)
             b = dict(b, price_cents=quote)
         half = scenes.at_send(b, d) if kind == "first" else None  # 3D websites test (off: always None)

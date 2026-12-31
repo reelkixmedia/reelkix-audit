@@ -1,6 +1,6 @@
 name: shots-check
-# Manual check of the picture host for the pitch emails (Cloudflare Pages project reelkix-img): deploys only the
-# probe file /i/ok.txt, then reports whether reelkix-img.pages.dev and reelkix.com/i/ serve it. Sends no email.
+# Manual check of the picture host for the pitch emails (Cloudflare Pages project reelkix-img): deploys the
+# probe file /i/ok.txt and any 3D-design pictures still missing there, then reports whether reelkix-img.pages.dev and reelkix.com/i/ serve them. Not while audit-cron runs. Sends no email.
 on:
   workflow_dispatch: {}
 jobs:
