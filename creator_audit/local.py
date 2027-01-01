@@ -189,6 +189,10 @@ def stock_key(theme_key: str, category: str = "", type_label: str = "") -> str |
     sub = copywriter._subtrade(category, type_label) if theme_key in ("trades", "beauty", "food", "default") else None
     if sub in _STOCK_SUB:
         return sub
+    if theme_key == "trades" and sub and sub != "handyman":  # the general picture shows a man painting: wrong for a fence or a tree company, so they get their trade's outline (copywriter.SUB_ICON)
+        return None
+    if sub in ("cater", "camp", "groom", "kennel", "account"):  # a shop front would be wrong there: no stock yet
+        return None
     if theme_key == "health":  # a dentist's chair on a vet's or chiropractor's page would be wrong: no stock there
         return "dental" if re.search(r"\bdent", kind) else None
     return theme_key if (STOCK_DIR / f"{theme_key}-1.jpg").exists() else None

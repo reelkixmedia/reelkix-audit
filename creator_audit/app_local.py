@@ -431,8 +431,9 @@ def site_setup_submit(tok: str, name: str = Form(...), tagline: str = Form(...),
     from . import emailer
     link = config.link(f"/s/{slug}")
     pdf = config.link(f"/bp/{tok}.pdf") if b else None
-    pdf_html = f'<p><b>Your 1-page plan for getting seen online (PDF):</b> <a href="{pdf}">{pdf}</a></p>' if pdf else ""
-    pdf_text = f"\nYour 1-page plan for getting seen online (PDF): {pdf}" if pdf else ""
+    page2 = "The PDF also has a second page: your business details written out, ready to copy into Google, Bing and ChatGPT."
+    pdf_html = f'<p><b>Your 1-page plan for getting seen online (PDF):</b> <a href="{pdf}">{pdf}</a><br>{page2}</p>' if pdf else ""
+    pdf_text = f"\nYour 1-page plan for getting seen online (PDF): {pdf}\n{page2}" if pdf else ""
     end = db.now() + timedelta(days=config.WEBSITE_TERM_DAYS)  # Nikko 2026-12-14: the price is a year online
     term_text = (f"It stays online for a full year, until {end:%B} {end.day}, {end.year}. Before then I'll email you "
                  "about the next year; nothing is charged without your OK.")
@@ -547,7 +548,7 @@ def site_domain_submit(tok: str, domain: str = Form(...)):
     name = json.loads(site["content_json"] or "{}").get("name") or "their site"
     sales = config.admin_link("/admin/local#sales")
     emailer.alert(f"New web address picked: {dom}", f"{name} picked {dom} after the first one wasn't available.\n"
-                  f"Buy it and connect it, then tap Approve in Sales: {sales}",
+                  f"Buy it and connect it, open {config.SITE_URL}/chatgpt-website-check/ to see that search robots are let in, then tap Approve in Sales: {sales}",
                   push=f"{name} picked {dom}: buy it and connect it", click=sales, priority="high", tags="globe_with_meridians",
                   actions=[("Open sales", sales)])
     return _noindex(msg("Thanks!", f"We're setting up <b>{escape(dom)}</b> for your site now, and we'll email you when "
@@ -556,7 +557,8 @@ def site_domain_submit(tok: str, domain: str = Form(...)):
 
 @app.get("/bp/{tok}.pdf")
 def business_pdf(tok: str):
-    """1-page getting-seen plan for a paid website order (re-fetches Google details; nothing from Google is stored)."""
+    """1-page getting-seen plan for a paid website order (re-fetches Google details; nothing from Google is stored),
+    and a second page with the details they confirmed, to copy into their listings."""
     order = db.q1(_WEB_ORDER, (tok,))
     if not order or order["status"] == "refunded" or not order["business_id"]:
         raise HTTPException(404)
@@ -572,8 +574,11 @@ def business_pdf(tok: str):
     url = config.link(f"/s/{site['slug']}") if site and site["status"] == "live" else None
     from . import bizpdf
     theme = local.theme_for(d.get("type", ""), b["category"] or "", d.get("type_label") or "")["key"]
+    own = sitepub._clean_domain(site["domain"]) if url and site["domain_status"] == "connected" else ""
+    kit = bizpdf.listing_kit(json.loads(site["content_json"]), url, own) if url else None
+    url = f"https://www.{own}" if own else url  # both pages name the same address
     data = bizpdf.render(d["name"], d.get("address") or "", local.seen_plan(theme, ctx["insights"], b, d, ctx.get("site")), url,
-                         order["tier"] == "website_pro", (d.get("type_label") or b["category"] or "").lower())
+                         order["tier"] == "website_pro", (d.get("type_label") or b["category"] or "").lower(), kit)
     fname = re.sub(r"[^A-Za-z0-9]+", "-", d["name"]).strip("-")[:40] or "check-up"
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{fname}-getting-seen-plan.pdf"',

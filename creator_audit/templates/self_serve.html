@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set light = true %}
 {% block theme %}t-violet{% endblock %}
 {% block title %}Free website preview for your business | {{ cfg.BRAND }}{% endblock %}
 {% block meta %}<meta name="description" content="Type your business name and city. In seconds you get a free check-up of your Google listing and a ready-made website preview.">{% endblock %}
@@ -36,7 +37,7 @@ preview with your name, hours, a tap-to-call button and directions. If you like 
 <form class="card" method="post" action="/website-preview/search">
   <div class="row">
     <div><label for="name">Business name</label><input id="name" name="name" required minlength="2" maxlength="80" value="{{ f.name }}" autocomplete="organization"></div>
-    <div><label for="city">City</label><input id="city" name="city" required minlength="2" maxlength="60" value="{{ f.city }}" placeholder="Tampa FL" autocomplete="address-level2"></div>
+    <div><label for="city">City</label><input id="city" name="city" required minlength="2" maxlength="60" value="{{ f.city }}" placeholder="City, State" autocomplete="address-level2"></div>
   </div>
   <p style="margin:18px 0 0"><button class="btn">Build my free preview</button></p>
 </form>

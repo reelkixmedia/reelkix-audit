@@ -22,7 +22,9 @@ os.environ.update({"DATA_DIR": TMP, "CREATOR_LANE_ON": "true", "CLIP_LANE_ON": "
                    # the older tests use the $249 price and the checkout add-on; test_price_with_web_address switches
                    # on the $299-with-web-address price and the $50 email offer
                    "PRICE_WEBSITE_CENTS": "24900", "DOMAIN_INCLUDED": "false", "EMAIL_OFFER_CENTS": "0",
-                   "LOCAL_MIN_REVIEWS": "0"})  # test_reach_2026_12_09 turns the review floor on
+                   "LOCAL_MIN_REVIEWS": "0",  # test_reach_2026_12_09 turns the review floor on
+                   # dates: the 3D test (from 2027-01-01) has its own file, test_scenes.py; the holiday price ends on the coming Dec 31
+                   "SCENE_TEST": "false", "HOLIDAY_ENDS": f"{__import__('datetime').date.today().year + 1}-01-01T07:59:00+00:00"})
 # Same tests against Postgres: set TEST_DATABASE_URL to an empty database (tests/run_pg.py does this).
 if os.environ.get("TEST_DATABASE_URL"):
     os.environ.update({"DATABASE_URL": os.environ["TEST_DATABASE_URL"], "ALLOW_DEV_CHECKOUT": "true", "ALLOW_OUTBOX": "true"})
@@ -1964,6 +1966,39 @@ def test_seen_plan_for_them_2026_12_14():
     print("seen plan for them 2026-12-14 OK")
 
 
+def test_listing_kit_2026_12_28():
+    """Nikko 2026-12-28: help with ChatGPT and Google is part of the website, not a separate offer. Page 2 of the buyer's
+    PDF holds the details they confirmed, ready to copy; no links, prices or discounts in the description."""
+    from creator_audit import bizpdf
+    from creator_audit.report import _latin
+    plan = {"why": "Many people look on Google first.", "stand": [], "priorities": [("Add photos", "A few each month.")], "habits": [], "channels": []}
+    c = {"name": "Summit Peak Roofing", "phone": "(303) 555-0142", "address": "12 Main St, Denver, CO 80202",
+         "hours": ["Monday: 8:00\u202fAM\u2009\u2013\u20095:00\u202fPM", "Sunday: Closed"],
+         "blurb": "We fix roofs in Denver. See www.x.test for more. Roofs from $99. Call us with any questions.",
+         "about": "An old line from their old website.", "services": ["Roof repair", "Gutters"]}
+    url = "https://reelkix.com/s/x"
+    k = bizpdf.listing_kit(c, url, "summit.test")
+    r = dict(k["rows"])
+    assert r["Description"] == "We fix roofs in Denver. Call us with any questions. Services: Roof repair, Gutters."  # what they typed
+    assert r["Website"] == "https://www.summit.test"
+    assert dict(bizpdf.listing_kit(c, url)["rows"])["Website"].startswith(url)  # their own address isn't connected yet
+    assert _latin(c["hours"][0]) == "Monday: 8:00 AM - 5:00 PM"  # Google's thin spaces printed as question marks
+    assert _latin("Nguyễn's Café™") == "Nguyen's CaféTM"
+    assert "joesroof" not in dict(bizpdf.listing_kit({**c, "blurb": "Good roofs. See joesroof.com today."}, url)["rows"])["Description"]
+    assert "Phone" not in dict(bizpdf.listing_kit({**c, "phone": ""}, url)["rows"])
+    assert "Services" not in dict(bizpdf.listing_kit({**c, "services": []}, url)["rows"])
+    big = {**c, "blurb": "We fix roofs of every kind in Denver. " * 30, "services": [f"Service number {i} with a long name" for i in range(12)],
+           "hours": [f"{d}: 8:00 AM - 5:00 PM" for d in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")]}
+    kb = bizpdf.listing_kit(big, url)
+    assert len(dict(kb["rows"])["Description"]) <= 750 and len(dict(kb["rows"])["Services"].split("\n")) == 12
+    for kit in (k, kb):
+        pdf = bizpdf.render(c["name"], c["address"], plan, url, False, "roofing contractor", kit)
+        assert pdf.count(b"/Type /Page") - pdf.count(b"/Type /Pages") == 2
+    dry = bizpdf._PDF(format="Letter"); dry.set_margins(16, 13, 16); dry.set_auto_page_break(False)
+    assert bizpdf._kit(dry, kb, 0.68) <= dry.h - bizpdf.BOTTOM  # the longest one still fits its page
+    print("listing kit 2026-12-28 OK")
+
+
 def test_true_texts_2026_12_15():
     """What we tell website buyers is what they get (fact check 2026-12-15)."""
     import datetime as dt
@@ -2293,6 +2328,7 @@ if __name__ == "__main__":
     test_need_first_2026_12_14()
     test_price_test_2027_01()
     test_seen_plan_for_them_2026_12_14()
+    test_listing_kit_2026_12_28()
     test_website_share_2026_12_14()
     print("website share 2026-12-14 OK")
     test_short_first_2026_12_15()

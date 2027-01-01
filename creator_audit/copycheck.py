@@ -119,10 +119,12 @@ def check(c: dict) -> list[str]:
             probs.append(f"{SPOT[where]} sounds salesy (exclamation or hype word): \"{text[:70]}\"")
         if SHOUT.search(t):
             probs.append(f"{SPOT[where]} is in ALL CAPS: \"{text[:70]}\"")
-        if ours and forbid.search(t):
+        if ours and forbid.search(t) and text not in (c.get("own_services") or []):
             probs.append(f"{SPOT[where]} mentions something a {c.get('theme')} business doesn't do: \"{text[:70]}\"")
         if ours:
             for m in PROMISES.finditer(t):
+                if m.group(0).lower() == "certified" and "certified" in (c.get("google_label") or "").lower():
+                    continue  # "Certified public accountant" is what Google calls them
                 if not _backed(m.group(0).lower(), text, source, facts):
                     probs.append(f"{SPOT[where]} says \"{m.group(0)}\", but their own website never says that")
         if where in ("sub", "about", "final", "why", "step") or (where == "faq" and not text.endswith("?")):
@@ -138,7 +140,7 @@ def check(c: dict) -> list[str]:
         probs.append(f"The town name looks wrong: \"{c.get('city') or c['eyebrow']}\"")
     if c.get("subtrade"):
         allowed = {n for _, n, _ in copywriter.SUBTRADES[c["subtrade"]]["services"]} | {"Our services"}
-        wrong = [s["name"] for s in c["services"] if s["name"] not in allowed]
+        wrong = [s["name"] for s in c["services"] if s["name"] not in allowed and s["name"] not in (c.get("own_services") or [])]
         if wrong and not c.get("owner_services"):
             probs.append(f"The services list shows {', '.join(wrong)}, which a {c['subtrade']} business may not offer")
     if rating_mentions(c) > MAX_RATING_IN_COPY:

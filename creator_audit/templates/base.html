@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070B16">
+<meta name="theme-color" content="{{ '#FFFFFF' if light else '#070B16' }}">
 {% block meta %}{% endblock %}
 <title>{% block title %}{{ cfg.PRODUCT_NAME }} | {{ cfg.BRAND }}{% endblock %}</title>
-<link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{{ cfg.SITE_URL }}/assets/img/{{ 'favicon-2.svg' if light else 'favicon.svg' }}" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&amp;family=Manrope:wght@400;500;700;800&amp;family=Unbounded:wght@500;700;800&amp;display=swap">
+{% if light %}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&amp;display=swap">
+{% else %}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&amp;family=Manrope:wght@400;500;700;800&amp;family=Unbounded:wght@500;700;800&amp;display=swap">{% endif %}
 <style>
 /* Reelkix look (same tokens as reelkix.com/assets/css/site.css). Variable names below are the ones the
    page templates use: --card --ink --muted --line --accent --soft --good --bad --warn. */
@@ -65,18 +66,37 @@ code{font-size:.92em;background:var(--panel-2);border:1px solid var(--line);bord
 ul,ol{color:var(--text-2)}
 footer{margin-top:56px;padding-top:24px;border-top:1px solid var(--line-soft);font-size:14px;color:var(--muted)}
 footer a{color:var(--muted)}footer a:hover{color:var(--white)}
-</style>
+{% if light %}
+/* 2026-12-24: customer pages wear the light look of reelkix.com (reach_site_v80); admin and audit pages stay as they were */
+:root{--ground:#fff;--card:#fff;--panel-2:#F4F7F5;--line:#E0E6E2;--line-soft:#EAEEEB;--ink:#17231E;--text-2:#46544D;--muted:#5F6C65;--white:#101A16;
+--good:#1C7A55;--bad:#B3372B;--accent:#14573F;--accent-soft:#0D4230;--accent-line:#CBDFD5;--accent-ink:#fff;--soft:#F4F7F5;
+--f-display:"Instrument Sans","Segoe UI",system-ui,-apple-system,sans-serif;--f-hud:var(--f-display);--f-body:var(--f-display);color-scheme:light}
+body,body.t-violet,body.t-cyan{--accent:#14573F;--accent-soft:#0D4230;--accent-line:#CBDFD5;font-size:17px}
+header.top{border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:44px}
+header.top .logo{font-size:23px;letter-spacing:-.03em;font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+header.top nav{gap:26px;font-size:15.5px;letter-spacing:0;text-transform:none;font-weight:500}header.top nav a{color:var(--text-2)}
+h1{font-size:clamp(32px,4.6vw,46px);line-height:1.08;letter-spacing:-.03em;font-weight:650;max-width:20ch}
+h2{font-size:clamp(23px,3vw,29px);letter-spacing:-.02em;font-weight:650}h3{font-size:19px}
+.card{border-radius:14px;padding:24px 26px}form.card{background:var(--soft);border-color:transparent}
+.btn{border-radius:10px;letter-spacing:0;text-transform:none;font-size:16px}.btn:hover{background:var(--accent-soft);color:#fff}
+.btn.ghost{color:var(--white);border-color:#C6D0CA}.btn.ghost:hover{background:var(--soft);color:var(--white)}.btn.small{font-size:15px}
+input,select,textarea{background:#fff;border-color:#C6D0CA;border-radius:10px}input[type=file]{border-color:#C6D0CA}
+label{letter-spacing:0;text-transform:none;font-size:15px;color:var(--white)}
+.err{background:#FCF1EF;border-radius:10px}.pill{letter-spacing:0;text-transform:none;font-size:15px}
+@media (max-width:560px){header.top{margin-bottom:28px;gap:4px 16px}header.top nav{gap:18px}}
+{% endif %}</style>
 {% block head %}{% endblock %}
 </head>
 <body class="{% block theme %}t-amber{% endblock %}">
 <div class="wrap">
-<header class="top">{% block logo %}<a class="logo" href="{{ cfg.SITE_URL }}/">REELKIX<small>{{ cfg.PRODUCT_NAME }}</small></a>{% endblock %}
-{% block nav %}<nav aria-label="Main"><a href="/audit">Channel audit</a><a href="/website-preview">Free website preview</a><a href="{{ cfg.SITE_URL }}/">Reelkix</a></nav>{% endblock %}</header>
+<header class="top">{% if light %}<a class="logo" href="{{ cfg.SITE_URL }}/">Reelkix</a>
+<nav aria-label="Main"><a href="{{ cfg.SITE_URL }}/websites/">Websites</a><a href="{{ cfg.SITE_URL }}/pricing/">Pricing</a><a href="{{ cfg.SITE_URL }}/about/">About</a></nav>{% else %}{% block logo %}<a class="logo" href="{{ cfg.SITE_URL }}/">REELKIX<small>{{ cfg.PRODUCT_NAME }}</small></a>{% endblock %}
+{% block nav %}<nav aria-label="Main"><a href="/audit">Channel audit</a><a href="/website-preview">Free website preview</a><a href="{{ cfg.SITE_URL }}/">Reelkix</a></nav>{% endblock %}{% endif %}</header>
 <main id="main">
 {% block body %}{% endblock %}
 </main>
 <footer>{{ cfg.BRAND }} · {{ cfg.BUSINESS_ADDRESS }} · <a href="/audit/privacy">Privacy</a> · <a href="/audit/terms">Terms</a> ·
-<a href="/delete-my-data">Delete my data</a><br>Audits are advice based on your data, not a guarantee of growth.</footer>
+<a href="/delete-my-data">Delete my data</a>{% if not light %}<br>Audits are advice based on your data, not a guarantee of growth.{% endif %}</footer>
 </div>
 </body>
 </html>

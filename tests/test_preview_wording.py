@@ -80,7 +80,7 @@ def test_google_says_what_they_are():
     useful (2026-12-15: a barber shop and a Spanish restaurant got the beauty page, a paint store "Local painters.")."""
     def page(scan, label, place_type=""):
         key = local.theme_for(place_type, scan, label)["key"]
-        c = copywriter.build(name="Blue Fox", theme_key=key, category=scan, type_label=label, city="Tampa")
+        c = copywriter.build(name="Blue Fox", theme_key=key, category=scan, type_label=label, city="Tampa", phone="(813) 555-0100")
         assert c["theme"] == key and copycheck.check(c) == [], (scan, label, key, c["theme"])
         # without the label (the emails) the page is never another trade's
         return key, c["subtrade"], c["sub"]
@@ -158,6 +158,53 @@ def test_site_check_texts():
     assert "Tampa" in c["local"]["finding"] and "some phone visitors" in c["call"]["finding"]
 
 
+def test_page_per_trade_2026_12_23():
+    """Colours per trade are readable, their own service names are used only when they are service names, no filler."""
+    for k, (accent, deep, soft) in copywriter.SUB_PALETTES.items():
+        assert k in copywriter.SUBTRADES, k
+        assert copywriter._contrast(accent, "#ffffff") >= 4.5 and copywriter._contrast(deep, "#ffffff") >= 10, k
+    pack = dict(copywriter.TRADES["trades"], key="trades", subtrade="plumb", services=copywriter.SUBTRADES["plumb"]["services"])
+    names = [s["name"] for s in copywriter.own_services({"services": [
+        "Water Heater Replacement", "Sewer line repair", "SLAB LEAK DETECTION", "Repiping", "5 signs you need a plumber",
+        "Why choose us", "Drain Cleaning Dayton", "Best plumbing repair", "Meet the team", "We fix leaks", "Contact us"]}, pack, "Dayton")]
+    assert names == ["Water Heater Replacement", "Sewer line repair", "Slab leak detection", "Repiping"], names
+    junk = ["No Water Heater Installation", "Website Design", "Phone Lines", "Water Heater Myths Debunked", "Frozen Pipe Prevention",
+            "Pipe Repair Made Easy", "Plumbing Apprentice Wanted - Repairs", "Drain Cleaning Technician Hiring", "Drain Cleaning Coupons",
+            "Recent Drain Cleaning", "Free Drain Cleaning", "Our Services", "Service Areas", "General", "Home", "Emergency", "Clogged Drains", "Broken Pipes", "Gas Leaks"]
+    assert copywriter.own_services({"services": junk}, pack, "Dayton") == []
+    food = dict(copywriter.TRADES["food"], key="food")
+    assert copywriter.own_services({"services": ["DoorDash", "Uber Eats", "Grubhub", "Dining Room", "Order To Go"]}, food) == []
+    two = copywriter.own_services({"services": ["DRAIN CLEANING", "Drain Cleaning Services", "Commercial Drain Cleaning"]}, pack)
+    assert [s["name"] for s in two] == ["Drain cleaning"], two
+    assert copywriter.own_services({"services": ["Services we do not offer", "Septic Tank Repair", "Gas Line Installation"]}, pack) == []
+    for cat, names, main in (("barber shop", ["Haircuts", "Beard Trims", "Hot Towel Shaves", "Buzz Cut"], "haircut|cuts"),
+                             ("hair salon", ["Women's Haircut", "Men's Haircut", "Hair Color", "Balayage & Highlights", "Hair Extensions"], "haircut"),
+                             ("pest control", ["Ants", "Roaches", "Spiders", "Termites", "Bed Bugs", "Rodents"], "general pests"),
+                             ("accountant", ["Individual Tax Returns", "Business Tax Returns", "Bookkeeping", "Payroll", "Tax Planning"], "tax returns"),
+                             ("dog groomer", ["Haircuts", "Baths", "Nail Trims", "Ear Cleaning"], "haircut|coat trims"),
+                             ("catering service", ["Weddings", "Corporate Events", "Private Parties", "Buffets"], "office meals|corporate")):
+        p = copywriter.build(name="Blue Fox", theme_key=copywriter.theme_of(cat), category=cat, site={"services": names})
+        got = [s["name"] for s in p["services"]]
+        assert not p["services_sample"] and re.search(main, " ".join(got).lower()) and not copycheck.check(p), (cat, got, copycheck.check(p))
+    p = copywriter.build(name="Blue Fox", theme_key="default", category="campground", site={"subheads": ["Coming in 2027"], "services": ["Cabins", "Playground", "Hot Showers"]})
+    assert p["services_sample"] and "Call" not in p["sub"] + p["about"], p["services"]
+    for cat in ("plumber", "roofing contractor", "accountant", "catering service", "dog boarding", "restaurant"):
+        for n in "abcdefgh":  # the headline is picked by name and town
+            assert "call" not in copywriter.build(name="Blue Fox " + n, theme_key=copywriter.theme_of(cat), category=cat, city=n)["headline"].lower(), cat
+    assert {"Baths", "Coat trims", "Nail trims"} <= {s["name"] for s in build("dog groomer", "All breed dog grooming with baths, haircuts, nail trims and ear cleaning.")["services"]}
+    h = copywriter.build(name="Blue Fox", theme_key="trades", category="hvac contractor", site={"services": ["AC REPAIR", "hvac maintenance", "Furnace Repair", "AC Installation"]})
+    assert [s["name"] for s in h["services"]][:2] == ["AC repair", "HVAC maintenance"] and not copycheck.check(h), h["services"]
+    a = {t["id"]: t["a"] for t in assistant.knowledge(h, mode="preview")["topics"]}
+    assert "aC" not in str(a) and "hvac" not in str(a) and "AC repair: yes, that's on our list." in a["svc0"], a["svc0"]
+    c = build("campground", "We have 12 cabins and 40 RV sites on the lake. Playground at the city park nearby.")
+    assert "Cabins" in [s["name"] for s in c["services"]] and "Playground" not in [s["name"] for s in c["services"] ] and not copycheck.check(c)
+    assert copywriter._subtrade("dog boarding", "Dog day care center") is None and copywriter._subtrade("dog boarding", "Kennel club") is None
+    site = {"services": ["Water heater replacement", "Sewer line repair", "Repiping"], "photos": [], "paragraphs": []}
+    c = copywriter.build(name="Benton Plumbing", theme_key="trades", city="Dayton", type_label="Plumber", category="plumber", site=site)
+    assert [s["name"] for s in c["services"]] == site["services"] and not c["services_sample"] and not copycheck.check(c), copycheck.check(c)
+    assert c["layout"] == "work" and not c["why_real"]  # no reasons of their own: that part is left out
+
+
 def test_sample_list_says_so():
     for cat in ("nail salon", "restaurant", "auto repair", "pest control", "moving company", "pool service", "general contractor",
                 "electrician", "roofing contractor", "barber shop", "dentist", "remodeling contractor", "appliance repair"):
@@ -178,7 +225,7 @@ def test_sample_list_says_so():
     assert {s["name"] for s in build("beauty salon")["services"]} == {"Facials", "Waxing", "Brows"}  # nails: nail salons only
     assert "Diagnostics" not in {s["name"] for s in build("tire shop")["services"]}
     assert [s["name"] for s in build("auto body shop")["services"]] == ["Our services"]
-    assert build("general contractor")["sub"] == "A local company. Call for a quote."
+    assert build("general contractor", phone="(813) 555-0100")["sub"] == "A local company. Call for a quote."
     # the owner's list is theirs: our description only under our exact name, and never a sample
     o = build("tree service", owner={"services": ["Tree removal quotes", "Tree trimming", "Engine wash"]})
     assert not o["services_sample"] and o["owner_services"] and copycheck.check(o) == []
@@ -377,6 +424,26 @@ def test_paid_sites_show_todays_rating():
     with mock.patch.object(local, "live_details", return_value=_place("rating", rating=4.7, reviews=41)):
         assert local.refresh_site_ratings()["changed"] == 1
     assert any(t[0] == "site_ratings" for t in tasks.TASKS)
+
+
+def test_headline_is_not_said_twice():
+    """2026-12-28: the line under the headline never starts with the headline itself."""
+    seen = 0
+    for cat in ("garage door repair", "pest control", "tree service", "concrete contractor", "pressure washing service", "junk removal", "fence contractor", "plumber", "roofing contractor"):
+        for name in "abcdefghij":
+            c = copywriter.build(name=f"Test {name}", theme_key="trades", city="Dayton", state="OH", phone="(937) 555-0142", category=cat)
+            assert not c["sub"].lower().startswith(c["headline"].rstrip(".").lower() + "."), (cat, c["headline"], c["sub"])
+            seen += c["sub"] == "Call for a quote."
+    assert seen
+
+def test_trade_outline_2026_12_24():
+    """No picture of a painter on a fence, tree or pest company's page: without photos of their own they get their trade's outline."""
+    for cat in ("fence contractor", "tree service", "pest control", "junk removal", "garage door repair", "concrete contractor", "pressure washing service",
+                "locksmith", "pool service", "moving company", "appliance repair", "carpet cleaning", "flooring contractor"):
+        assert local.stock_photos("trades", cat) == [], cat
+        c = copywriter.build(name="Test Place", theme_key="trades", city="Dayton", state="OH", phone="(937) 555-0142", category=cat)
+        assert c["icon"] in copywriter.SUB_ICON and c["icons"][c["icon"]], (cat, c["icon"])
+    assert local.stock_photos("trades", "roofing contractor") and local.stock_photos("trades", "handyman")
 
 
 def test_no_em_dashes_in_our_own_words():

@@ -395,6 +395,37 @@ SUBTRADES = {
                               ("Mounting", "TVs, shelves and pictures hung."),
                               ("Painting", "Touch-ups and small painting jobs."),
                               ("Doors & windows", "Sticking doors and windows fixed.")]},
+    # 2026-12-23: kinds added after the study of business websites
+    "cater": {"headlines": ["Food for your next event.", "Planning an event? Call us."],
+              "promise": "Local catering{in}. Call about your date.",
+              "fallback": ["Weddings", "Office meals", "Private parties"],
+              "services": [("Weddings", "Food for the wedding day."), ("Office meals", "Meals for meetings and teams."),
+                           ("Private parties", "Birthdays, showers and family events."),
+                           ("Buffets", "Guests serve themselves."), ("Drop-off catering", "Food brought to your place.")]},
+    "camp": {"headlines": ["A place to camp.", "Plan your next stay.", "Pack up and come stay."],
+             "promise": "Camping and overnight stays{in}. Call about your dates.",
+             "fallback": ["RV sites", "Tent sites"],
+             "services": [("RV sites", "Room to park and stay."), ("Tent sites", "A spot for your tent."),
+                          ("Cabins", "Sleep indoors."), ("Full hookups", "Water, power and sewer at the site."),
+                          ("Showers", "Showers for guests."), ("Playground", "A place for kids to play.")]},
+    "groom": {"headlines": ["Baths, trims and nail care.", "Time for a groom?"],
+              "promise": "Local pet grooming{in}. Call for a time.",
+              "fallback": ["Baths", "Coat trims", "Nail trims"],
+              "services": [("Baths", "Washed, dried and brushed."), ("Coat trims", "A trim that suits your pet."),
+                           ("Nail trims", "Nails cut to a comfortable length."), ("Ear cleaning", "Ears gently cleaned."),
+                           ("Cat grooming", "Grooming for cats.")]},
+    "kennel": {"headlines": ["A place for your dog to stay.", "Going away? Call us."],
+               "promise": "Local dog boarding{in}. Call about your dates.",
+               "fallback": ["Dog boarding", "Dog daycare"],
+               "services": [("Dog boarding", "Overnight stays while you're away."), ("Dog daycare", "Daytime care for your dog."),
+                            ("Cat boarding", "Overnight stays for cats."), ("Dog training", "Help with everyday manners."),
+                            ("Baths", "A wash before they go home.")]},
+    "account": {"headlines": ["Taxes and bookkeeping.", "Tax questions? Call us.", "Help with the numbers."],
+                "promise": "Local accounting help{in}. Call for a time.",
+                "fallback": ["Tax returns", "Bookkeeping"],
+                "services": [("Tax returns", "Personal and business returns."), ("Bookkeeping", "Your books kept in order."),
+                             ("Payroll", "Paychecks and payroll records."), ("Tax planning", "Look ahead before the year ends."),
+                             ("New businesses", "Help with setting up your books.")]},
 }
 # The words that show a business offers a service, in its own text or in Google's type for it. Never shown to anyone.
 # Whole words or phrases only ("entire" is not a tire), and each one by itself has to back the service's name AND the
@@ -759,6 +790,21 @@ SERVICE_WORDS = {
         "Painting": ("painting", "paint touch up"),
         "Doors & windows": ("door repair", "window repair", "door and window", "doors and windows"),
     },
+    "cater": {"Weddings": ("weddings", "wedding catering", "wedding reception", "wedding menu", "wedding package"), "Office meals": ("corporate catering", "office catering", "office lunch", "corporate event", "business lunch"),
+              "Private parties": ("private party", "private parties", "private event", "birthday party", "birthday parties"),
+              "Buffets": ("buffet catering", "buffet style", "buffet service", "buffet menu", "catered buffet", "buffets"), "Drop-off catering": ("drop off catering", "catering delivery", "delivered catering")},
+    "camp": {"RV sites": ("rv site", "rv park", "rv camping", "rv spot"), "Tent sites": ("tent site", "tent camping", "tent spot"),
+             "Cabins": ("cabin",), "Full hookups": ("full hookup", "full hook up"), "Showers": ("hot shower", "shower house", "bathhouse", "bath house", "restrooms and showers", "showers and restrooms"), "Playground": ("playground",)},
+    "groom": {"Baths": ("baths", "bathing", "dog bath", "pet bath", "bath and brush", "bath and dry", "full bath"), "Coat trims": ("haircut", "full groom", "trim and style", "breed cut"),
+              "Nail trims": ("nail trim", "nail trimming", "nail clipping"), "Ear cleaning": ("ear cleaning",),
+              "Cat grooming": ("cat grooming",)},
+    "kennel": {"Dog boarding": ("dog boarding", "overnight boarding", "pet boarding", "boarding kennel"),
+               "Dog daycare": ("dog daycare", "doggie daycare", "doggy daycare", "dog day care"),
+               "Cat boarding": ("cat boarding",), "Dog training": ("dog training", "obedience training"),
+               "Baths": ("dog bath", "exit bath", "go home bath")},
+    "account": {"Tax returns": ("tax return", "tax preparation", "tax filing"), "Bookkeeping": ("bookkeeping",),
+                "Payroll": ("payroll",), "Tax planning": ("tax planning",),
+                "New businesses": ("business formation", "new business setup", "start up accounting", "startup accounting")},
 }
 for _packs in (TRADES, SUBTRADES):  # services: (words that show it, name, plain description)
     for _k, _p in _packs.items():
@@ -821,6 +867,11 @@ SUBTRADE_WORDS = {  # trade pack: words in Google's name for them; a special kin
     "junk": r"\bjunk\b|\bhauling\b",
     "appliance": r"\bappliances? (?:repair|service)",
     "handyman": r"\bhandyman\b",
+    "cater": r"^(?:mobile )?cater(?:er|ers|ing)\b",
+    "camp": r"\bcampgrounds?\b|\brv park\b",
+    "groom": r"\b(?:pet|dog|cat) groom",
+    "kennel": r"\bkennels?\b(?! club)|\b(?:pet|dog) boarding\b",
+    "account": r"\baccountants?\b|\baccounting(?: firm)?$|\btax preparation\b|\bbookkeeping\b",
 }
 
 
@@ -888,7 +939,8 @@ def _fallback(pack: dict, kind: str) -> list[str]:
 
 
 # Headlines that don't fit every business on that page: not for these words in what they are.
-HEADLINE_NOT = {"Your health, in local hands.": r"veterinar|animal|\bpets?\b", "Need it fixed? Call us.": r"\bclean"}
+HEADLINE_NOT = {"Your health, in local hands.": r"veterinar|animal|\bpets?\b", "Need it fixed? Call us.": r"\bclean",
+                "Tax questions? Call us.": r"\bbookkeep"}
 # Headlines that name services: only when all of these were found in their own words (else a neutral line).
 HEADLINE_NEEDS = {
     "Fresh cuts, clean fades, sharp line-ups.": ("Classic cuts", "Fades & tapers", "Line-ups"),
@@ -912,6 +964,9 @@ HEADLINE_NEEDS = {
     "Clean driveways, siding and decks.": ("House washing", "Driveways & concrete", "Decks & fences"),
     "Washer or fridge acting up? Call us.": ("Washers & dryers", "Refrigerators"),
     "Carpet and upholstery cleaning.": ("Carpet cleaning", "Upholstery"),
+    "Baths, trims and nail care.": ("Baths", "Coat trims", "Nail trims"),
+    "Taxes and bookkeeping.": ("Tax returns", "Bookkeeping"),
+    "Tax questions? Call us.": ("Tax returns",),
 }
 
 ICONS = {  # tiny inline SVG paths (24x24, stroke) so the page needs no icon font
@@ -934,6 +989,20 @@ SOCIAL_SVG = {  # brand glyphs, 24x24
 }
 TRADE_ICON = {"barber": "scissors", "beauty": "spark", "auto": "wrench", "carwash": "spark", "food": "plate", "health": "heart",
               "trades": "home", "default": "check"}
+# 2026-12-24: the big outline behind a page without a photo shows the trade, not a house
+SUB_ICON = {
+    "tree": "M12 21v-7M12 17l3-2.5M12 3c-2 0-3.5 1.4-3.6 3.2C6.4 6.6 5 8 5 10c0 2.3 1.8 4 4 4h6c2.2 0 4-1.7 4-4 0-2-1.4-3.4-3.4-3.8C15.5 4.4 14 3 12 3M8 21h8",
+    "fence": "M4 21V8l2-2.5L8 8v13zM10 21V8l2-2.5L14 8v13zM16 21V8l2-2.5L20 8v13zM2 11h2M8 11h2M14 11h2M20 11h2M2 17h2M8 17h2M14 17h2M20 17h2",
+    "garage": "M3 21V9l9-5 9 5v12M6 21v-9h12v9M6 15h12M6 18h12",
+    "pressure": "M12 3c3.5 4.4 6 7.4 6 11a6 6 0 0 1-12 0c0-3.6 2.5-6.6 6-11M9 14.5a3 3 0 0 0 3 3",
+    "junk": "M2 6h11v11H8.5M4.5 17H2V6M13 10h5l4 4v3h-2.5M15.5 17H13M6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
+    "pest": "M12 8a4 4 0 0 1 4 4v3a4 4 0 0 1-8 0v-3a4 4 0 0 1 4-4M9.5 8.5a2.5 2.5 0 0 1 5 0M12 8v11M8 12H4M8 15.5H4.5M16 12h4M16 15.5h3.5M8.5 10 6 7M15.5 10 18 7",
+    "concrete": "M9 4h6l6 16H3zM7.1 9h9.8M5.3 14h13.4",
+    "lock": "M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2.5",
+    "pool": "M7 15V5.5a2 2 0 0 1 4 0M15 15V5.5a2 2 0 0 1 4 0M7 8.5h8M7 12h8M2 18c1.7 0 1.7-1 3.3-1s1.7 1 3.4 1 1.6-1 3.3-1 1.7 1 3.3 1 1.7-1 3.4-1 1.6 1 3.3 1",
+    "appliance": "M5 3h14v18H5zM5 7.5h14M12 18a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 5.2h2",
+    "floor": "M3 5h18v14H3zM3 9.7h18M3 14.3h18M9 5v4.7M15 9.7v4.6M8 14.3V19"}
+SUB_ICON["moving"], SUB_ICON["carpet"] = SUB_ICON["junk"], SUB_ICON["pressure"]
 WHY_ICONS = ["check", "clock", "shield"]
 
 PALETTES = {  # (accent, deep, soft background, display font, body font)
@@ -946,6 +1015,21 @@ PALETTES = {  # (accent, deep, soft background, display font, body font)
     "trades": ("#c2410c", "#2b1409", "#fdf6f1", "Archivo", "Inter"),
     "default": ("#1e5ac8", "#0f1b33", "#f5f8fd", "Manrope", "Inter"),
 }
+
+SUB_PALETTES = {  # 2026-12-23: a plumber isn't brown. (accent, deep, soft) per sub-trade, contrast checked in the tests
+    "roof": ("#b3401a", "#1d2126", "#f6f4f2"), "plumb": ("#0b63b0", "#0a2239", "#f1f6fb"), "electric": ("#a15c00", "#16191f", "#faf6ee"),
+    "hvac": ("#0a6c8f", "#0b2430", "#f0f7f9"), "paint": ("#6246c4", "#1e1740", "#f6f4fc"), "landscap": ("#2f7a3b", "#12281a", "#f3f8f2"),
+    "clean": ("#0b7a75", "#0b2928", "#f0f8f7"), "lock": ("#8a5a00", "#191a1d", "#f8f5ee"), "pest": ("#4d7a1f", "#1b2611", "#f5f8f0"),
+    "garage": ("#a8412b", "#20242b", "#f6f4f3"), "tree": ("#3b7a2a", "#16260f", "#f4f8f1"), "fence": ("#8a5426", "#261a10", "#f9f5f0"),
+    "concrete": ("#4f6272", "#1b2127", "#f3f5f6"), "floor": ("#8f5528", "#291a0f", "#faf5f0"), "remodel": ("#a1512c", "#231d1a", "#f8f4f1"),
+    "pool": ("#0878a4", "#06283a", "#eff8fb"), "moving": ("#b04a12", "#1c2330", "#f8f5f2"), "pressure": ("#0a6fa8", "#0b2536", "#f0f7fb"),
+    "junk": ("#3f7a34", "#1a231a", "#f4f7f3"), "appliance": ("#3b5fc0", "#141d38", "#f3f5fc"), "carpet": ("#8a4a78", "#2a1526", "#f9f4f8"),
+    "cater": ("#a8461c", "#2b170d", "#fbf6f0"), "camp": ("#3a7440", "#152417", "#f4f8f2"), "groom": ("#0b7285", "#0c2a31", "#f0f8f9"),
+    "kennel": ("#7a5a1e", "#231c10", "#f8f6ef"), "account": ("#1f5a8a", "#0f2233", "#f2f6fa"),
+}
+# which page a trade gets (site2.html): work = big photo, phone card, service cards; table = a restaurant's page, the name
+# first, a menu-style list; salon = the name between their pictures
+LAYOUTS = {"food": "table", "health": "table", "beauty": "salon", "barber": "salon"}
 
 HYPE = re.compile(r"\b(best|world[- ]class|#1|number one|top[- ]rated|leading|premier|ultimate|amazing|awesome)\b", re.I)
 
@@ -1125,6 +1209,13 @@ def _sentence(s: str, limit: int = 220, whole: bool = False) -> str:
 _FACT_SERVICES = {"Emergency service": "emergency", "Emergency plumbing": "emergency", "Free estimates": "free_estimates"}
 
 
+# the kinds added on 2026-12-23: a sentence about something planned, closed, next door, somebody else's or a job opening
+_NOT_HERE = re.compile(r"\b(?:coming (?:soon|in)|opening soon|planned|unavailable|closed|hiring|wanted|clerk|partners?|refer(?:ral|red)?s?|nearby|neighbou?rs?|next door|sister company|required|"
+                       r"must be|due|certificates?|coordinators?|job openings?|seminars?|we breed|"
+                       r"(?:minutes?|miles?) (?:away|from)|down the road|city park|congratulations|avenue|dont offer|not offer)\b")
+_NEW_KINDS = {"cater", "camp", "groom", "kennel", "account"}
+
+
 def _services(pack: dict, said: str, owner_services: list[str] | None, facts: dict, kind: str = "") -> tuple[list[dict], bool]:
     """(services, sample). said = their own site text plus Google's type for them. sample=True: fewer than 3 were
     found, so the trade's usual list is shown, and the page says it's a sample."""
@@ -1135,7 +1226,7 @@ def _services(pack: dict, said: str, owner_services: list[str] | None, facts: di
                 for s in owner_services[:9]], False
     t = _sentences(said)
     hits = [{"name": n, "blurb": b, "icon": icon} for kw, n, b in pack["services"]
-            if (facts[_FACT_SERVICES[n]] if n in _FACT_SERVICES else _said(_words(kw), t))]
+            if (facts[_FACT_SERVICES[n]] if n in _FACT_SERVICES else _said(_words(kw), t, _NOT_HERE if pack.get("subtrade") in _NEW_KINDS else None))]
     usual = _fallback(pack, kind) if owner_services is None and len(hits) < 3 else []
     have = {h["name"] for h in hits}
     more = [{"name": n, "blurb": b, "icon": icon} for _, n, b in pack["services"] if n in usual and n not in have]
@@ -1144,7 +1235,92 @@ def _services(pack: dict, said: str, owner_services: list[str] | None, facts: di
     return hits[:6] or [{"name": "Our services", "blurb": "Call us and ask what we offer.", "icon": icon}], False
 
 
-_UPPER = {"hvac": "HVAC", "ac": "AC", "bbq": "BBQ", "diy": "DIY"}
+# 2026-12-23: a name from their list counts only when EVERY word is one of the trade's own words or one of these plain
+# work words (a list of what is allowed: headings like "Pipe repair made easy", "Now hiring" or "No water heater
+# installation" can't slip through a list of what is not).
+_NAME_WORDS = frozenset("""and & of for residential commercial home house office kitchen bathroom bath outdoor indoor interior
+exterior emergency new full complete custom general water gas sewer line lines slab leak leaks drain drains pipe pipes faucet faucets
+toilet toilets sink sinks shower showers tub tubs sump pump pumps septic tank tanks garbage disposal disposals tankless heater heaters
+roof roofs metal shingle shingles tile flat gutter gutters siding attic insulation skylight skylights panel panels outlet outlets
+switch switches lighting light lights ceiling fan fans generator generators ev charger chargers furnace boiler ac hvac air heat duct
+ducts lawn yard tree trees stump stumps hedge hedges shrub shrubs mulch mulching sod irrigation sprinkler sprinklers patio patios
+walkway walkways retaining wall walls deck decks fence fences gate gates driveway driveways concrete brick stone wood vinyl hardwood
+laminate carpet rug rugs upholstery window windows door doors garage opener openers cabinet cabinets trim drywall basement kitchen
+pool spa filter liner hair nail nails gel acrylic brow brows lash lashes facial facials beard color colour highlights balayage
+dog cat pet puppy men's women's kids kids' children's individual business personal brake brakes engine oil tire tires wheel battery transmission suspension""".split())
+_WORK_WORDS = frozenset("""repair repairs replacement replacements installation installations install installs cleaning removal
+inspection inspections detection maintenance remodel remodels remodeling painting staining refinishing trimming grinding treatment
+treatments washing hauling design upgrade upgrades service services tune-up tune-ups mowing care rewiring repiping renovation
+renovations restoration sealing coating mounting pruning planting aeration edging cut cuts extensions waxing styling catering roofing
+plumbing landscaping rotation haircut haircuts shave shaves""".split())
+
+
+# a trouble or a place, not something they do ("Clogged drains", "Dining room"): only shown together with a work word
+_TROUBLE = frozenset("""clogged broken frozen burst leaky leaking leak leaks damage damaged hail check squirrel squirrels slow running
+smelly noisy dirty old room order""".split())
+# a heading in their list that turns the rest of it around
+_LIST_NOT_OURS = re.compile(r"\b(?:not|dont|don't|no longer) (?:offer|provide|do|service)|\bcoming (?:soon|in 20)|\battractions?\b", re.I)
+_FILL = {"and", "&", "for", "service", "services", "residential", "commercial", "home", "house", "full", "complete", "general"}
+
+
+def _tidy_case(s: str) -> str:
+    """"AC REPAIR" and "ac repair" -> "AC repair"; a name they wrote in mixed case stays as they wrote it."""
+    if not (s.isupper() or s.islower()):
+        return s[0].upper() + s[1:]
+    s = " ".join(_UPPER.get(w, w) for w in s.lower().split())
+    return s[0].upper() + s[1:]
+
+
+def low(s: str) -> str:
+    """A name inside a sentence: "Drain cleaning" -> "drain cleaning", but "AC repair" and "Water Heater Repair" stay."""
+    return s[:1].lower() + s[1:] if s[1:] == s[1:].lower() and s.split(" ")[0].lower() not in _UPPER else s
+
+
+def own_services(site: dict, pack: dict, town: str = "") -> list[dict]:
+    """2026-12-23: the services THEY list, under THEIR names ("Sewer line repair", not our "Pipe repairs"): short names
+    from their own list or headings that clearly belong to the trade. Our own line goes under a name only when it is
+    exactly the service that line describes ("Water heater repair" says nothing about new installs)."""
+    icon, out, seen = TRADE_ICON.get(pack.get("key", "default"), "check"), [], []
+    raws = [re.sub(r"\s+", " ", str(r)).strip(" .,-") for r in site.get("services", []) or []]
+    if any(_LIST_NOT_OURS.search(r.replace("\u2019", "'")) for r in raws + list(site.get("subheads", []) or [])):
+        return []  # we can't tell which names stand under that heading
+    known = {w.rstrip("s") for _, n, _ in pack["services"] for w in n.lower().split() if len(w) > 2} - {"service", "menu", "new"}
+    exact = {n.lower().rstrip("s") for _, n, _ in pack["services"]}
+    jobs = pack.get("key") == "trades"
+    for s in raws:
+        k = s.lower()
+        words = k.replace("/", " ").replace(",", " ").split()
+        if len(s) < 5 or len(words) > 5 or len(s) > 38 or not words or words[0] in ("and", "&", "of", "for") \
+                or words[-1] in ("and", "&", "of", "for", "new", "general", "full"):
+            continue
+        hit, rest = None, k
+        for kw, n, b in pack["services"]:
+            rx = _words(kw)
+            m = rx.search(rest) or rx.search(k)
+            if m:
+                hit = hit or (n, b)
+                rest = rx.sub(" ", rest)
+        left = rest.replace("/", " ").replace(",", " ").split()
+        if not all(w in _NAME_WORDS or w in _WORK_WORDS for w in left):
+            continue
+        if not hit and not (jobs and len(words) > 1 and (words[-1] in _WORK_WORDS or k in ("gas lines", "water lines", "sewer lines"))
+                            and words[-1] not in ("service", "services", "design", "care") and any(w in _NAME_WORDS for w in words)):
+            continue  # neither one of the trade's words nor plainly a job ("Sewer line repair")
+        if words[-1] not in _WORK_WORDS and k.rstrip("s") not in exact and (
+                set(words) & _TROUBLE or not known & {w.rstrip("s") for w in words}):
+            continue  # "Clogged drains", "DoorDash", "Hygienist"
+        core = {w.rstrip("s") for w in words if w not in _FILL}
+        if not core or core in seen:
+            continue  # "Drain cleaning services" next to "Drain cleaning"
+        hit = hit or (None, "")
+        seen.append(core)
+        out.append({"name": _tidy_case(s), "blurb": hit[1] if hit[0] and k.rstrip("s") == hit[0].lower().rstrip("s") else "", "icon": icon})
+    return out[:8]
+
+
+_UPPER = {"hvac": "HVAC", "ac": "AC", "a/c": "A/C", "bbq": "BBQ", "diy": "DIY", "ev": "EV", "rv": "RV", "tv": "TV", "sns": "SNS",
+          "cpa": "CPA"} | {w.lower(): w for w in ("American", "Mexican", "Italian", "Chinese", "Japanese", "Korean", "Thai",
+                                                  "Vietnamese", "Indian", "Greek", "French", "Spanish", "Cuban", "Mediterranean", "Asian")}
 # Scraped lines that are site furniture (forms, navigation, cookie banners), not a description of the business.
 JUNK = re.compile(r"\b(forms?|submit|click|fill out|thank you for|location pages?|follow us|cookies?|subscribe|sign up|"
                   r"newsletter|privacy|copyright|log ?in|javascript|browser|scroll|read more|learn more|call us at|"
@@ -1326,8 +1502,11 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     seed = name + city
     own_paras = [p for p in site.get("paragraphs", []) if usable_own(p)]
     # one line per heading, paragraph or list item, so a "not" in one can't touch the next
-    site_text = "\n".join(x for x in [site.get("title"), site.get("description"), site.get("headline")]
-                          + site.get("subheads", []) + site.get("paragraphs", []) + site.get("services", []) if x)
+    lists = site.get("subheads", []) + site.get("services", [])
+    mixed = any(_LIST_NOT_OURS.search(str(x).replace("\u2019", "'")) for x in lists)
+    plain = [site.get("title"), site.get("description"), site.get("headline")] + site.get("paragraphs", [])
+    site_text = "\n".join(x for x in plain + lists if x)
+    offered = "\n".join(x for x in plain if x) if mixed else site_text  # "Services we don't offer": that list isn't theirs
     source = "\n".join([site_text] + [str(v) for v in owner.values() if isinstance(v, str)])
     facts = _facts(source)
     if pack["key"] in ("barber", "beauty", "food", "carwash"):  # "emergency service" isn't a thing there
@@ -1335,8 +1514,14 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     where = _place(city, address.split(",")[1] if address.count(",") >= 2 else "", scan_city)
     label = _label(type_label, category, pack["noun"])
     # what they offer: their own text or Google's type for them (never our scan category, that's only a search word)
-    services, sample = _services(pack, f"{site_text}\n{(type_label or '').replace('_', ' ')}", owner.get("services"), facts,
+    services, sample = _services(pack, f"{offered}\n{(type_label or '').replace('_', ' ')}", owner.get("services"), facts,
                                  kind)
+    theirs = own_services(site, pack, where) if not owner.get("services") else []
+    if len(theirs) >= 3:  # their own list, under their own names
+        # a service their own text shows, that none of those names covers ("Haircuts"), stays on the page
+        said, rx = _sentences("\n".join(t["name"] for t in theirs)), {n: _words(kw) for kw, n, _ in pack["services"]}
+        lost = [] if sample else [h for h in services if h["name"] in rx and not _said(rx[h["name"]], said)]
+        services, sample = (theirs + lost)[:9], False
     in_where = f" in {where}" if where else ""
 
     themes = review_themes(review_quotes, pack["key"])
@@ -1352,6 +1537,8 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     named = set() if sample else {s["name"] for s in services}
     heads = [h for h in pack["headlines"] if named.issuperset(HEADLINE_NEEDS.get(h, ()))
              and not (h in HEADLINE_NOT and re.search(HEADLINE_NOT[h], kind))]
+    if not phone:  # "Call us." above a page without a number
+        heads = [h for h in heads if not re.search(r"\bcall\b", h, re.I)] or [f"{label}{in_where}."]
     headline = owner.get("tagline") or own_head or _pick(heads, seed)
     head_since = bool(facts["since"]) and headline == own_head  # the year is in the headline: not again below it
     eyebrow = f"{label}{in_where}"
@@ -1360,30 +1547,36 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         proof.append(f"{rating:.1f} from {reviews:,} Google reviews")
     if facts["since"] and not head_since:
         proof.append(f"In business since {facts['since']}")
-    elif facts["family"]:
-        proof.append("Family-owned")
     svc_names = [s["name"] for s in services if s["name"] != "Our services"][:3]
-    svc_line = (", ".join(svc_names[:-1]) + " and " + svc_names[-1].lower() if len(svc_names) > 1
+    svc_line = (", ".join(svc_names[:-1]) + " and " + low(svc_names[-1]) if len(svc_names) > 1
                 else (svc_names[0] if svc_names else label))
     # The hero line is OURS (clean, checked); their own words go in the About section. No town here: the line above
     # the headline already says it (2026-12-13: the town was on the page 6-8 times).
     promise = pack["promise"] if svc_names and not sample else pack.get("promise_sample") or pack["promise"]
-    sub = owner.get("blurb") or promise.format(**{"in": "", "services": svc_line})
+    sub = promise.format(**{"in": "", "services": svc_line})
+    if not phone:  # nobody to call: leave those sentences out
+        sub = " ".join(x for x in re.split(r"(?<=[.?])\s+", sub) if not re.search(r"\b[Cc]all\b", x)) or f"{label}{in_where}."
+    first, _, rest = sub.partition(". ")
+    if rest and re.sub(r"\W+", " ", first).strip().lower() == re.sub(r"\W+", " ", headline).strip().lower():
+        sub = rest  # 2026-12-28: "Local garage door service." stood there twice, as the headline and right below it
+    sub = owner.get("blurb") or sub
     trust = []  # 2026-12-13: no rating badge (shown twice already) and no "Local to <town>"
     for k, lab in (("licensed", "Licensed"), ("insured", "Insured"), ("family", "Family-owned"),
                    ("veteran", "Veteran-owned"), ("woman", "Woman-owned"), ("free_estimates", "Free estimates"),
                    ("emergency", "Emergency service"), ("walk_ins", "Walk-ins welcome"), ("warranty", "Work guaranteed")):
         if facts[k]:
             trust.append({"icon": "shield" if k in ("licensed", "insured", "warranty") else "check", "text": lab})
-    if facts["since"]:
+    if facts["since"] and not head_since:
         trust.append({"icon": "clock", "text": f"Since {facts['since']}"})
 
     primary_label = pack["primary"][0] if phone else "Get directions"
     if "free" in primary_label.lower() and not facts["free_estimates"]:
         primary_label = primary_label.replace("free ", "")
-    our_about = f"{name} is a local {label.lower()}{in_where}. Call us with any questions."
-    about = owner.get("about") or next((a for p in own_paras if len(p) >= 120
-                                        for a in [_sentence(p, 180, whole=True)] if a and usable_own(a)), "")  # short quote; check what is SHOWN
+    what = " ".join(_UPPER.get(w.lower(), w.lower()) for w in label.split())
+    what += " business" if what.endswith("ing") else ""  # "a local catering business"
+    our_about = f"{name} is a local {what}{in_where}. {'Call us' if phone else 'Stop by'} with any questions."
+    about = owner.get("about") or next((a for p in own_paras if len(p) >= 90
+                                        for a in [_sentence(p, 340, whole=True)] if a and usable_own(a)), "")  # short quote; check what is SHOWN
     about = about or our_about
     faqs = [{"q": q, "a": a} for q, a in pack["faqs"]]
     if hours:
@@ -1391,6 +1584,9 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
     title = f"{name}{' | ' + label + in_where if where else ''}"
     desc = _sentence(f"{name}: {sub}", 155)
     pal = PALETTES[pack["key"]]
+    if sub_key in SUB_PALETTES:
+        pal = SUB_PALETTES[sub_key] + pal[3:]
+    real_why = len(themes[:2]) + sum(bool(facts[k]) for k in facts if k not in ("since", "licensed", "insured")) + bool(facts["licensed"] or facts["insured"]) + bool(facts["since"] and not head_since)
     rated_proof = bool(rating and reviews >= 5)
     extra_proof = proof[1:] if rated_proof else proof  # everything but the rating (it's shown twice, no more)
     own_photos = owner.get("photos") or site.get("photos") or []
@@ -1417,11 +1613,16 @@ def build(*, name: str, theme_key: str, city: str = "", state: str = "", phone: 
         "quotes": quotes, "about_note": " · ".join(extra_proof),
         "socials": {**(site.get("socials") or {}), **(owner.get("socials") or {})},
         "accent": accent, "accent_ink": accent_ink, "deep": pal[1], "soft": pal[2], "font_display": pal[3], "font_body": pal[4],
-        "icon": TRADE_ICON.get(pack["key"], "check"), "icons": ICONS, "social_svg": SOCIAL_SVG,
+        "icon": sub_key if sub_key in SUB_ICON else TRADE_ICON.get(pack["key"], "check"), "icons": {**ICONS, **SUB_ICON}, "social_svg": SOCIAL_SVG,
         "final_title": "Ready when you are.",
         "final_text": ("Give us a call. " if phone else "") + (extra_proof[0] + "." if extra_proof else "We'd love to hear from you."),
         "seo": {"title": title[:65], "description": desc, "type": "LocalBusiness"},
         "theme": pack["key"], "subtrade": sub_key, "source_text": source,
+        "layout": LAYOUTS.get(pack["key"], "work") if pics else "work",
+        "own_services": [t["name"] for t in theirs] if len(theirs) >= 3 else [],
+        "google_label": type_label,
+        "since": facts["since"],  # for the chat helper: the badge is left out when the headline says it
+        "why_real": real_why >= 2,  # the "why us" part only when there are real reasons, no filler
     })
     # A line quoted from their site that the clean-up left broken (form, cookie or menu text, cut off mid-sentence)
     # is swapped for our own About line instead of holding the whole preview (Nikko 2026-12-10: don't skip them).

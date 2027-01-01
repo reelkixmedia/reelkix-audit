@@ -1,6 +1,7 @@
 """Render the report page (HTML via Jinja) and the PDF (fpdf2)."""
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 from fpdf import FPDF
@@ -51,9 +52,10 @@ def render_html(job: dict, audit: dict, **extra) -> str:
 def _latin(s) -> str:
     s = str(s if s is not None else "")
     for a, b in {"—": "-", "–": "-", "‘": "'", "’": "'", "“": '"', "”": '"',
-                 "…": "...", "→": "->", " ": " ", "•": "-"}.items():
+                 "…": "...", "→": "->", "\u00a0": " ", "\u202f": " ", "\u2009": " ", "•": "-"}.items():
         s = s.replace(a, b)
-    return s.encode("latin-1", "replace").decode("latin-1")
+    # letters this font does not have: without their accent ("Nguyễn" -> "Nguyen"), never a question mark
+    return "".join(c if ord(c) < 256 else unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode() for c in s)
 
 
 class _PDF(FPDF):

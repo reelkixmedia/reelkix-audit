@@ -72,7 +72,7 @@ def key_for(token: str, version: str = "") -> str:
 # photo hero, less filler; v3 2026-12-14: full-bleed editorial redesign; v4 2026-12-15: fact-checked wording, a sample
 # service list says it's a sample; v5 same day: the right page for barbers, Spanish restaurants, stores and dealers).
 # Older keys stay valid for emails already sent.
-DESIGN = "v6"  # v6: + the instant copy (.html)
+DESIGN = "v7"  # v6: + the instant copy (.html); v7 2026-12-23: a page per kind of business, colours per trade, their own service names
 
 
 def _key(b) -> str:

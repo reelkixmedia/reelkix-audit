@@ -18,7 +18,7 @@ from datetime import timedelta
 
 from markupsafe import escape
 
-from . import config, db, emailer
+from . import config, copywriter, db, emailer
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 STOP = set("a an the and or of for to in on at by is are am be do does did you your yours we our us i me my it its "
@@ -75,7 +75,7 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
             "then I answer with that list.")
     elif services:
         names = [s["name"] for s in services]
-        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1].lower()
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + copywriter.low(names[-1])
         add("services", _kw("service", "offer", "provide", "what do you do", "menu", "option", "specialize",
                             "specialty", "kind of work", "type of work"),
             f"We offer {listed}. " + ("Call us for exact prices and availability." if phone else
@@ -84,7 +84,7 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
             words = _content_words(s["name"])
             if words:
                 blurb = (s.get("blurb") or "").strip()
-                said = (f"Yes, we do {s['name'][0].lower() + s['name'][1:]}." if not blurb or blurb in GENERIC_BLURBS
+                said = (f"{s['name']}: yes, that's on our list." if not blurb or blurb in GENERIC_BLURBS
                         else f"{s['name']}: {blurb if blurb.endswith(('.', '!', '?')) else blurb + '.'}")
                 add(f"svc{i}", sorted(set(words) | {norm(s["name"])}), f"{said} {leave}", lead=True)
     free = "Free estimates" in trust
@@ -134,7 +134,7 @@ def knowledge(c: dict, *, mode: str, post: str = "") -> dict:
                            "recommend"),
             f"We're rated {rating:.1f} stars from {reviews:,} Google reviews.",
             link=["Read the reviews", maps] if maps else None)
-    since = next((t for t in trust if re.fullmatch(r"Since \d{4}", t)), None)
+    since = f"Since {c['since']}" if c.get("since") else next((t for t in trust if re.fullmatch(r"Since \d{4}", t)), None)
     fam = "Family-owned" in trust
     if since or fam:
         add("story", _kw("how long", "since", "year", "experience", "established", "history", "family", "owned",
@@ -222,6 +222,7 @@ def sales_knowledge(b, *, name: str, price: int, full_price: int, offer_until: s
     if config.ASSISTANT_ENABLED:
         inc.append("the 24/7 website assistant, which answers your customers and emails you their messages")
     inc.append("a 1-page plan (PDF) for getting your business seen more online")
+    inc.append("your business details written out, ready to copy into Google and Bing, and into ChatGPT if it accepts your kind of business")
     # what a preview shows from Google can't be copied to the site (sitepub.site_content)
     stays = {"listing": " Photos and review quotes from Google stay on Google, so your site starts with stock photos.",
              "": " Photos and review quotes from Google stay on Google."}.get(
