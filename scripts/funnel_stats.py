@@ -80,7 +80,7 @@ for p, n in sorted(reasons.items(), key=lambda x: -x[1]):
 # 2026-12-13: why a pass sends no first email - the send queue, counted the way local.send_emails sees it
 from datetime import timedelta  # noqa: E402
 
-from creator_audit import config, emailer, local, scenes  # noqa: E402
+from creator_audit import config, emailer, emailshots, local, scenes  # noqa: E402
 
 first = db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL "
              "AND approved_at IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL")
@@ -251,6 +251,31 @@ show("Short first-email test since 2026-12-15 (short = plain ~45 words, no pictu
 print(f"\n== 3D websites test ({'ON' if config.SCENE_TEST else 'off'}): scene = 3D design, flat = today's")
 for r in scenes.results():
     print("  " + " | ".join(f"{k}={v}" for k, v in r.items()))
+# 2027-01-01: on the first day every email in the test went to the flat half. Where both halves of these trades stand, and why one may wait:
+by_day, line, orders = {}, {}, []
+for r in db.q("SELECT b.id, b.design, e.created_at c FROM emails e JOIN businesses b ON b.id=e.business_id WHERE e.kind='outreach' AND "
+              "e.status='sent' AND b.design IN ('scene','flat','other') ORDER BY e.id"):
+    k = (r["c"][:10], r["design"], scenes.arm(r))
+    by_day[k] = by_day.get(k, 0) + 1
+    orders.append((r["c"][:10], r["id"] // 8, scenes.arm(r)[0]))
+print("\n== 3D test: first emails by day, stored design and half by number")
+for k, n in sorted(by_day.items()):
+    print("  d=%s | design=%s | half=%s | n=%d" % (*k, n))
+for day in sorted({o[0] for o in orders}):
+    row = [o for o in orders if o[0] == day]
+    print(f"  d={day} | order={''.join(o[2] for o in row)} | groups_of_8={len({o[1] for o in row})}")
+waiting = local.first_order(db.q("SELECT * FROM businesses WHERE stage IN ('approved','contacted') AND contact_email IS NOT NULL AND approved_at "
+                                 "IS NOT NULL AND emails_sent=0 AND hold_reason IS NULL ORDER BY approved_at"))
+mine = [b for b in waiting if scenes.design(b) in ("scene", "flat")]
+for b in db.q("SELECT * FROM businesses WHERE emails_sent=0 AND approved_at IS NOT NULL"):
+    if scenes.trade(b["category"]):
+        k = (scenes.arm(b), b["stage"], "held" if b["hold_reason"] else "-", "picture" if b["shot_key"] and not emailshots._needs(b) else
+             "no picture" if not emailshots._needs(b) else "picture to make", local._tier(b), "risky" if local.risky_address(b) else "-")
+        line[k] = line.get(k, 0) + 1
+print("\n== 3D test: businesses of these trades not emailed yet, by half")
+for k, n in sorted(line.items()):
+    print("  half=%s | stage=%s | %s | %s | tier=%s | %s | n=%d" % (*k, n))
+print(f"\n== 3D test: next in line (s = 3D, f = flat): {''.join(scenes.arm(b)[0] for b in mine[:60])} ({len(mine)} waiting)")
 # 2026-12-14 (Nikko: go down to 2.5 stars "and then keep track of who is actually buying"): every website business
 # ever emailed, by Google rating band (unknown = built before bands and not emailed with full details since)
 # 2026-12-14 (Nikko approved): price test for businesses first emailed from 2027-01-01, $399 vs $299 (the quote is
