@@ -3,7 +3,7 @@
 a car that comes apart. templates/site3d.html + scene_<trade>.html, pictures in static/scene/<trade> (our own renders).
 
 The test (config.SCENE_TEST, on from config.SCENE_TEST_FROM; Nikko 2026-12-31 "Yes, switch it on"): businesses of these five trades that never had an email are split in two by id
-(id // 8, apart from the wording A/B on id % 2 and the short-email test on id // 4). businesses.design keeps the half from the first email on: "scene"
+(a fixed draw from the id, apart from the wording A/B on id % 2 and the short-email test on id // 4). businesses.design keeps the half from the first email on: "scene"
 or "flat" (today's page). Same price, same wording. Both halves get the email with the picture, never the short one without, so the
 design is the only difference. Once given, a design stays: in the emails, on the preview and on the paid site.
 
@@ -122,8 +122,9 @@ def on() -> bool:
 
 
 def arm(b) -> str:
-    """This business's half of the test, by id."""
-    return "scene" if (int(b["id"]) // 8) % 2 == 1 else "flat"
+    """This business's half of the test: a fixed draw from its number. Until 2027-01-01 it was id // 8, so businesses found together (numbers in
+    a row, often one trade in one city) all got the same design; who had their first email by then keeps the stored half."""
+    return "scene" if hashlib.sha256(f"3d-test:{int(b['id'])}".encode()).digest()[0] % 2 else "flat"
 
 
 def _col(b, key: str):

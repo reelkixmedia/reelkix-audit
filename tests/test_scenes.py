@@ -45,7 +45,7 @@ def details(b, **k):
 
 def biz(cat="plumber", half="scene", **k):
     """A business whose id falls in the wanted half."""
-    n = next(i for i in seq if (i // 8) % 2 == (half == "scene"))
+    n = next(i for i in seq if scenes.arm({"id": i}) == half)
     now = db.iso()
     db.insert("businesses", {"id": n, "place_id": f"p{n}", "category": cat, "city": "Tampa FL", "token": f"scene_token_{n:08d}", "stage": "approved", "approved_at": now,
                              "emails_sent": 0, "contact_email": f"owner{n}@shop{n}.test", "checks_json": "[]", "created_at": now, "updated_at": now, "copy_reviewed": 1,
@@ -106,12 +106,16 @@ def test_picture_host_check():
 
 def test_split():
     with mock.patch.object(config, "SCENE_TEST", True):
-        rows = [{"id": i, "category": "plumber", "token": f"t{i}"} for i in range(64)]
-        got = [scenes.design(r) for r in rows]
-        assert Counter(got) == {"scene": 32, "flat": 32}
-        for other in (1, 4):  # evenly mixed with the wording A/B and the short-email test
-            assert Counter((g, (r["id"] // other) % 2) for g, r in zip(got, rows)) == {(a, x): 16 for a in ("scene", "flat") for x in (0, 1)}
+        for i in range(64):
+            assert scenes.design({"id": i, "category": "plumber", "token": f"t{i}"}) == scenes.arm({"id": i})
         assert scenes.design({"id": 8, "category": "nail salon"}) is None
+        # businesses found together have numbers in a row (2027-01-01: a whole morning went to one half): the draw must not follow the numbers,
+        # nor the two wording tests (id % 2 and id // 4)
+        half = {i: scenes.arm({"id": i}) == "scene" for i in range(1, 8001)}
+        assert 0.47 < sum(half.values()) / 8000 < 0.53
+        assert sum(len({half[i + k] for k in range(8)}) == 1 for i in range(1, 7993)) < 200  # 8 in a row all alike: about 1 in 128
+        for other in (lambda i: i % 2, lambda i: i // 4 % 2):
+            assert 0.47 < sum(half[i] for i in half if other(i)) / 4000 < 0.53
         for already in ({"emails_sent": 1}, {"first_visit_at": "x"}, {"email_round": 2}, {"source": "self_serve"}, {"source": "social"}):
             assert scenes.design({"id": 8, "category": "plumber", **already}) is None, already
         b = biz()
